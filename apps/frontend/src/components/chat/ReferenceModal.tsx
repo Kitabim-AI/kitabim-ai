@@ -270,7 +270,7 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
                       <p className="uyghur-text text-base sm:text-lg leading-[1.8] text-[#1e293b] dark:text-slate-200 font-normal" dir="rtl">
                         <span className="text-slate-400 dark:text-slate-500 font-normal ml-1">تەرجىمىسى:</span> {formatQuranAyahUg(v.text_ug)}
                       </p>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 font-sans leading-relaxed text-left" dir="ltr">
+                      <p className="text-sm text-slate-500 dark:text-slate-400 font-sans leading-relaxed text-left" dir="ltr" lang="en">
                         <span className="text-slate-400 dark:text-slate-500 font-normal mr-1">English:</span> {v.text_en}
                       </p>
                     </div>

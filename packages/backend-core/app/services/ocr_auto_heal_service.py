@@ -649,8 +649,8 @@ async def auto_heal_book_pages(
         }
         if spell_check_enabled:
             page_update["spell_check_milestone"] = PAGE_MILESTONE_SUCCEEDED
-        if updated_by:
-            page_update["updated_by"] = updated_by
+        if not getattr(page, "updated_by", None):
+            page_update["updated_by"] = "book_auto_correct"
 
         await session.execute(
             update(Page).where(Page.id == page.id).values(**page_update)

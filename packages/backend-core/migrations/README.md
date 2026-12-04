@@ -43,6 +43,8 @@ Provides sequential SQL migration scripts and rollbacks for the Kitabim AI Postg
 - `[102_drop_llm_spell_check_and_history_staging.sql:pages]` — Drops retired LLM spell-check and history concept extraction/staging tables, columns, and system configs.
 - `[103_strip_hypothetical_queries_from_book_summaries.sql:book_summaries]` — Strips retired Section 6 (`Hypothetical Queries`) and renumbers Section 7 (`Keywords`) to Section 6 in `book_summaries.summary`.
 - `[106_add_normalized_trgm_index_on_words.sql:words]` — Adds GIN trigram expression index `idx_words_norm_trgm` on normalized `words.word` for fast spell-check suggestions and drops duplicate `idx_words_trgm`.
+- `[108_clean_legacy_book_summaries_and_seed_model.sql:book_summaries]` — Seeds `summary_gemini_model` (`gemini-3.7-flash`) in `system_configs` and strips retired sections (`Domain`, `Topic Coverage`, `Places/Orgs` sub-bullets, `Keywords`, English header labels, and indexing preambles) from `book_summaries.summary` without clearing embeddings.
+- `[109_update_model_pricing_system_config.sql:system_configs]` — Updates `sys_llm_model_pricing` in `system_configs` to current December 2026 Gemini Developer API Paid Tier Standard rates across Gemini 2.5, 3.x, 4, TTS, and Embedding models.
 
 ## Invariants
 - `[001_initial_baseline.sql:books]` — Migrations `002`-`033` are squashed into `001_initial_baseline.sql`; active sequential numbering begins at `034`.

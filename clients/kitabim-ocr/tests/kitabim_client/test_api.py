@@ -234,7 +234,10 @@ def test_headers_reads_security_app_id_from_env(tmp_path: Path, monkeypatch):
     client = KitabimClient(
         base_url="http://localhost:8000", config_path=tmp_path / "token.json"
     )
-    with patch("kitabim_client.api.get_valid_token", return_value="tok123"):
+    with (
+        patch("dotenv.dotenv_values", return_value={}),
+        patch("kitabim_client.api.get_valid_token", return_value="tok123"),
+    ):
         headers = client._headers()
 
     assert headers["Authorization"] == "Bearer tok123"

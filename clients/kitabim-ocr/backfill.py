@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterator, Optional, Sequence
 
 import fitz
+import httpx
 
 from engine.config import (
     get_configured_concurrency,
@@ -30,6 +31,8 @@ from engine.recognize import (
     OCR_ENGINE_VERSION,
     LowConfidenceOcrError,
     PageOcrResult,
+    apply_putuk_fusion_wave_async,
+    get_effective_ocr_version,
     get_recognition_predictor,
     ocr_page_with_meta,
     ocr_prepared_wave_with_meta,
@@ -37,7 +40,7 @@ from engine.recognize import (
 )
 from engine.text_cleanup import is_title_cover_page, is_toc_page
 from engine.workdir import PageState
-from kitabim_client.api import KitabimClient, is_auth_failure
+from kitabim_client.api import KitabimAPIError, KitabimClient, is_auth_failure
 from kitabim_client.auth import _load_token_config, wait_for_reauth_async
 
 logger = logging.getLogger("kitabim_ocr_client.backfill")
@@ -106,6 +109,23 @@ async def prefetch_book_assets_async(
         return False
 
 
+def _is_transient_api_error(exc: BaseException) -> bool:
+    """Return True for transient Kitabim HTTP 5xx/429 or httpx transport errors."""
+    if isinstance(exc, httpx.TransportError):
+        return True
+    if isinstance(exc, KitabimAPIError):
+        msg = str(exc)
+        for code in ("429 ", "500 ", "502 ", "503 ", "504 "):
+            if msg.startswith(code):
+                return True
+    return False
+
+
+def _is_already_surya_backfilled(ocr_ver: Any) -> bool:
+    """Return True if a book already carries a Surya 2.5+ OCR version (including +putuk-*)."""
+    return isinstance(ocr_ver, str) and ocr_ver.strip().startswith(OCR_ENGINE_VERSION)
+
+
 async def _call_with_auth_recovery(
     client: KitabimClient,
     fn: Callable[[], Any],
@@ -117,13 +137,15 @@ async def _call_with_auth_recovery(
     on_auth_wait: Optional[Callable[[BaseException], Any]] = None,
     on_waiting_state: Optional[Callable[[bool, Optional[str]], None]] = None,
     context_label: str = "Kitabim API request",
+    max_transient_retries: int = 4,
 ) -> Any:
-    """Run blocking ``fn()`` in a worker thread, pausing for re-auth instead of failing on token expiry."""
+    """Run blocking ``fn()`` in a worker thread, retrying transient 5xx/network errors and pausing on token expiry."""
     config_path = getattr(client, "config_path", None)
     base_url = getattr(client, "base_url", None)
     can_wait_on_disk = (
         isinstance(config_path, Path) and isinstance(base_url, str) and bool(base_url)
     )
+    transient_attempt = 0
 
     while True:
         rejected_token: Optional[str] = None
@@ -134,6 +156,22 @@ async def _call_with_auth_recovery(
         try:
             return await asyncio.to_thread(fn)
         except Exception as exc:
+            if (
+                _is_transient_api_error(exc)
+                and transient_attempt < max_transient_retries
+            ):
+                transient_attempt += 1
+                backoff = min(30.0, 2.0**transient_attempt)
+                logger.warning(
+                    "Transient error during %s (%s); retry %d/%d in %.1fs...",
+                    context_label,
+                    exc,
+                    transient_attempt,
+                    max_transient_retries,
+                    backoff,
+                )
+                await asyncio.sleep(backoff)
+                continue
             if not wait_on_auth_error or not is_auth_failure(exc):
                 raise
             if on_auth_wait is None and not can_wait_on_disk:
@@ -534,7 +572,7 @@ async def backfill_single_book(
     engine: Optional[str] = None,
     concurrency: Optional[int] = None,
     audit_log_path: Optional[Path] = None,
-    ocr_version: str = OCR_ENGINE_VERSION,
+    ocr_version: Optional[str] = None,
     checkpoint_overlap: int = DEFAULT_CHECKPOINT_OVERLAP_PAGES,
     force_overwrite_manual: bool = True,
     on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -547,8 +585,9 @@ async def backfill_single_book(
     should_stop_auth_wait: Optional[Callable[[], bool]] = None,
     on_auth_wait: Optional[Callable[[BaseException], Any]] = None,
 ) -> dict[str, Any]:
-    """Download, Surya-2.5 re-OCR, dehyphenate, and bulk-replace one PDF book."""
+    """Download, Surya-2.5 re-OCR (+ inline Pütük fusion), dehyphenate, and bulk-replace one PDF book."""
     t0 = time.time()
+    ocr_version = ocr_version or get_effective_ocr_version()
     target_engine = (engine or get_configured_engine()).strip().lower()
     target_concurrency = resolve_concurrency(
         target_engine, concurrency or get_configured_concurrency()
@@ -751,26 +790,7 @@ async def backfill_single_book(
                 )
                 continue
 
-            # 2. Skip existing ToC pages that already have >= 2 formatted pipe rows
-            if is_toc and has_formatted_pipe_toc(existing_text, min_rows=2):
-                pages_by_num[page_number] = PageState(
-                    page_number=page_number,
-                    text=existing_text,
-                    is_toc=True,
-                    confidence=1.0,
-                    status="skipped",
-                    skipped=True,
-                )
-                _emit(
-                    {
-                        "phase": "ocr",
-                        "page_number": page_number,
-                        "status": "skipped",
-                    }
-                )
-                continue
-
-            # 3. Reuse checkpointed OCR result if available from an interrupted run
+            # 2. Reuse checkpointed OCR result if available from an interrupted run
             ckpt = checkpoint_by_num.get(page_number)
             if ckpt is not None:
                 ended_hyphen = bool(ckpt.get("ended_with_hyphen", False))
@@ -862,8 +882,24 @@ async def backfill_single_book(
                 }
             )
 
+        def _finalize_wave(
+            wave_pages: list[int], wave_outcomes: dict[int, Any]
+        ) -> None:
+            for pno in wave_pages:
+                outcome = wave_outcomes.get(pno)
+                if isinstance(outcome, PageOcrResult):
+                    _record_page_success(pno, outcome)
+                else:
+                    _record_page_failure(
+                        pno,
+                        outcome
+                        if isinstance(outcome, BaseException)
+                        else RuntimeError("Missing wave OCR result"),
+                    )
+
         use_wave_batching = is_wave_batching_enabled()
         next_prep_task: Optional[asyncio.Task] = None
+        pending_fusion_task: Optional[asyncio.Task] = None
         try:
             if todo_pages and use_wave_batching:
                 wave_size = max(1, target_concurrency)
@@ -901,6 +937,9 @@ async def backfill_single_book(
                         else None
                     )
                     if wave_prep_exc is not None:
+                        if pending_fusion_task is not None:
+                            await pending_fusion_task
+                            pending_fusion_task = None
                         for pno in wave_pnos:
                             _record_page_failure(pno, wave_prep_exc)
                         continue
@@ -920,25 +959,55 @@ async def backfill_single_book(
                                 "status": "processing",
                             }
                         )
-                    outcomes = await ocr_prepared_wave_with_meta(
-                        doc,
-                        prepared_wave,
-                        predictor,
-                        doc_lock=doc_lock,
-                        timeout=page_timeout,
-                        max_parallel_pages=target_concurrency,
-                    )
-                    for pno in wave_pnos:
-                        outcome = outcomes.get(pno)
-                        if isinstance(outcome, PageOcrResult):
-                            _record_page_success(pno, outcome)
-                        else:
-                            _record_page_failure(
-                                pno,
-                                outcome
-                                if isinstance(outcome, BaseException)
-                                else RuntimeError("Missing wave OCR result"),
-                            )
+                    deferred_fusion: list[Any] = []
+                    try:
+                        outcomes = await ocr_prepared_wave_with_meta(
+                            doc,
+                            prepared_wave,
+                            predictor,
+                            doc_lock=doc_lock,
+                            timeout=page_timeout,
+                            max_parallel_pages=target_concurrency,
+                            defer_putuk_fusion_out=deferred_fusion,
+                        )
+                    except TypeError:
+                        outcomes = await ocr_prepared_wave_with_meta(
+                            doc,
+                            prepared_wave,
+                            predictor,
+                            doc_lock=doc_lock,
+                            timeout=page_timeout,
+                            max_parallel_pages=target_concurrency,
+                        )
+
+                    if pending_fusion_task is not None:
+                        await pending_fusion_task
+                        pending_fusion_task = None
+
+                    if deferred_fusion:
+
+                        async def _fuse_and_record(
+                            _pnos: list[int] = list(wave_pnos),
+                            _out: dict[int, Any] = outcomes,
+                            _targets: list[Any] = list(deferred_fusion),
+                        ) -> None:
+                            try:
+                                await apply_putuk_fusion_wave_async(_targets)
+                            except Exception as fuse_exc:
+                                logger.warning(
+                                    "Background Pütük wave fusion error on book=%s (keeping Surya text): %s",
+                                    book_id,
+                                    fuse_exc,
+                                )
+                            _finalize_wave(_pnos, _out)
+
+                        pending_fusion_task = asyncio.create_task(_fuse_and_record())
+                    else:
+                        _finalize_wave(wave_pnos, outcomes)
+
+                if pending_fusion_task is not None:
+                    await pending_fusion_task
+                    pending_fusion_task = None
             elif todo_pages:
                 sem = asyncio.Semaphore(max(1, target_concurrency))
                 page_timeout = get_configured_page_timeout()
@@ -982,6 +1051,12 @@ async def backfill_single_book(
 
                 await asyncio.gather(*(_ocr_one(p) for p in todo_pages))
         finally:
+            if pending_fusion_task is not None and not pending_fusion_task.done():
+                pending_fusion_task.cancel()
+                try:
+                    await pending_fusion_task
+                except (asyncio.CancelledError, Exception):
+                    pass
             if next_prep_task is not None and not next_prep_task.done():
                 next_prep_task.cancel()
                 try:
@@ -1089,19 +1164,20 @@ async def run_backfill(
     *,
     book_id: Optional[str] = None,
     limit: Optional[int] = None,
-    max_server_backlog: int = 3,
+    max_server_backlog: int = 8,
     dry_run: bool = False,
     engine: Optional[str] = None,
     concurrency: Optional[int] = None,
     audit_log_path: Optional[Path] = None,
     poll_interval: float = 30.0,
-    ocr_version: str = OCR_ENGINE_VERSION,
+    ocr_version: Optional[str] = None,
     skip_book_ids: Optional[Sequence[str]] = None,
     wait_on_auth_error: bool = True,
     auth_poll_interval: float = 3.0,
     on_auth_wait: Optional[Callable[[BaseException], Any]] = None,
 ) -> list[dict[str, Any]]:
     """Run sequential headless OCR backfill with server backlog throttling and GPU lock."""
+    ocr_version = ocr_version or get_effective_ocr_version()
     effective_audit_log = audit_log_path or (work_root / "backfill_audit.jsonl")
     results: list[dict[str, Any]] = []
     extra_skipped: set[str] = {
@@ -1152,7 +1228,7 @@ async def run_backfill(
             desired_batch = ((limit - processed) if limit is not None else 100) + len(
                 excluded_ids
             )
-            batch_limit = min(500, max(1, desired_batch))
+            batch_limit = min(1000, max(1, desired_batch))
             cand_resp = await _call_with_auth_recovery(
                 client,
                 lambda _bl=batch_limit: client.get_backfill_candidates(
@@ -1170,7 +1246,14 @@ async def run_backfill(
                 or 0
             )
             candidates = cand_resp.get("candidates") or []
-            remaining = [c for c in candidates if str(c.get("id")) not in excluded_ids]
+            remaining = [
+                c
+                for c in candidates
+                if str(c.get("id")) not in excluded_ids
+                and not _is_already_surya_backfilled(
+                    c.get("ocrVersion") or c.get("ocr_version")
+                )
+            ]
 
             if not remaining:
                 break
@@ -1239,6 +1322,24 @@ async def run_backfill(
                     processed += 1
                 if prefetch_task is not None:
                     await prefetch_task
+            except Exception as book_exc:
+                if prefetch_task is not None and not prefetch_task.done():
+                    prefetch_task.cancel()
+                    try:
+                        await prefetch_task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+                if next_prefetch_id and next_prefetch_id not in seen_ids:
+                    cleanup_unstarted_prefetch_dir(next_prefetch_id, work_root)
+                if is_auth_failure(book_exc) and not should_wait_auth:
+                    raise
+                logger.error(
+                    "Backfill failed on book=%s (%s): %s — continuing to next book",
+                    target_id,
+                    target.get("title") or "—",
+                    book_exc,
+                )
+                continue
             except BaseException:
                 if prefetch_task is not None and not prefetch_task.done():
                     prefetch_task.cancel()

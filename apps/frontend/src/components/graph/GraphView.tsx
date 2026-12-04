@@ -1527,30 +1527,34 @@ export const GraphView: React.FC<GraphViewProps> = ({
             <button
               onClick={zoomIn}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title="Zoom In"
+              aria-label={t('graph.zoomIn')}
+              title={t('graph.zoomIn')}
             >
-              <ZoomIn size={18} />
+              <ZoomIn size={18} aria-hidden="true" />
             </button>
             <button
               onClick={zoomOut}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title="Zoom Out"
+              aria-label={t('graph.zoomOut')}
+              title={t('graph.zoomOut')}
             >
-              <ZoomOut size={18} />
+              <ZoomOut size={18} aria-hidden="true" />
             </button>
             <button
               onClick={resetZoom}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title="Reset View"
+              aria-label={t('graph.resetView')}
+              title={t('graph.resetView')}
             >
-              <Maximize2 size={18} />
+              <Maximize2 size={18} aria-hidden="true" />
             </button>
             <button
               onClick={() => setIsFullScreen(!isFullScreen)}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title={isFullScreen ? t('graph.exitFullscreen') || 'Exit Fullscreen' : t('graph.enterFullscreen') || 'Fullscreen'}
+              aria-label={isFullScreen ? t('graph.exitFullscreen') : t('graph.enterFullscreen')}
+              title={isFullScreen ? t('graph.exitFullscreen') : t('graph.enterFullscreen')}
             >
-              {isFullScreen ? <Minimize size={18} /> : <Maximize size={18} />}
+              {isFullScreen ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
             </button>
           </div>
 

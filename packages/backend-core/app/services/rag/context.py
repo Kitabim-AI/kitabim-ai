@@ -74,6 +74,9 @@ class QueryContext:
     is_staff: bool = False
     had_tool_failure: bool = False
     query_signals: dict = field(default_factory=dict)
+    # Full, un-compacted tool observations recorded by _execute_and_record_tool
+    # for grading and answer synthesis while ADK receives compact digests.
+    tool_observations: List[dict] = field(default_factory=list)
 
     # ── Eval metadata. Set by the deleted legacy pipeline's `_build_context`/
     # `_record_eval`; `ChatOrchestrator` computes its `rag_evaluations` insert

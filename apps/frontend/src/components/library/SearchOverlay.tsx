@@ -136,7 +136,7 @@ export const SearchOverlay: React.FC = () => {
         {/* Content Area */}
         <div className="flex-grow overflow-y-auto custom-scrollbar p-6 md:p-10 w-full overflow-x-hidden">
           {books.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-x-6 gap-y-12 justify-items-center pb-20">
+            <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-4 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center pb-20">
               {books.map(book => (
                 <BookCard
                   key={book.id}

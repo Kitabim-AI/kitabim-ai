@@ -22,6 +22,7 @@ from app.db.repositories.books_repository import BooksRepository
 from app.db.repositories.conversation_repository import ConversationRepository
 from app.db.repositories.rag_evaluations_repository import RAGEvaluationsRepository
 from app.db.repositories.system_configs_repository import SystemConfigsRepository
+from app.llm.cost_tracker import extract_genai_usage
 from app.llm.pricing import get_model_pricing_from_repo
 from app.services.rag.llm_resources import llm_resources
 from app.services.chat.answer_agent import build_answer_agent
@@ -1020,14 +1021,15 @@ class ChatOrchestrator:
                         ):
                             usage = getattr(event, "usage_metadata", None)
                             if usage is not None and not event.partial:
-                                inp = getattr(usage, "prompt_token_count", 0) or 0
-                                out = getattr(usage, "candidates_token_count", 0) or 0
-                                if isinstance(inp, int) and isinstance(out, int):
+                                inp, out, cached, thinking = extract_genai_usage(usage)
+                                if inp > 0 or out > 0 or thinking > 0:
                                     ctx.cost_tracker.add(
                                         stage="retrieval_agent",
                                         model=agent_model,
                                         input_tokens=inp,
                                         output_tokens=out,
+                                        cached_input_tokens=cached,
+                                        thinking_tokens=thinking,
                                     )
 
                             if (
@@ -1047,7 +1049,10 @@ class ChatOrchestrator:
                                             "tool": part.function_call.name,
                                             "name": part.function_call.name,
                                         }
-                                    elif part.text:
+                                    elif (
+                                        part.text
+                                        and part.text.strip().upper() != "DONE"
+                                    ):
                                         yield {
                                             "type": "agent_thinking",
                                             "text": part.text,
@@ -1059,15 +1064,24 @@ class ChatOrchestrator:
                                     response_data = fr.response or {}
                                     call_id = getattr(fr, "id", None) or fr.name
                                     tool_name = pending_calls.pop(call_id, fr.name)
+                                    full_result = response_data
+                                    for idx_obs, recorded in enumerate(
+                                        ctx.tool_observations
+                                    ):
+                                        if recorded.get("tool") == tool_name:
+                                            full_result = ctx.tool_observations.pop(
+                                                idx_obs
+                                            )["result"]
+                                            break
                                     observations.append(
                                         {
                                             "tool": tool_name,
-                                            "result": response_data,
+                                            "result": full_result,
                                         }
                                     )
                                     found = (
-                                        response_data.get("found_count", 0)
-                                        if isinstance(response_data, dict)
+                                        full_result.get("found_count", 0)
+                                        if isinstance(full_result, dict)
                                         else 0
                                     )
                                     yield {
@@ -1076,6 +1090,9 @@ class ChatOrchestrator:
                                         "found": found,
                                     }
                     except LlmCallsLimitExceededError:
+                        if ctx.tool_observations:
+                            observations.extend(ctx.tool_observations)
+                            ctx.tool_observations.clear()
                         log_json(
                             logger,
                             logging.WARNING,
@@ -1256,14 +1273,15 @@ class ChatOrchestrator:
                 # this call's true, complete usage_metadata.
                 usage = getattr(event, "usage_metadata", None)
                 if usage is not None and not event.partial:
-                    inp = getattr(usage, "prompt_token_count", 0) or 0
-                    out = getattr(usage, "candidates_token_count", 0) or 0
-                    if isinstance(inp, int) and isinstance(out, int):
+                    inp, out, cached, thinking = extract_genai_usage(usage)
+                    if inp > 0 or out > 0 or thinking > 0:
                         ctx.cost_tracker.add(
                             stage="answer_agent",
                             model=chat_model,
                             input_tokens=inp,
                             output_tokens=out,
+                            cached_input_tokens=cached,
+                            thinking_tokens=thinking,
                         )
 
                 if event.partial and event.content and event.content.parts:

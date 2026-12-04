@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, X, BookOpen, Clock } from 'lucide-react';
-import { ReadingProgressEntry } from '@shared/types';
+import { Book, ReadingProgressEntry } from '@shared/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
@@ -10,19 +10,46 @@ interface ReadingHistoryTabProps {
   onOpenBook: (bookId: string, pageNumber?: number) => void;
   onCountChange?: (count: number) => void;
   onBrowseBooks?: () => void;
+  booksPool?: Book[];
 }
 
 export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   onOpenBook,
   onCountChange,
   onBrowseBooks,
+  booksPool = [],
 }) => {
   const { t } = useI18n();
   const { isAuthenticated } = useAuth();
 
   const [items, setItems] = useState<ReadingProgressEntry[]>([]);
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [query, setQuery] = useState<string>('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    searchInputRef.current?.focus();
+    const timer = window.setTimeout(() => {
+      if (
+        !document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement === document.documentElement
+      ) {
+        searchInputRef.current?.focus();
+      }
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated]);
+
+  const booksById = useMemo(() => {
+    const map = new Map<string, Book>();
+    for (const b of booksPool) {
+      map.set(b.id, b);
+    }
+    return map;
+  }, [booksPool]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -82,30 +109,44 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
             <Search size={18} strokeWidth={3} className="md:w-5 md:h-5" />
           </div>
           <input
+            ref={searchInputRef}
             type="text"
+            autoFocus
+            aria-label={t('library.readingHistory.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('library.readingHistory.searchPlaceholder')}
-            className="w-full pr-12 md:pr-14 pl-10 md:pl-12 py-3 md:py-3.5 bg-white/80 dark:bg-slate-900/60 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-2xl md:rounded-[22px] text-sm md:text-base text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-[#0369a1]/10 dark:focus:ring-[#38bdf8]/10 focus:border-[#0369a1] dark:focus:border-[#38bdf8] transition-all duration-300 shadow-sm uyghur-text"
+            className={`w-full pr-11 md:pr-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-400 dark:placeholder:text-slate-500 text-base md:pl-14 ${
+              query ? 'pl-11' : 'pl-4'
+            }`}
+            dir="rtl"
           />
           {query && (
-            <button
-              onClick={() => setQuery('')}
-              className="absolute inset-y-0 left-4 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-            >
-              <X size={16} />
-            </button>
+            <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                aria-label={t('common.clear')}
+                title={t('common.clear')}
+                className="p-1.5 md:p-2 text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 transition-colors cursor-pointer"
+              >
+                <X strokeWidth={2.5} className="w-4 h-4 md:w-5 md:h-5" />
+              </button>
+            </div>
           )}
         </div>
       </div>
 
       {/* Loading Skeleton */}
       {isLoading && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
+        <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-72 bg-white/40 dark:bg-slate-900/40 rounded-2xl animate-pulse border border-slate-200/40 dark:border-slate-800/40"
+              className="w-full max-w-[232px] h-[265px] sm:h-[365px] bg-white/40 dark:bg-slate-900/40 rounded-2xl sm:rounded-[24px] animate-pulse border border-[#0369a1]/10 dark:border-[#38bdf8]/10"
             />
           ))}
         </div>
@@ -134,58 +175,90 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
         </div>
       )}
 
-      {/* Books Grid */}
+      {/* Books Grid — same card & cover size as Library / Discovery */}
       {!isLoading && filteredItems.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-          {filteredItems.map((item) => (
-            <div
-              key={item.bookId}
-              role="button"
-              tabIndex={0}
-              onClick={() => onOpenBook(item.bookId, item.pageNumber)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onOpenBook(item.bookId, item.pageNumber);
-                }
-              }}
-              className="group cursor-pointer flex flex-col bg-white dark:bg-slate-900/80 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-sm hover:shadow-md hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/40 transition-all duration-300 transform hover:-translate-y-1"
-            >
-              {/* Cover Container */}
-              <div className="relative aspect-[3/4] w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                {item.bookCoverUrl ? (
-                  <img
-                    src={item.bookCoverUrl}
-                    alt={item.bookTitle || ''}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-slate-400">
-                    <BookOpen size={36} strokeWidth={1.5} className="opacity-50" />
-                  </div>
-                )}
+        <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
+          {filteredItems.map((item) => {
+            const matchedBook = booksById.get(item.bookId);
+            const displayAuthor =
+              matchedBook?.author &&
+              matchedBook.author.trim() &&
+              matchedBook.author.trim() !== 'Unknown Author'
+                ? matchedBook.author.trim()
+                : '';
+            const showCoverImg =
+              Boolean(item.bookCoverUrl) && !failedImages.has(item.bookId);
 
-                {/* Last Page Pill Overlay */}
-                {item.pageNumber && (
-                  <div className="absolute top-2 right-2 bg-slate-950/80 backdrop-blur-md text-white px-2.5 py-1 rounded-lg text-xs font-semibold uyghur-text shadow-sm border border-white/10">
-                    {t('library.readingHistory.lastReadPage', { page: item.pageNumber })}
-                  </div>
-                )}
-              </div>
+            return (
+              <div
+                key={item.bookId}
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenBook(item.bookId, item.pageNumber)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenBook(item.bookId, item.pageNumber);
+                  }
+                }}
+                className="group relative w-full max-w-[232px] bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl sm:rounded-[24px] p-2.5 sm:p-4 cursor-pointer transition-all duration-300 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 hover:border-[#0369a1]/35 dark:hover:border-[#38bdf8]/40 hover:-translate-y-1.5 hover:shadow-[0_12px_24px_rgba(3,105,161,0.12)] dark:hover:shadow-[0_12px_24px_rgba(56,189,248,0.16)] active:-translate-y-2 shadow-md flex flex-col justify-between"
+              >
+                <div>
+                  {/* Book Cover — identical aspect-[5/7] & inset padding as BookCard / Discovery */}
+                  <div className="relative w-full aspect-[5/7] mb-2.5 sm:mb-4 rounded-lg sm:rounded-xl overflow-hidden shadow-lg transition-transform duration-300 group-hover:scale-[1.03] group-hover:shadow-xl bg-slate-900">
+                    {showCoverImg ? (
+                      <img
+                        src={item.bookCoverUrl!}
+                        alt={item.bookTitle || ''}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        loading="lazy"
+                        onError={() =>
+                          setFailedImages((prev) => new Set(prev).add(item.bookId))
+                        }
+                      />
+                    ) : (
+                      <div className="absolute inset-0 bg-gradient-to-br from-[#FFD54F] via-[#FF9800] to-[#F06292] flex items-center justify-center">
+                        <div
+                          className="absolute inset-0 opacity-20"
+                          style={{
+                            backgroundImage:
+                              'repeating-linear-gradient(45deg, transparent, transparent 20px, rgba(255,255,255,0.1) 20px, rgba(255,255,255,0.1) 40px)',
+                          }}
+                        />
+                        <span className="text-4xl sm:text-5xl drop-shadow-lg">📖</span>
+                      </div>
+                    )}
 
-              {/* Title & Metadata */}
-              <div className="p-3.5 flex flex-col justify-between flex-1 gap-2">
-                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 line-clamp-2 uyghur-text group-hover:text-[#0369a1] dark:group-hover:text-[#38bdf8] transition-colors leading-snug">
-                  {item.bookTitle}
-                </h4>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
-                  <Clock size={12} />
-                  <span>{formatRelativeDate(item.updatedAt)}</span>
+                    {/* Last Page Pill Overlay */}
+                    {item.pageNumber && (
+                      <div className="absolute top-2 end-2 z-20 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/10 shadow-sm uyghur-text">
+                        {t('library.readingHistory.lastReadPage', { page: item.pageNumber })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Book Title */}
+                  <h3
+                    className="text-right font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] uyghur-text"
+                    title={item.bookTitle || ''}
+                  >
+                    {item.bookTitle}
+                  </h3>
+                </div>
+
+                {/* Footer Metadata */}
+                <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
+                  <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] uyghur-text">
+                    {displayAuthor}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
+                    <Clock size={12} />
+                    <span>{formatRelativeDate(item.updatedAt)}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

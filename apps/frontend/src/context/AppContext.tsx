@@ -27,6 +27,8 @@ interface AppContextType {
   setHomeSearchText: (text: string) => void;
   selectedCategory: string;
   setSelectedCategory: (category: string) => void;
+  librarySort: { sortBy: string; order: 1 | -1 };
+  setLibrarySort: React.Dispatch<React.SetStateAction<{ sortBy: string; order: 1 | -1 }>>;
   currentPage: number | null;
   setCurrentPage: React.Dispatch<React.SetStateAction<number | null>>;
   pendingQuoteHighlight: string | null;
@@ -54,6 +56,8 @@ interface AppContextType {
   loaderRef: React.RefObject<HTMLDivElement | null>;
   isReaderFullscreen: boolean;
   setIsReaderFullscreen: (v: boolean) => void;
+  readerInitialMobileTab: 'reader' | 'chat';
+  setReaderInitialMobileTab: (tab: 'reader' | 'chat') => void;
   fontSize: number;
   setFontSize: React.Dispatch<React.SetStateAction<number>>;
   activeTab: string;
@@ -69,7 +73,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const ADMIN_TABS = ['books', 'users', 'questions', 'rules', 'stats', 'contacts', 'config'] as const;
-export const LIBRARY_TABS = ['all-books', 'reading', 'bookmarks'] as const;
+export const LIBRARY_TABS = ['discover', 'all-books', 'reading', 'bookmarks'] as const;
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const parsePath = (path: string): {
@@ -91,7 +95,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (viewPortion === 'library') {
       view = 'library';
       const rawTab = parts[1] === 'reading-bookmarks' ? 'bookmarks' : parts[1];
-      tab = LIBRARY_TABS.includes(rawTab as any) ? rawTab : 'all-books';
+      tab = LIBRARY_TABS.includes(rawTab as any) ? rawTab : 'discover';
     }
     else if (viewPortion === 'admin') {
       view = 'admin';
@@ -135,7 +139,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return t && t !== 'books' && ADMIN_TABS.includes(t as any) ? `/admin/${t}` : '/admin';
     }
     if (v === 'library') {
-      return t && t !== 'all-books' && LIBRARY_TABS.includes(t as any) ? `/library/${t}` : '/library';
+      return t && t !== 'discover' && LIBRARY_TABS.includes(t as any) ? `/library/${t}` : '/library';
     }
     return `/${v}`;
   };
@@ -147,7 +151,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       let effectiveTab = activeTab;
       if (enteringLibraryFresh || (newView === 'library' && !LIBRARY_TABS.includes(activeTab as any))) {
-        effectiveTab = 'all-books';
+        effectiveTab = 'discover';
       } else if (enteringAdminFresh || (newView === 'admin' && !ADMIN_TABS.includes(activeTab as any))) {
         effectiveTab = 'books';
       }
@@ -219,11 +223,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [homeSearchText, setHomeSearchText] = useState('');
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
+  const [librarySort, setLibrarySort] = useState<{ sortBy: string; order: 1 | -1 }>({
+    sortBy: 'uploadDate',
+    order: -1,
+  });
   const [currentPage, setCurrentPage] = useState<number | null>(null);
   const [pendingQuoteHighlight, setPendingQuoteHighlight] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [isReaderFullscreen, setIsReaderFullscreen] = useState(false);
+  const [readerInitialMobileTab, setReaderInitialMobileTab] = useState<'reader' | 'chat'>('reader');
   const [fontSize, setFontSize] = useState(18);
   const loaderRef = useRef<HTMLDivElement>(null);
 
@@ -320,7 +329,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     isLoading,
     isLoadingMoreShelf,
     hasMoreShelf,
-  } = useBooks(view, view === 'home' ? homeSearchQuery : searchQuery, pageSize, page, selectedCategory);
+  } = useBooks(
+    view,
+    view === 'home' ? homeSearchQuery : searchQuery,
+    pageSize,
+    page,
+    selectedCategory,
+    view === 'library' ? librarySort.sortBy : 'uploadDate',
+    view === 'library' ? librarySort.order : -1
+  );
 
   const chat = useChat(view, selectedBook, currentPage);
 
@@ -354,6 +371,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setHomeSearchText,
     selectedCategory,
     setSelectedCategory,
+    librarySort,
+    setLibrarySort,
     currentPage,
     setCurrentPage,
     pendingQuoteHighlight,
@@ -381,6 +400,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     loaderRef,
     isReaderFullscreen,
     setIsReaderFullscreen,
+    readerInitialMobileTab,
+    setReaderInitialMobileTab,
     fontSize,
     setFontSize,
     activeTab,

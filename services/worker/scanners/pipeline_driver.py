@@ -84,7 +84,7 @@ async def run_pipeline_driver(ctx) -> None:
             .where(
                 Page.spell_check_milestone.in_(["failed", "error"]),
                 Page.retry_count < max_retries,
-                ~Book.status.in_(_V1_READY_STATUSES),
+                ~Book.status.in_(["error"]),
             )
             .limit(5000),
         ]

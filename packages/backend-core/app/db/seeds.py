@@ -110,6 +110,16 @@ async def seed_system_configs(session: AsyncSession):
             "description": "Maximum number of pages to OCR concurrently within a single OCR job. Set to 1 to process pages strictly one at a time.",
         },
         {
+            "key": "summary_gemini_model",
+            "value": "gemini-3.7-flash",
+            "description": "Gemini model used by summary_job to generate deep book-level Uyghur summaries (falls back to rag_gemini_chat_model if unset).",
+        },
+        {
+            "key": "summary_max_chars",
+            "value": "3000000",
+            "description": "Maximum characters of concatenated book page text sent to the summary LLM before 40%/20%/40% sampling kicks in.",
+        },
+        {
             "key": "summary_scanner_batch_size",
             "value": "5",
             "description": "Number of books the summary scanner enqueues per run. Increase temporarily to speed up bulk regeneration, then reset to 5.",
@@ -261,8 +271,8 @@ async def seed_system_configs(session: AsyncSession):
         },
         {
             "key": "sys_llm_model_pricing",
-            "value": '{"gemini-2.5-flash": {"input": 0.30, "output": 2.50}, "gemini-2.5-flash-lite": {"input": 0.10, "output": 0.40}, "gemini-2.5-pro": {"input": 1.25, "output": 10.00}, "gemini-3.1-flash-lite": {"input": 0.10, "output": 0.40}, "gemini-3.5-flash-lite": {"input": 0.10, "output": 0.40}, "gemini-3.6-flash": {"input": 0.30, "output": 2.50}, "gemini-3.7-flash": {"input": 0.30, "output": 2.50}, "gemini-3.8-flash": {"input": 0.30, "output": 2.50}, "gemini-3.8-flash-tts": {"input": 0.50, "output": 9.00}, "gemini-4-hydrogen": {"input": 0.25, "output": 1.50}, "gemini-4-argon": {"input": 0.50, "output": 3.00}, "gemini-4-carbon": {"input": 2.00, "output": 12.00}, "gemini-embedding-2": {"input": 0.15, "output": 0.0}, "_fallback": {"input": 0.30, "output": 2.50}}',
-            "description": "JSON dictionary of Gemini model pricing (USD per 1M tokens) for input and output tokens.",
+            "value": '{"gemini-2.5-flash": {"input": 0.30, "output": 2.50, "cached_input": 0.03}, "gemini-2.5-flash-lite": {"input": 0.10, "output": 0.40, "cached_input": 0.01}, "gemini-2.5-pro": {"input": 0.75, "output": 3.75, "cached_input": 0.075}, "gemini-3.1-flash-lite": {"input": 0.25, "output": 1.50, "cached_input": 0.025}, "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50, "cached_input": 0.03}, "gemini-3.6-flash": {"input": 0.75, "output": 3.75, "cached_input": 0.075}, "gemini-3.7-flash": {"input": 0.75, "output": 3.75, "cached_input": 0.075}, "gemini-3.8-flash": {"input": 0.75, "output": 3.75, "cached_input": 0.075}, "gemini-3.8-flash-tts": {"input": 0.50, "output": 9.00}, "gemini-3.8-flash-lite-tts": {"input": 0.50, "output": 6.00}, "gemini-4-hydrogen": {"input": 1.50, "output": 7.50, "cached_input": 0.075}, "gemini-4-neon": {"input": 3.00, "output": 15.00, "cached_input": 0.15}, "gemini-4-argon": {"input": 4.00, "output": 20.00, "cached_input": 0.20}, "gemini-4-carbon": {"input": 4.00, "output": 20.00, "cached_input": 0.20}, "gemini-embedding-001": {"input": 0.15, "output": 0.0}, "gemini-embedding-2": {"input": 0.20, "output": 0.0}, "_fallback": {"input": 0.30, "output": 2.50}}',
+            "description": "JSON dictionary of Gemini model pricing (USD per 1M tokens) for input, cached_input, and output tokens.",
         },
         {
             "key": "sys_max_book_upload_mb",

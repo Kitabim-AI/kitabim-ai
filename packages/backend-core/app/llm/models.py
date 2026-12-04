@@ -203,9 +203,12 @@ def _record_usage(
     still gets the usage back."""
     if usage_metadata is None:
         return
-    input_tokens = getattr(usage_metadata, "prompt_token_count", None) or 0
-    output_tokens = getattr(usage_metadata, "candidates_token_count", None) or 0
-    if input_tokens <= 0 and output_tokens <= 0:
+    from app.llm.cost_tracker import extract_genai_usage
+
+    input_tokens, output_tokens, cached_tokens, thinking_tokens = extract_genai_usage(
+        usage_metadata
+    )
+    if input_tokens <= 0 and output_tokens <= 0 and thinking_tokens <= 0:
         return
 
     from app.services.rag.context import get_current_query_context
@@ -218,10 +221,18 @@ def _record_usage(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             estimated=estimated,
+            cached_input_tokens=cached_tokens,
+            thinking_tokens=thinking_tokens,
         )
     if usage_out is not None:
         usage_out["input_tokens"] = usage_out.get("input_tokens", 0) + input_tokens
         usage_out["output_tokens"] = usage_out.get("output_tokens", 0) + output_tokens
+        usage_out["cached_input_tokens"] = (
+            usage_out.get("cached_input_tokens", 0) + cached_tokens
+        )
+        usage_out["thinking_tokens"] = (
+            usage_out.get("thinking_tokens", 0) + thinking_tokens
+        )
 
 
 def _normalize_prompt_value(value: Any) -> str:
@@ -445,6 +456,35 @@ def disabled_thinking_config(model_name: str) -> dict:
     ):
         return {"thinking_level": "LOW"}
     return {"thinking_budget": 0}
+
+
+def chat_plumbing_thinking_config(model_name: str) -> dict:
+    """Minimal/low thinking configuration for structured routing, tool selection,
+    reranking, and judge stages where deep hidden reasoning wastes output tokens.
+
+    - Flash-Lite (3.1/3.5) and 3.6-flash support 'MINIMAL' (near-off).
+    - 3.7/3.8-flash, 3.1-pro, and Gemini 4 models reject 'MINIMAL' and support 'LOW'.
+    - Gemini 2.0/2.5 models use thinking_budget=0.
+    - Unrecognized model names return {} so custom/mocked models don't fail validation.
+    """
+    clean = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    )
+    if "3.1-flash-lite" in clean or "3.5-flash-lite" in clean or "3.6-flash" in clean:
+        return {"thinking_level": "MINIMAL"}
+    if (
+        "3.7" in clean
+        or "3.8" in clean
+        or "gemini-4" in clean
+        or "3.1-pro" in clean
+        or "3-pro" in clean
+    ):
+        return {"thinking_level": "LOW"}
+    if "gemini-2." in clean:
+        return {"thinking_budget": 0}
+    return {}
 
 
 async def generate_text_with_image(

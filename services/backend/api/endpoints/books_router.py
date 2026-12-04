@@ -57,6 +57,9 @@ from app.models.schemas import (
     BackfillCandidateOut,
     BackfillCandidatesResponse,
     Book,
+    BookStoredAnswerResponse,
+    ChatCostInfo,
+    LibraryShowcaseResponse,
     PaginatedBooks,
     ContentSearchHit,
     PaginatedContentHits,
@@ -302,7 +305,8 @@ async def get_books(
     q: Optional[str] = Query(None, max_length=500),
     category: Optional[str] = Query(None, max_length=100),
     sortBy: str = Query(
-        "title", pattern="^(title|author|date|uploadDate|created_at|updated_at)$"
+        "title",
+        pattern="^(title|author|date|uploadDate|created_at|updated_at|lastUpdated|readCount|totalPages)$",
     ),
     order: int = Query(1),
     groupByWork: bool = False,
@@ -592,9 +596,21 @@ async def get_books(
                 "title": BookDB.title,
                 "author": BookDB.author,
                 "lastUpdated": BookDB.last_updated,
+                "updated_at": BookDB.last_updated,
+                "created_at": BookDB.upload_date,
+                "date": BookDB.upload_date,
+                "readCount": BookDB.read_count,
+                "totalPages": BookDB.total_pages,
             }
             sort_col = sort_map.get(sortBy, BookDB.upload_date)
-            stmt = stmt.order_by(sort_col.desc() if order == -1 else sort_col.asc())
+            primary_order = (
+                sort_col.desc().nulls_last()
+                if order == -1
+                else sort_col.asc().nulls_last()
+            )
+            stmt = stmt.order_by(
+                primary_order, BookDB.upload_date.desc(), BookDB.id.asc()
+            )
 
         stmt = stmt.offset(skip).limit(pageSize)
         result = await session.execute(stmt)
@@ -1363,6 +1379,41 @@ async def get_backfill_candidates(
         pending_index_books=pending_index_books,
         candidates=candidates,
     )
+
+
+@router.get("/library-showcase", response_model=LibraryShowcaseResponse)
+async def get_library_showcase(
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return aggregated Netflix-style shelves for the Library Discover view."""
+    from app.services.library_showcase_service import build_library_showcase
+
+    is_staff = _can_staff_access_book(current_user)
+    scope = STAFF_BOOK_CACHE_SCOPE if is_staff else PUBLIC_BOOK_CACHE_SCOPE
+    skip_cache = (
+        settings.cache_skip_for_admins and current_user and current_user.role == "admin"
+    )
+
+    version = await cache_service.get_namespace_version("books:list")
+    cache_key = cache_config.KEY_BOOKS_LIST.format(hash=f"{version}:showcase:{scope}")
+
+    if not skip_cache:
+        cached = await cache_service.get(cache_key)
+        if cached:
+            return LibraryShowcaseResponse.model_validate(cached)
+
+    showcase = await build_library_showcase(session, is_staff=is_staff)
+
+    if not skip_cache:
+        cache_ttl = 900 if not is_staff else 300
+        await cache_service.set(
+            cache_key,
+            showcase.model_dump(mode="json", by_alias=True),
+            ttl=cache_ttl,
+        )
+
+    return showcase
 
 
 @router.get("/{book_id}", response_model=Book)
@@ -3851,7 +3902,63 @@ async def get_book_summary(
     summary = await summaries_repo.get_by_book_id(book_id)
     if not summary:
         raise HTTPException(status_code=404, detail=t("errors.book_summary_not_found"))
-    return {"summary": summary.summary, "generated_at": summary.generated_at}
+    from app.services.library_showcase_service import clean_book_summary
+
+    return {
+        "summary": clean_book_summary(summary.summary),
+        "generated_at": summary.generated_at,
+    }
+
+
+@router.get("/{book_id}/qa/{eval_id}", response_model=BookStoredAnswerResponse)
+async def get_book_stored_answer(
+    book_id: str,
+    eval_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return a stored RAG Q&A pair for a book's discovery question.
+
+    Allows guest access for public, ready books.
+    """
+    from app.db.models import RAGEvaluation
+    from app.utils.citation_fixer import fix_malformed_citations
+
+    books_repo = BooksRepository(session)
+    book_obj = await books_repo.get(book_id)
+    if not book_obj:
+        raise HTTPException(status_code=404, detail=t("errors.book_not_found"))
+
+    if not _can_staff_access_book(current_user):
+        book_status = getattr(book_obj, "status", None)
+        book_visibility = getattr(book_obj, "visibility", "public")
+        if book_status != "ready" or book_visibility not in ("public", None):
+            if not current_user:
+                raise HTTPException(
+                    status_code=401, detail=t("errors.authentication_required")
+                )
+            raise HTTPException(status_code=403, detail=t("errors.unauthorized_access"))
+
+    stmt = select(RAGEvaluation).where(
+        and_(
+            RAGEvaluation.id == eval_id,
+            RAGEvaluation.book_id == book_id,
+        )
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row is None or not row.answer or not row.answer.strip():
+        raise HTTPException(status_code=404, detail="Stored answer not found")
+
+    return BookStoredAnswerResponse(
+        eval_id=row.id,
+        question=row.question,
+        answer=fix_malformed_citations(row.answer),
+        cost=ChatCostInfo(
+            input_tokens=int(row.input_tokens or 0),
+            output_tokens=int(row.output_tokens or 0),
+            cost_usd=(float(row.cost_usd) if row.cost_usd is not None else 0.0),
+        ),
+    )
 
 
 @router.delete("/{book_id}")

@@ -11,9 +11,9 @@ Coordinates conversational AI queries over Uyghur literary works, managing query
 - `[query_signals.py:repair_json_unescaped_quotes]` — Utility fixing malformed JSON quotes returned by LLM classification.
 - `[exact_phrase.py:run_exact_phrase_retrieval]` — Direct search for exact text phrases across book pages, forwarding section and printed-page metadata.
 - `[context_grading.py:_grade_context]` — Filters, deduplicates by `(book_id, page, section_id)`, and grades candidate text chunks for query relevance before final answer construction.
-- `[retrieval_agent.py:build_retrieval_agent]` — Assembles the multi-step agentic retrieval LangChain workflow.
+- `[retrieval_agent.py:build_retrieval_agent]` — Assembles the multi-step agentic retrieval ADK agent with static prefix instructions (for Gemini implicit caching), per-turn dynamic intent hints, and minimal/low thinking config.
 - `[retrieval_agent.py:ALL_TOOLS]` — Complete registry of tools accessible to the retrieval agent.
-- `[answer_agent.py:build_answer_agent]` — Assembles the final answer synthesis agent.
+- `[answer_agent.py:build_answer_agent]` — Assembles the final answer synthesis ADK agent (`include_contents="none"` to avoid duplicating `<recent_chat_history>` against ADK session replay).
 - `[answer_prompts.py:build_answer_instructions]` — Constructs persona instructions, volume constraints, and citation formatting directives.
 - `[history.py:format_history_for_analysis]` — Formats conversation history turns for LLM query reformulation.
 

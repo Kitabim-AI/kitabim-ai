@@ -1087,36 +1087,37 @@ def test_process_page_sync_groups_dense_prose_page_without_merging_lines():
         markdown, mean_conf = svc._process_page_sync(img, mock_predictor)
 
     paragraphs = markdown.split("\n\n")
-    assert len(paragraphs) == 4, (
-        f"Expected the dense dialogue page to collapse into a handful of "
-        f"blocks, not one per printed line: got {len(paragraphs)}: {paragraphs}"
+    assert len(paragraphs) == 8, (
+        f"Expected RTL-indented dialogue turns (x1=1260.0) to split cleanly while keeping "
+        f"flush-right continuations (x1=1356..1363.5) grouped: got {len(paragraphs)}: {paragraphs}"
     )
-    # A dash-prefixed dialogue line and its non-dash continuation (previously
-    # excluded from grouping entirely) must now stay in the same block -
-    # each on its own line, not merged into one flowing line.
-    assert (
-        "— مەنزىلگە يەنە قانچىلىك قالدۇق؟ — دەپ سورىدى ئۇ\n"
-        "كەينىدىن كېلىۋاتقان بىرىدىن.\n"
-        "— ئاز قالدۇق، نېمەتلىك پىرىم، ئەنە ئاۋۇ كۆرۈنگەن"
-    ) == paragraphs[1]
     # The opening (already internally-merged by Surya) paragraph is untouched.
     assert paragraphs[0] == (
         "ئالدىراش كېتىشۋاتاتتى. ئۇلارنىڭ ئارىسىدا ئۇچىسىغا جۈببەئى سىنجاپ "
         "يېپىنچاقلىۋالغان، ئۈستىگە يېشىل يېپەكتىن جۈببەۋە داستار كىيگەن، يېشى "
         "ئاتمىشلاردا بار بىر مويسىپىت كىشى ھەممىنىڭ ئالدىدا كېتىپ باراتتى."
     )
-    # The long isolated line stays its own block (a known, separate
-    # limitation - not this test's concern), never merged with a space.
-    assert paragraphs[2] == (
+    # Speaker 1's indented dialogue line (x1=1260.0) stays grouped with its flush-right continuation (x1=1356.0).
+    assert paragraphs[1] == (
+        "— مەنزىلگە يەنە قانچىلىك قالدۇق؟ — دەپ سورىدى ئۇ\n"
+        "كەينىدىن كېلىۋاتقان بىرىدىن."
+    )
+    # Speaker 2's indented dialogue start (x1=1260.0) starts a new paragraph instead of merging into Speaker 1.
+    assert paragraphs[2] == "— ئاز قالدۇق، نېمەتلىك پىرىم، ئەنە ئاۋۇ كۆرۈنگەن"
+    assert paragraphs[3] == (
         "تۆپىلىكتىن ئاشساقلا ھەزرىتى سۇلتان مازىرىنىڭ ئالتۇن قۇببىلىرى "
         "كۆرۈنىدۇ! — دەپ جاۋاب بەردى ھېلىقى كىشى."
     )
-    # The remaining 19 lines (orders 5-23) all stay grouped as one block,
-    # each on its own line - no space-merging, no blank-line separation.
-    block4_lines = paragraphs[3].split("\n")
-    assert len(block4_lines) == 19
-    assert block4_lines[0] == "— ھۆرمەتلىك مەككە خوجا، — دېدى بۇ چاغدا ئاتلىق"
-    assert block4_lines[-1] == "— ئى پەرزەنت، ئاشۇ كۆڭۈلسىز پەرغانىنى تىلغا"
+    # Orders 5-23 split cleanly into 4 speaker paragraphs at each RTL right-margin indent (x1=1260.0),
+    # while keeping all flush-right continuation lines attached inside each speaker's paragraph.
+    assert len(paragraphs[4].split("\n")) == 7
+    assert paragraphs[4].startswith("— ھۆرمەتلىك مەككە خوجا،")
+    assert paragraphs[4].endswith("قۇببىسى؟ ھېچ كۆرۈنمەيدىغۇ؟")
+    assert len(paragraphs[5].split("\n")) == 3
+    assert paragraphs[5].startswith("— ئىنەللاھا مەئەسسابىرىن،")
+    assert len(paragraphs[6].split("\n")) == 8
+    assert paragraphs[6].startswith("— ئىنشائاللا، نېمەتلىك ئۇلۇغ پىرىم،")
+    assert paragraphs[7] == "— ئى پەرزەنت، ئاشۇ كۆڭۈلسىز پەرغانىنى تىلغا"
 
 
 def test_process_page_sync_preserves_prose_paragraphs_as_separate_blocks():

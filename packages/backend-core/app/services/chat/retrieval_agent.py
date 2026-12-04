@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Optional
 from google.adk import Agent
+from google.genai import types
 
+from app.llm.models import chat_plumbing_thinking_config
 from app.services.rag.agent.prompts import build_agent_system_prompt
 from app.services.rag.agent.tools import (
     search_chunks,
@@ -65,9 +67,10 @@ def build_retrieval_agent(
     rag_summary_narrowing_enabled system_config) drops the search_books_by_summary
     tool and uses the direct-chunk prompt variant.
     """
-    instructions = build_agent_system_prompt(
+    static_instructions = build_agent_system_prompt(
         summary_narrowing=summary_narrowing_enabled
     )
+    dynamic_instructions = ""
     if intent_signals:
         hints = []
         if intent_signals.get("intent") and intent_signals["intent"] != "open":
@@ -142,8 +145,8 @@ def build_retrieval_agent(
                     + " ; ".join(f"({i + 1}) {sq}" for i, sq in enumerate(sub_qs))
                 )
         if hints:
-            instructions += (
-                "\n\nStructured Intent Hints from Query Analysis:\n" + "\n".join(hints)
+            dynamic_instructions = (
+                "Structured Intent Hints from Query Analysis:\n" + "\n".join(hints)
             )
 
     tools = (
@@ -152,11 +155,26 @@ def build_retrieval_agent(
         else [t for t in ALL_TOOLS if t is not search_books_by_summary]
     )
 
+    thinking_kwargs = chat_plumbing_thinking_config(model)
+    gen_config = (
+        types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(**thinking_kwargs)
+        )
+        if thinking_kwargs
+        else None
+    )
+
+    # Keep the ~6.6K-token prompt + 20 tool schemas in `static_instruction` so
+    # ADK emits an identical system prefix across users and turns (enabling
+    # 90%-95% Gemini implicit-cache discounts even on Call 1), while per-turn
+    # intent hints go into `instruction` (fenced into contents by ADK).
     agent = Agent(
         model=model,
         name="KitabimRetrievalAgent",
         description="Retrieves evidence from books, Quran, catalog, and dictionaries.",
-        instruction=instructions,
+        static_instruction=static_instructions,
+        instruction=dynamic_instructions,
         tools=tools,
+        generate_content_config=gen_config,
     )
     return agent

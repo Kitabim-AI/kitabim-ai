@@ -429,3 +429,23 @@ def test_is_transient_error():
     assert is_transient_error(Exception("deadline_exceeded"))
     assert not is_transient_error(Exception("404 Not Found"))
     assert not is_transient_error(Exception("Invalid argument"))
+
+
+@pytest.mark.parametrize(
+    "model_name,expected",
+    [
+        ("gemini-3.1-flash-lite", {"thinking_level": "MINIMAL"}),
+        ("models/gemini-3.5-flash-lite", {"thinking_level": "MINIMAL"}),
+        ("gemini-3.6-flash", {"thinking_level": "MINIMAL"}),
+        ("gemini-3.7-flash", {"thinking_level": "LOW"}),
+        ("gemini-3.8-flash", {"thinking_level": "LOW"}),
+        ("gemini-4-hydrogen", {"thinking_level": "LOW"}),
+        ("gemini-4-argon", {"thinking_level": "LOW"}),
+        ("gemini-2.5-flash", {"thinking_budget": 0}),
+        ("custom-mock-model", {}),
+    ],
+)
+def test_chat_plumbing_thinking_config(model_name, expected):
+    from app.llm.models import chat_plumbing_thinking_config
+
+    assert chat_plumbing_thinking_config(model_name) == expected

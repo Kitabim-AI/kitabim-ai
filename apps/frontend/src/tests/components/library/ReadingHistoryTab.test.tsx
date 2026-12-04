@@ -74,8 +74,9 @@ describe('ReadingHistoryTab', () => {
     expect(onCountChange).toHaveBeenCalledWith(1);
 
     // Clicking the card opens the book at page 42
-    const card = screen.getByText('Test Uyghur Book').closest('div[role="button"]') || screen.getByText('Test Uyghur Book');
-    fireEvent.click(card);
+    const card = screen.getByText('Test Uyghur Book').closest('div[role="button"]');
+    expect(card).toHaveClass('max-w-[232px]');
+    fireEvent.click(card!);
     expect(onOpenBook).toHaveBeenCalledWith('b1', 42);
 
     // Ensure there is NO "Continue Reading" button
@@ -110,5 +111,13 @@ describe('ReadingHistoryTab', () => {
     await waitFor(() => {
       expect(screen.getByText('library.readingHistory.empty')).toBeInTheDocument();
     });
+  });
+
+  it('focuses the search box by default on mount', () => {
+    vi.mocked(PersistenceService.listReadingProgress).mockReturnValue(new Promise(() => {}));
+    renderTab();
+
+    const searchInput = screen.getByPlaceholderText('library.readingHistory.searchPlaceholder');
+    expect(searchInput).toHaveFocus();
   });
 });

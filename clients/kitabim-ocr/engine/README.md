@@ -13,6 +13,17 @@ Core OCR processing, layout analysis, dictionary validation, queue scheduling, a
 - `[config.py:is_bleed_through_suppression_enabled]`: Reads `KITABIM_OCR_BLEED_THROUGH_SUPPRESSION` toggle.
 - `[config.py:get_configured_zoom_factor]`: Reads `KITABIM_OCR_ZOOM_FACTOR` (clamped [1.5, 5.0], default 3.0).
 - `[config.py:is_dot_enhancement_enabled]`: Reads `KITABIM_OCR_DOT_ENHANCEMENT` toggle.
+- `[config.py:is_putuk_fusion_enabled]`: Reads `KITABIM_OCR_PUTUK_FUSION` toggle (default `True` for real Surya sessions).
+- `[config.py:is_putuk_paragraph_recovery_enabled]`: Reads `KITABIM_OCR_PUTUK_PARAGRAPH_RECOVERY` toggle (default `True`).
+- `[config.py:is_putuk_llm_tiebreak_enabled]`: Reads `KITABIM_OCR_PUTUK_LLM_TIEBREAK` toggle for Tier-3 Gemini real-word dot tie-breaking.
+- `[config.py:get_putuk_tiebreak_model]`: Reads `KITABIM_OCR_PUTUK_TIEBREAK_MODEL` (default `'gemini-3.5-flash-lite'`).
+- `[putuk_onnx.py:PutukLineRecognizer]`: Native `CPUExecutionProvider` ONNX Runtime line recognizer for `putukcnn48.onnx` (`130`-class CTC + RTL `visualToLogical` BiDi decoding + per-character softmax confidences).
+- `[putuk_onnx.py:RfDetrLineDetector]`: Native ONNX Runtime text-line detector (`rfdetr_text_line.onnx`, `432x432`).
+- `[putuk_onnx.py:assign_lines_to_regions]`: Assigns physical line boxes to ordered Surya `valid_blocks` regions, eliminating 2-page spread column interleaving and placing footnotes last.
+- `[putuk_onnx.py:detect_paragraph_start_lines]` / `[putuk_onnx.py:recover_rtl_paragraphs]`: Detects skew-tolerant RTL right-margin paragraph indentations on physical line bboxes and projects paragraph breaks (`\n\n`) onto merged prose/dialogue blocks while preserving headings, pipe-tables, poems, colophons, and footnotes.
+- `[putuk_onnx.py:OpticalWitnessAligner]`: Optical word aligner, RTL paragraph splitter, and contextual arbitrator that heals OOV OCR errors and collects disputed visual-family real-word pairs without touching headings, stanzas, or pipe-tables.
+- `[putuk_onnx.py:GeminiSlotTieBreaker]`: Batched constrained Gemini Interactions API (`store=False`) tie-breaker for valid-word Uyghur dot/vowel disputes.
+- `[uyghur_morphology.py:analyze_uyghur_word]`: Pure-stdlib recursive Uyghur agglutinative suffix analyzer used by `StandaloneUyghurLexiconValidator`.
 - `[dictionary.py:fetch_and_cache_words]`: Downloads dictionary bundle from Kitabim API and writes cache file.
 - `[dictionary.py:load_cached_words]`: Loads cached words set from disk.
 - `[dictionary.py:get_valid_words]`: Retrieves valid words set via in-memory cache, disk cache, or remote API.

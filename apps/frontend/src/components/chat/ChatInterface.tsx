@@ -650,10 +650,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                   <button
                     onClick={() => setIsHistoryOpen(false)}
                     className="p-2 bg-white/60 dark:bg-slate-800/80 border border-[#0369a1]/20 dark:border-[#38bdf8]/20 text-[#0369a1] dark:text-[#38bdf8] hover:bg-[#0369a1]/10 dark:hover:bg-[#38bdf8]/10 rounded-xl transition-all shadow-sm"
-                    title="Close"
+                    aria-label={t('common.close')}
+                    title={t('common.close')}
                   >
-                    <X size={20} className="lg:hidden" />
-                    <PanelRightClose size={20} className="hidden lg:block" />
+                    <X size={20} className="lg:hidden" aria-hidden="true" />
+                    <PanelRightClose size={20} className="hidden lg:block" aria-hidden="true" />
                   </button>
                 </div>
               </>

@@ -22,6 +22,7 @@ Implements the multi-tool agentic retrieval engine, configuring tool definitions
 ## Invariants
 - `[config.py:AGENT_MAX_STEPS]` — Prevents unbounded agent reasoning cycles by hard-capping maximum tool calls.
 - `[tools.py:_clamp_reader_scope]` — Enforces book scope boundaries when querying within single-book reader mode.
+- `[tools.py:_compact_tool_response_for_agent]` — Returns token-compact digests to ADK's retrieval session while preserving full un-compacted tool payloads on `QueryContext.tool_observations` for grading and answer synthesis.
 - `[reranker.py:rerank_context]` — Deduplicates overlapping chunks across `(book_id, page, section_id)` and preserves `end_page_number`, `section_id`, `section_title`, `content_page_number`, and `end_content_page_number`.
 
 ## Side Effects

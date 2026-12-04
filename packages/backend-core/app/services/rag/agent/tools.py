@@ -37,6 +37,158 @@ logger = logging.getLogger("app.rag.agent.tools")
 # ---------------------------------------------------------------------------
 
 
+def _compact_tool_response_for_agent(tool_name: str, res: dict) -> dict:
+    """Build a token-efficient digest of a tool result for KitabimRetrievalAgent.
+
+    Full chunk/summary/dictionary payloads are stored on `ctx.tool_observations`
+    for downstream context grading and `KitabimAnswerAgent`. The retrieval agent
+    only decides whether sufficient evidence was found or another tool call is
+    needed, so sending duplicate 15KB summaries or 25 full 1500-char chunks into
+    ADK's FunctionResponse wastes tens of thousands of prompt tokens per turn
+    and bloats persistent ADK session history.
+    """
+    if not isinstance(res, dict) or not res.get("ok", False):
+        return res
+
+    if tool_name in ("search_chunks", "search_keyword_phrase"):
+        chunks = res.get("chunks") or []
+        found_count = res.get("found_count", len(chunks))
+        scores = [
+            float(
+                c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
+            )
+            for c in chunks
+            if isinstance(c, dict)
+        ]
+        top_score = round(max(scores, default=0.0), 4)
+
+        matched_books: list[dict] = []
+        seen_bids: set[str] = set()
+        for c in chunks:
+            if not isinstance(c, dict):
+                continue
+            bid = str(c.get("book_id") or "")
+            if bid and bid not in seen_bids and len(matched_books) < 15:
+                seen_bids.add(bid)
+                matched_books.append(
+                    {
+                        "book_id": bid,
+                        "title": c.get("title"),
+                        "author": c.get("author"),
+                        "volume": c.get("volume"),
+                    }
+                )
+
+        previews = []
+        for c in chunks[:8]:
+            if not isinstance(c, dict):
+                continue
+            raw_score = (
+                c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
+            )
+            previews.append(
+                {
+                    "book_id": c.get("book_id"),
+                    "title": c.get("title"),
+                    "page": c.get("page")
+                    if c.get("page") is not None
+                    else c.get("page_number"),
+                    "score": round(float(raw_score), 4),
+                    "snippet": str(c.get("text") or "")[:180],
+                }
+            )
+        return {
+            "ok": True,
+            "found_count": found_count,
+            "top_score": top_score,
+            "matched_books": matched_books,
+            "top_passages_preview": previews,
+        }
+
+    if tool_name == "get_book_summary":
+        summaries = res.get("summaries") or []
+        ctx_str = str(res.get("context") or "")
+        books = [
+            {
+                "book_id": s.get("book_id"),
+                "title": s.get("title"),
+                "author": s.get("author"),
+                "volume": s.get("volume"),
+            }
+            for s in summaries
+            if isinstance(s, dict)
+        ]
+        has_content = bool(summaries) or (
+            bool(ctx_str)
+            and not ctx_str.startswith(("No summaries found", "No book IDs"))
+        )
+        found_count = res.get(
+            "found_count", len(summaries) or (1 if has_content else 0)
+        )
+        return {
+            "ok": True,
+            "found_count": found_count,
+            "books": books,
+            "summary_preview": ctx_str[:400],
+        }
+
+    if tool_name == "get_current_page":
+        ctx_str = str(res.get("context") or "")
+        has_page = bool(ctx_str) and not ctx_str.startswith(
+            ("Current page is not available", "No text found")
+        )
+        return {
+            "ok": True,
+            "found_count": 1 if has_page else 0,
+            "preview": ctx_str[:300],
+        }
+
+    if tool_name == "search_quran":
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "surah_metadata": res.get("surah_metadata", {}),
+            "preview": str(res.get("context") or "")[:600],
+        }
+
+    if tool_name in (
+        "lookup_uyghur_word",
+        "lookup_history_term",
+        "translate_english_to_uyghur",
+        "check_word_spelling",
+        "lookup_uyghur_name",
+        "search_language_sources",
+        "lookup_proverbs",
+        "lookup_synonyms",
+    ):
+        compact: dict = {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "preview": str(res.get("context") or "")[:600],
+        }
+        if "is_known" in res:
+            compact["is_known"] = res["is_known"]
+        return compact
+
+    if tool_name == "get_books_by_author":
+        books_list = res.get("books") or []
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", len(books_list)),
+            "books": books_list[:40],
+        }
+
+    if tool_name == "search_catalog":
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "book_count": res.get("book_count", 0),
+            "context": str(res.get("context") or "")[:1500],
+        }
+
+    return res
+
+
 async def _execute_and_record_tool(
     tool_context: ToolContext | None,
     tool_name: str,
@@ -70,6 +222,10 @@ async def _execute_and_record_tool(
             error=str(exc),
         )
         err_res = {"ok": False, "error": str(exc), "found_count": 0}
+        if hasattr(ctx, "tool_observations") and isinstance(
+            ctx.tool_observations, list
+        ):
+            ctx.tool_observations.append({"tool": tool_name, "result": err_res})
         if tool_context.state is not None and "observations" in tool_context.state:
             tool_context.state["observations"] = list(
                 tool_context.state["observations"]
@@ -85,6 +241,10 @@ async def _execute_and_record_tool(
             error=str(exc),
         )
         err_res = {"ok": False, "error": str(exc), "found_count": 0}
+        if hasattr(ctx, "tool_observations") and isinstance(
+            ctx.tool_observations, list
+        ):
+            ctx.tool_observations.append({"tool": tool_name, "result": err_res})
         if tool_context.state is not None and "observations" in tool_context.state:
             tool_context.state["observations"] = list(
                 tool_context.state["observations"]
@@ -97,8 +257,11 @@ async def _execute_and_record_tool(
             ]
         return err_res
 
-    # Append to observations list in session state for context building and grading
-    if "observations" in tool_context.state:
+    # Record full un-compacted observation on QueryContext and session state for
+    # downstream grading/synthesis, while returning a compact digest to ADK.
+    if hasattr(ctx, "tool_observations") and isinstance(ctx.tool_observations, list):
+        ctx.tool_observations.append({"tool": tool_name, "result": res})
+    if tool_context.state is not None and "observations" in tool_context.state:
         tool_context.state["observations"] = list(
             tool_context.state["observations"]
         ) + [
@@ -108,7 +271,7 @@ async def _execute_and_record_tool(
                 "result": res,
             }
         ]
-    return res
+    return _compact_tool_response_for_agent(tool_name, res)
 
 
 async def search_chunks(
@@ -1000,6 +1163,8 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
             "summaries": [],
         }
 
+    from app.services.library_showcase_service import clean_book_summary
+
     lines = []
     for s in summaries:
         header_parts = [f"BookID: {s['book_id']}", f"Book: {s['title']}"]
@@ -1008,7 +1173,7 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
         if s.get("volume") is not None:
             header_parts.append(f"Volume: {s['volume']}")
         header_parts.append("SUMMARY")
-        clean_summary = _strip_hypothetical_questions(s["summary"])
+        clean_summary = clean_book_summary(_strip_hypothetical_questions(s["summary"]))
         lines.append(f"[{', '.join(header_parts)}]\n{clean_summary}")
 
     context_text = "\n\n".join(lines)

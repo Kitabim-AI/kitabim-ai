@@ -15,8 +15,8 @@ Wraps Google Gemini client operations, multimodal generation, circuit breakers, 
 - `[chains.py:TextChain]` — LangChain text generation pipeline wrapper.
 - `[chains.py:StructuredChain]` — Pydantic-grounded structured JSON output extraction chain.
 - `[chains.py:build_text_chain]` / `[chains.py:build_structured_chain]` — Factory constructors for text and structured generation chains.
-- `[cost_tracker.py:CostTracker]` — Context-managed token tracker recording cumulative prompt/completion tokens and computing total cost.
-- `[pricing.py:estimate_cost_usd]` — `estimate_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> float`: Calculates USD API cost from configured model pricing rates.
+- `[cost_tracker.py:CostTracker]` — Context-managed token tracker recording cumulative prompt, cached-input, completion, and thinking tokens and computing total USD cost.
+- `[pricing.py:estimate_cost_usd]` — `estimate_cost_usd(model: str, input_tokens: int, output_tokens: int, ..., *, cached_input_tokens: int = 0, thinking_tokens: int = 0) -> float`: Calculates USD API cost applying cached-input discounts and output-rate billing for thinking tokens.
 - `[pricing.py:get_model_pricing_from_repo]` — Retrieves active model pricing mappings from database configuration.
 
 ## Invariants

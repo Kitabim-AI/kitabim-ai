@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom';
 import { useAnswerTts } from '../../hooks/useAnswerTts';
 import { useI18n } from '../../i18n/I18nContext';
 import { formatAnswerCost } from '../../utils/costUtils';
+import { formatLocalizedDateTime } from '../../utils/dateUtils';
 import { AnswerAudioPlayer } from '../chat/AnswerAudioPlayer';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ReferenceModal } from '../chat/ReferenceModal';
@@ -59,28 +60,13 @@ interface QuestionDetailModalProps {
   isToggling?: boolean;
 }
 
-function formatDate(iso: string) {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
-}
-
 export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
   question,
   onClose,
   onToggleHomepage,
   isToggling = false,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [copied, setCopied] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const ttsKey = `admin-eval:${question.id}`;
@@ -189,8 +175,8 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
 
                 {/* Timestamp */}
                 <span className="flex items-center gap-1 font-mono text-[11px] text-slate-400">
-                  <Calendar size={11} />
-                  {formatDate(question.ts)}
+                  <Calendar size={11} aria-hidden="true" />
+                  <span dir="ltr">{formatLocalizedDateTime(question.ts, language)}</span>
                 </span>
               </div>
             </div>
@@ -204,15 +190,16 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
                 aria-label={t('share.shareQA')}
                 className="p-2 hover:bg-[#0369a1]/10 dark:hover:bg-[#38bdf8]/10 text-slate-400 hover:text-[#0369a1] dark:hover:text-[#38bdf8] rounded-2xl transition-all cursor-pointer"
               >
-                <Share2 size={20} strokeWidth={2.2} />
+                <Share2 size={20} strokeWidth={2.2} aria-hidden="true" />
               </button>
             )}
             <button
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t('common.close')}
+              title={t('common.close')}
               className="p-2 hover:bg-red-50 dark:hover:bg-red-950/20 text-slate-400 hover:text-red-500 dark:hover:text-red-400 rounded-2xl transition-all cursor-pointer"
             >
-              <X size={20} strokeWidth={2.2} />
+              <X size={20} strokeWidth={2.2} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -355,11 +342,11 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
                 <span className="font-semibold">{t('admin.questions.colFeedback')}:</span>
                 {question.userFeedback === 'positive' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40 text-xs font-medium uyghur-text">
-                    👍 {t('admin.questions.feedbackPositive') || 'ئىجابىي'}
+                    <span aria-hidden="true">👍</span> {t('admin.questions.feedbackPositive')}
                   </span>
                 ) : question.userFeedback === 'negative' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200/60 dark:border-red-900/40 text-xs font-medium uyghur-text">
-                    👎 {t('admin.questions.feedbackNegative') || 'سەلبىي'}
+                    <span aria-hidden="true">👎</span> {t('admin.questions.feedbackNegative')}
                   </span>
                 ) : (
                   <span className="text-slate-400">—</span>

@@ -454,6 +454,17 @@ def _restore_root_candidates(
             for ep_v in ("ى", "ۇ", "ۈ"):
                 add(stem[:-1] + ep_v + stem[-1], syn=stem)
 
+        # 4. Compound noun syncope heads (e.g. كۈيئوغلى < كۈيئوغۇل + ى, ئاقكۆڭلى < ئاقكۆڭۈل + ى)
+        for syn_tail, full_tail in (
+            ("ئوغل", "ئوغۇل"),
+            ("كۆڭل", "كۆڭۈل"),
+            ("بوين", "بويۇن"),
+            ("قوين", "قويۇن"),
+            ("بۇرن", "بۇرۇن"),
+        ):
+            if len(stem) > len(syn_tail) and stem.endswith(syn_tail):
+                add(stem[: -len(syn_tail)] + full_tail, syn=stem)
+
     return candidates
 
 
@@ -635,7 +646,26 @@ def _build_noun_requirements_for_np_base(
                                 and cand_root[-2] in ("ا", "ە")
                             )
                             if syn_stem is not None:
-                                all_req.append(poss3_anchor)
+                                compound_syn_head = next(
+                                    (
+                                        st + "ى"
+                                        for st in (
+                                            "ئوغل",
+                                            "كۆڭل",
+                                            "بوين",
+                                            "قوين",
+                                            "بۇرن",
+                                        )
+                                        if len(syn_stem) > len(st)
+                                        and syn_stem.endswith(st)
+                                    ),
+                                    None,
+                                )
+                                all_req.append(
+                                    compound_syn_head
+                                    if compound_syn_head is not None
+                                    else poss3_anchor
+                                )
                             elif stem_vowel_tested:
                                 all_req.append(poss3_anchor)
                                 if count_vowels(cand_root) == 1 and not fs:

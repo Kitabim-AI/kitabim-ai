@@ -13,6 +13,7 @@ import {
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
+import { formatLocalizedDateTime } from '../../utils/dateUtils';
 import {
   ContactStatus,
   ContactSubmissionAdminItem,
@@ -55,27 +56,13 @@ interface ContactDetailModalProps {
   onDeleted: (id: number) => void;
 }
 
-function formatDetailDate(dateString: string): string {
-  try {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return dateString;
-  }
-}
-
 export const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
   submission,
   onClose,
   onUpdated,
   onDeleted,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -236,7 +223,7 @@ export const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
               className="text-xs text-slate-400 dark:text-slate-500 mt-0.5"
               dir="ltr"
             >
-              {formatDetailDate(submission.createdAt)}
+              {formatLocalizedDateTime(submission.createdAt, language)}
             </p>
           </div>
         </div>

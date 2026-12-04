@@ -11,7 +11,7 @@ import logging
 from google.genai import types
 
 from app.core.prompts import RAG_RERANK_PROMPT
-from app.llm.models import build_text_llm
+from app.llm.models import build_text_llm, chat_plumbing_thinking_config
 from app.services.rag.agent.config import (
     AGENT_MAX_CONTEXT_CHUNKS,
     CHUNK_RESULT_TOOLS,
@@ -174,11 +174,15 @@ async def rerank_documents(
     prompt = RAG_RERANK_PROMPT.format(question=safe_q, candidates=safe_cands)
 
     llm = build_text_llm(model)
+    thinking_kwargs = chat_plumbing_thinking_config(model)
     res_text = await llm.ainvoke(
         prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=list[int],
+            thinking_config=(
+                types.ThinkingConfig(**thinking_kwargs) if thinking_kwargs else None
+            ),
         ),
         stage="reranker",
     )

@@ -225,7 +225,8 @@ Dictionary subtype rules:
 - "synonyms": user asks for synonyms of a Uyghur word, words with the same or similar meaning, or a list of synonym-dictionary headwords starting with a letter (e.g. "مەنىداش سۆز", "X نىڭ مەنىداش سۆزى نېمە؟", "ئوخشاش مەنىلىك سۆزلەر", "synonym for X")
 - "general": dictionary-style query where the exact source is unclear
 """
-    from app.llm.models import _get_text_client
+    from app.llm.cost_tracker import extract_genai_usage
+    from app.llm.models import _get_text_client, chat_plumbing_thinking_config
 
     client = _get_text_client()
     model = (
@@ -241,10 +242,14 @@ Dictionary subtype rules:
     has_title = False
     has_author = False
 
+    thinking_kwargs = chat_plumbing_thinking_config(model)
     config = types.GenerateContentConfig(
         temperature=0.0,
         tools=[find_books_by_title, get_books_by_author],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        thinking_config=(
+            types.ThinkingConfig(**thinking_kwargs) if thinking_kwargs else None
+        ),
     )
 
     tools_invoked = False
@@ -263,11 +268,14 @@ Dictionary subtype rules:
             config=config,
         )
         if res_obj.usage_metadata is not None:
+            inp, out, cached, thinking = extract_genai_usage(res_obj.usage_metadata)
             ctx.cost_tracker.add(
                 stage="query_signals",
                 model=model,
-                input_tokens=res_obj.usage_metadata.prompt_token_count or 0,
-                output_tokens=res_obj.usage_metadata.candidates_token_count or 0,
+                input_tokens=inp,
+                output_tokens=out,
+                cached_input_tokens=cached,
+                thinking_tokens=thinking,
             )
 
         # Add model response to history

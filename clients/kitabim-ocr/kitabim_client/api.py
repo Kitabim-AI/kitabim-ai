@@ -173,8 +173,17 @@ class KitabimClient:
         pdf_path: Path,
         pages: list["PageState"],
         filename: str | None = None,
-        ocr_version: str = "surya-2.5-v2",
+        ocr_version: str | None = None,
     ) -> dict:
+        if not ocr_version:
+            try:
+                from engine.recognize import get_effective_ocr_version
+
+                effective_ocr_version = get_effective_ocr_version()
+            except Exception:
+                effective_ocr_version = "surya-2.5-v2+putuk-2.1"
+        else:
+            effective_ocr_version = ocr_version
         pages_json = json.dumps(
             [
                 {
@@ -197,7 +206,7 @@ class KitabimClient:
                 return httpx.post(
                     f"{self.base_url}/books/upload-ocrd",
                     headers=headers,
-                    data={"ocr_version": ocr_version},
+                    data={"ocr_version": effective_ocr_version},
                     files={
                         "file": (upload_filename, f, "application/pdf"),
                         "pages": (

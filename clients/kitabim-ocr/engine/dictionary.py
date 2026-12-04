@@ -11,6 +11,7 @@ logger = logging.getLogger("kitabim_ocr_client.engine.dictionary")
 
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "kitabim-ocr"
 WORDS_CACHE_FILE = DEFAULT_CACHE_DIR / "words_dict.txt"
+PROTECTED_WORDS_CACHE_FILE = DEFAULT_CACHE_DIR / "protected_words.txt"
 CACHE_TTL_SECONDS = 7 * 86400  # 7 days
 # The full words bundle (~1.5M words) routinely takes longer than 15s.
 FETCH_TIMEOUT_SECONDS = 120.0
@@ -19,6 +20,7 @@ FETCH_TIMEOUT_SECONDS = 120.0
 FETCH_RETRY_SECONDS = 300
 
 _MEMORY_WORDS: set[str] | None = None
+_MEMORY_PROTECTED_WORDS: set[str] | None = None
 _LAST_FAILED_FETCH: float | None = None
 
 
@@ -135,4 +137,36 @@ def get_valid_words(
             FETCH_RETRY_SECONDS,
         )
         _LAST_FAILED_FETCH = time.time()
+        return set()
+
+
+def load_cached_protected_words(cache_path: Path | None = None) -> set[str]:
+    """Load optional protected names & historical terms from local cache file."""
+    global _MEMORY_PROTECTED_WORDS
+    if cache_path is None and _MEMORY_PROTECTED_WORDS is not None:
+        return _MEMORY_PROTECTED_WORDS
+
+    dest = cache_path
+    if dest is None:
+        cache_dir = os.environ.get("KITABIM_CACHE_DIR")
+        dest = (
+            Path(cache_dir).expanduser() / "protected_words.txt"
+            if cache_dir
+            else PROTECTED_WORDS_CACHE_FILE
+        )
+    if not dest.is_file():
+        if cache_path is None:
+            _MEMORY_PROTECTED_WORDS = set()
+        return set()
+    try:
+        items = {
+            ln.strip()
+            for ln in dest.read_text(encoding="utf-8").splitlines()
+            if ln.strip()
+        }
+        if cache_path is None:
+            _MEMORY_PROTECTED_WORDS = items
+        return items
+    except Exception as exc:
+        logger.warning("Failed to read protected words cache at %s: %s", dest, exc)
         return set()

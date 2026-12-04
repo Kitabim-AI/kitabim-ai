@@ -1,25 +1,27 @@
 """
-Summary Job — generates and stores a semantic summary + embedding for one book.
+Summary Job — generates and stores a deep structured Uyghur summary + embedding for one book.
 
 Triggered by:
   - pipeline_driver when a book first reaches 'ready' status
   - summary_scanner for backfill / retry of failed books
+  - POST /api/books/{book_id}/reprocess/summary (admin manual regeneration)
 
 Process:
-  1. Load all page texts for the book (ordered by page_number)
+  1. Load all non-TOC page texts for the book (ordered by page_number)
   2. Pass full text to LLM (SUMMARY_MAX_CHARS=3M chars is a safety ceiling for outlier books)
-  3. Call Gemini chat model to generate a structured Uyghur summary
-  4. Embed the summary using GeminiEmbeddings
+  3. Call Gemini summary model (summary_gemini_model, falling back to rag_gemini_chat_model)
+  4. Sanitize formatting and embed the summary using GeminiEmbeddings
   5. Upsert into book_summaries table
 
-Job failure does not affect book availability — books without summaries fall
-back to the existing category-based search in rag_service.
+Job failure does not affect book availability — get_book_summary falls back to reading
+introductory book pages when no precomputed summary row exists.
 """
 
 from __future__ import annotations
 
 import logging
 
+from google.genai import types
 from sqlalchemy import func, select, update
 
 from app.core.config import settings
@@ -29,7 +31,8 @@ from app.db.models import Book, BookSummary, Page
 from app.db.repositories.book_summaries_repository import BookSummariesRepository
 from app.db.repositories.system_configs_repository import SystemConfigsRepository
 from app.llm import build_text_chain
-from app.llm.models import GeminiEmbeddings
+from app.llm.models import GeminiEmbeddings, disabled_thinking_config
+from app.services.library_showcase_service import clean_book_summary
 from app.utils.observability import log_json
 
 logger = logging.getLogger("app.worker.summary_job")
@@ -65,14 +68,19 @@ async def summary_job(ctx, book_id: str) -> None:
 
     try:
         async with db_session.async_session_factory() as session:
-            # Fetch models from system_configs (no fallback — must be configured in DB)
+            # Fetch models from system_configs (summary_gemini_model falls back to rag_gemini_chat_model)
             config_repo = SystemConfigsRepository(session)
-            gemini_chat_model = await config_repo.get_value("rag_gemini_chat_model")
+            gemini_chat_model = await config_repo.get_value(
+                "summary_gemini_model"
+            ) or await config_repo.get_value("rag_gemini_chat_model")
             if not gemini_chat_model:
-                raise RuntimeError("system_config 'rag_gemini_chat_model' is not set")
+                raise RuntimeError(
+                    "system_config 'summary_gemini_model' (or 'rag_gemini_chat_model') is not set"
+                )
             gemini_embedding_model = await config_repo.get_value("embed_gemini_model")
             if not gemini_embedding_model:
                 raise RuntimeError("system_config 'embed_gemini_model' is not set")
+            configured_max_chars = await config_repo.get_value("summary_max_chars")
 
             # Load book metadata
             result = await session.execute(select(Book).where(Book.id == book_id))
@@ -114,8 +122,16 @@ async def summary_job(ctx, book_id: str) -> None:
             )
             return
 
-        # Determine safety limit based on model name
-        max_chars = settings.summary_max_chars
+        # Determine safety limit from system_configs (falling back to env SUMMARY_MAX_CHARS)
+        try:
+            max_chars = (
+                int(configured_max_chars)
+                if configured_max_chars is not None
+                and str(configured_max_chars).strip() != ""
+                else settings.summary_max_chars
+            )
+        except (TypeError, ValueError):
+            max_chars = settings.summary_max_chars
         # If it's a 1.0 model or custom/smaller, restrict to a safe default (e.g., 100k chars)
         # to prevent API errors. Most modern models (1.5, 2.0) support 1M+ tokens.
         is_large_context_model = (
@@ -149,7 +165,40 @@ async def summary_job(ctx, book_id: str) -> None:
 
         sampled_text = _sample_text(pages_text, max_chars)
 
-        # Generate summary via Gemini chat model
+        # Generate summary via configured Gemini summary model
+        book_volume = getattr(book, "volume", None)
+        title_for_prompt = (
+            f"{book.title or 'Unknown'} (Volume {book_volume})"
+            if isinstance(book_volume, int) and not isinstance(book_volume, bool)
+            else (book.title or "Unknown")
+        )
+        summary_gen_config = types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(
+                **disabled_thinking_config(gemini_chat_model)
+            ),
+            safety_settings=[
+                types.SafetySetting(
+                    category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                    threshold=types.HarmBlockThreshold.BLOCK_NONE,
+                ),
+                types.SafetySetting(
+                    category=types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+                    threshold=types.HarmBlockThreshold.BLOCK_NONE,
+                ),
+                types.SafetySetting(
+                    category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                    threshold=types.HarmBlockThreshold.BLOCK_NONE,
+                ),
+                types.SafetySetting(
+                    category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+                    threshold=types.HarmBlockThreshold.BLOCK_NONE,
+                ),
+                types.SafetySetting(
+                    category=types.HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY,
+                    threshold=types.HarmBlockThreshold.BLOCK_NONE,
+                ),
+            ],
+        )
         chain = build_text_chain(
             BOOK_SUMMARY_PROMPT,
             gemini_chat_model,
@@ -157,13 +206,14 @@ async def summary_job(ctx, book_id: str) -> None:
         )
         summary = await chain.ainvoke(
             {
-                "title": book.title or "Unknown",
+                "title": title_for_prompt,
                 "author": book.author or "Unknown",
                 "text": sampled_text,
             },
+            config=summary_gen_config,
             timeout_config_key="gemini_summary_timeout",
         )
-        summary = (summary or "").strip()
+        summary = clean_book_summary(summary)
         if not summary:
             log_json(
                 logger,

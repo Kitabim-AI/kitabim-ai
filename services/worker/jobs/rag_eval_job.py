@@ -55,6 +55,8 @@ async def rag_eval_job(ctx: dict, eval_id: int) -> None:
                 usage.get("output_tokens", 0),
                 pricing_map=pricing_map,
                 fallback_price=fallback_price,
+                cached_input_tokens=usage.get("cached_input_tokens", 0),
+                thinking_tokens=usage.get("thinking_tokens", 0),
             )
             await repo.update_one(
                 eval_id,

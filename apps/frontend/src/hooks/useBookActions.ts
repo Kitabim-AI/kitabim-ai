@@ -228,7 +228,12 @@ export const useBookActions = (
     }
   };
 
-  const openReader = async (book: Book | { id: string }, initialPage?: number, initialQuote?: string) => {
+  const openReader = async (
+    book: Book | { id: string },
+    initialPage?: number,
+    initialQuote?: string,
+    initialMessages?: any[]
+  ) => {
     setIsOpeningBook(true);
     try {
       const fullBook = await PersistenceService.getBookById(book.id);
@@ -240,7 +245,7 @@ export const useBookActions = (
       const resolvedPage = initialPage ?? (await PersistenceService.getReadingProgress(book.id)) ?? 1;
 
       setSelectedBook(fullBook);
-      setChatMessages([]);
+      setChatMessages(initialMessages ?? []);
       setView('reader');
       setCurrentPage(resolvedPage);
       if (initialQuote && setPendingQuoteHighlight) {

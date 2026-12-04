@@ -584,7 +584,7 @@ export function SystemConfigPanel() {
                   type="text"
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="Describe the purpose of this configuration..."
+                  placeholder={t('admin.systemConfig.descriptionPlaceholder')}
                   className="w-full px-5 py-4 border-2 border-slate-100 dark:border-slate-800 rounded-2xl bg-slate-50/50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-550 outline-none focus:ring-4 focus:ring-[#0369a1]/10 dark:focus:ring-[#38bdf8]/10 focus:border-[#0369a1] dark:focus:border-[#38bdf8] transition-all text-left"
                   dir="ltr"
                   data-latin="true"
@@ -766,7 +766,7 @@ export function SystemConfigPanel() {
                           />
                         ) : (
                           <span className="text-xs md:text-sm text-[#94a3b8] dark:text-slate-400">
-                            {config.description || <em className="opacity-50">No description</em>}
+                            {config.description || <em className="opacity-50">{t('admin.systemConfig.noDescription')}</em>}
                           </span>
                         )}
                       </td>

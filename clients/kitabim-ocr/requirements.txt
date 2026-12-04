@@ -1,4 +1,6 @@
 surya-ocr==0.23.0
+onnxruntime
+google-genai>=3.5.0
 pymupdf
 pillow
 beautifulsoup4

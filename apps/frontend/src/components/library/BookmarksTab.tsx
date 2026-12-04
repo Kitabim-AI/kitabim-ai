@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Search,
   X,
@@ -43,10 +43,26 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   const [books, setBooks] = useState<BookWithBookmarks[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [query, setQuery] = useState<string>('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Editing state for bookmark rename
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState<string>('');
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    searchInputRef.current?.focus();
+    const timer = window.setTimeout(() => {
+      if (
+        !document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement === document.documentElement
+      ) {
+        searchInputRef.current?.focus();
+      }
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -216,7 +232,13 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
             <Search size={18} strokeWidth={3} className="md:w-5 md:h-5" />
           </div>
           <input
+            ref={searchInputRef}
             type="text"
+            autoFocus
+            aria-label={
+              t('library.readingBookmarks.searchPlaceholder') ||
+              'خەتكۈشلېرىڭىزدىن ئىزدەڭ...'
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
@@ -231,7 +253,12 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
           {query && (
             <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
               <button
-                onClick={() => setQuery('')}
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                aria-label={t('common.clear')}
                 className="p-1.5 md:p-2 text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 transition-colors cursor-pointer"
                 title={t('common.clear')}
               >
@@ -296,11 +323,11 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                 key={book.bookId}
                 className="bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-3xl p-5 sm:p-7 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-sm flex flex-col md:flex-row items-stretch gap-6 lg:gap-8 transition-all hover:border-[#0369a1]/25 dark:hover:border-[#38bdf8]/25"
               >
-                {/* Right Side (RTL Start): Book Cover Card & Info */}
-                <div className="w-full md:w-56 lg:w-64 shrink-0 flex flex-col items-center sm:items-start">
+                {/* Right Side (RTL Start): Book Cover Card & Info (20% smaller cover width) */}
+                <div className="w-full md:w-[180px] lg:w-[204px] shrink-0 flex flex-col items-center sm:items-start">
                   <div
                     onClick={() => onOpenBook(book.bookId, book.pageNumber)}
-                    className="group relative w-40 sm:w-48 md:w-full aspect-[5/7] rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 cursor-pointer bg-slate-100 dark:bg-slate-800"
+                    className="group relative w-32 sm:w-[154px] md:w-full aspect-[5/7] rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 cursor-pointer bg-slate-100 dark:bg-slate-800"
                   >
                     <img
                       src={coverSrc}
@@ -324,13 +351,13 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                             'repeating-linear-gradient(45deg, transparent, transparent 20px, rgba(255,255,255,0.1) 20px, rgba(255,255,255,0.1) 40px)',
                         }}
                       />
-                      <span className="text-5xl drop-shadow-lg">📖</span>
+                      <span className="text-4xl drop-shadow-lg">📖</span>
                     </div>
 
                     {/* Progress Pill on Top (if available) */}
                     {book.pageNumber !== undefined && (
-                      <div className="absolute top-2.5 start-2.5 px-2.5 py-1 bg-slate-950/75 dark:bg-slate-900/85 backdrop-blur-md text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-md border border-white/10">
-                        <History size={12} className="text-[#38bdf8]" />
+                      <div className="absolute top-2 start-2 px-2 py-0.5 bg-slate-950/75 dark:bg-slate-900/85 backdrop-blur-md text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-md border border-white/10">
+                        <History size={11} className="text-[#38bdf8]" />
                         <span className="uyghur-text">{book.pageNumber}-بەت</span>
                       </div>
                     )}
@@ -339,7 +366,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   {/* Book Title */}
                   <h3
                     onClick={() => onOpenBook(book.bookId, book.pageNumber)}
-                    className="font-bold text-base sm:text-lg text-slate-800 dark:text-slate-100 uyghur-text line-clamp-2 mt-3 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full"
+                    className="font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 uyghur-text line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full"
                     title={book.bookTitle}
                   >
                     {book.bookTitle || t('common.untitled') || 'نامسىز كىتاب'}
@@ -348,7 +375,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   {/* Continue Reading Action Button */}
                   <button
                     onClick={() => onOpenBook(book.bookId, book.pageNumber)}
-                    className="w-full mt-3 py-2 px-3 flex items-center justify-center gap-2 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 text-xs sm:text-sm font-bold rounded-xl hover:bg-[#0284c7] dark:hover:bg-[#38bdf8]/90 transition-all shadow-md shadow-[#0369a1]/15 active:scale-95 cursor-pointer"
+                    className="w-full mt-2.5 py-2 px-3 flex items-center justify-center gap-2 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 text-xs font-bold rounded-xl hover:bg-[#0284c7] dark:hover:bg-[#38bdf8]/90 transition-all shadow-md shadow-[#0369a1]/15 active:scale-95 cursor-pointer"
                   >
                     <BookOpen size={14} strokeWidth={2.5} />
                     <span className="uyghur-text">

@@ -41,6 +41,7 @@ from engine.queue import BookQueueManager
 from engine.recognize import (
     OCR_ENGINE_VERSION,
     LowConfidenceOcrError,
+    get_effective_ocr_version,
     get_recognition_predictor,
     ocr_page,
     pop_last_page_ocr_meta,
@@ -3409,7 +3410,7 @@ _APP_HTML = """<!doctype html>
       activeBook: null,
       sessionProcessedCount: 0,
       pendingIndexBooks: 0,
-      maxServerBacklog: 3,
+      maxServerBacklog: 8,
       error: null,
     };
     let backfillPollTimer = null;
@@ -3568,7 +3569,7 @@ _APP_HTML = """<!doctype html>
           const bid = String(tr.dataset.bookId || '');
           const ocrVer = tr.dataset.ocrVersion || '';
           const uploadDate = tr.dataset.bookUploadDate || '';
-          if (bid && !seen.has(bid) && ocrVer === 'surya-2.5-v2' && (!uploadDate || uploadDate < '2026-11-08')) {
+          if (bid && !seen.has(bid) && ocrVer.startsWith('surya-2.5-v2') && (!uploadDate || uploadDate < '2026-11-08')) {
             seen.add(bid);
             merged.push({
               book_id: bid,
@@ -4031,7 +4032,7 @@ _APP_HTML = """<!doctype html>
       rows.forEach(tr => {
         const bid = tr.dataset.bookId;
         const ocrVer = tr.dataset.ocrVersion || '';
-        const isUpgraded = ocrVer === 'surya-2.5-v2' || backfillCompletedIds.has(bid);
+        const isUpgraded = ocrVer.startsWith('surya-2.5-v2') || backfillCompletedIds.has(bid);
         const isSkipped = backfillSkippedIds.has(bid);
         const isCurrent = activeId === bid;
 
@@ -4044,7 +4045,7 @@ _APP_HTML = """<!doctype html>
         const verBadgeSlot = document.getElementById(`ocr-ver-badge-${bid}`);
         if (verBadgeSlot) {
           if (isUpgraded) {
-            verBadgeSlot.innerHTML = `<span class="tag-badge success" style="font-size: 0.72rem; font-family: var(--font-ui);">✓ surya-2.5-v2</span>`;
+            verBadgeSlot.innerHTML = `<span class="tag-badge success" style="font-size: 0.72rem; font-family: var(--font-ui);">✓ ${escapeHtml(ocrVer || 'surya-2.5-v2+putuk-2.1')}</span>`;
           } else {
             verBadgeSlot.innerHTML = `<span class="tag-badge pending" style="font-size: 0.72rem;">Backfill كېرەك</span>`;
           }
@@ -4522,9 +4523,9 @@ class BackfillManager:
     get_concurrency: Callable[[], int]
     is_queue_busy: Optional[Callable[[], bool]] = None
     on_idle: Optional[Callable[[], None]] = None
-    max_server_backlog: int = 3
+    max_server_backlog: int = 8
     poll_interval: float = 15.0
-    ocr_version: str = OCR_ENGINE_VERSION
+    ocr_version: str = field(default_factory=get_effective_ocr_version)
 
     auto_running: bool = False
     pause_requested: bool = False
@@ -4641,14 +4642,24 @@ class BackfillManager:
     def _collect_completed_books(self) -> list[dict[str, Any]]:
         completed_books: list[dict[str, Any]] = []
         seen_completed: set[str] = set()
+        heal_audit_path = self.work_root / "putuk_heal_audit.jsonl"
         for item in (
             list(self.session_completed_books)
             + list(read_backfill_audit_log(self.audit_log_path, limit=500))
+            + list(read_backfill_audit_log(heal_audit_path, limit=500))
             + list(self._server_backfilled_cache or [])
         ):
             bid = str(item.get("book_id") or "")
             if bid and bid not in seen_completed:
                 seen_completed.add(bid)
+                if "ocrd_pages" not in item and "pages_rendered" in item:
+                    item = {
+                        **item,
+                        "ocrd_pages": item.get("pages_rendered", 0),
+                        "skipped_pages": item.get("pages_skipped_protected", 0),
+                        "failed_pages": 0,
+                        "pages_updated": item.get("pages_updated_server", 0),
+                    }
                 completed_books.append(item)
         return completed_books
 
@@ -4764,6 +4775,10 @@ class BackfillManager:
             upload_date = c.get("uploadDate") or c.get("upload_date")
             total_pages = c.get("totalPages") or c.get("total_pages") or 0
             ocr_ver = c.get("ocrVersion") or c.get("ocr_version")
+            if isinstance(ocr_ver, str) and ocr_ver.strip().startswith(
+                OCR_ENGINE_VERSION
+            ):
+                continue
             normalized.append(
                 {
                     "id": cid,
@@ -4792,7 +4807,8 @@ class BackfillManager:
                     up_date = str(b.get("uploadDate") or b.get("upload_date") or "")
                     if (
                         bid
-                        and b_ver == self.ocr_version
+                        and isinstance(b_ver, str)
+                        and b_ver.startswith(OCR_ENGINE_VERSION)
                         and (not up_date or up_date < "2026-11-08")
                     ):
                         server_backfilled.append(
@@ -4934,7 +4950,7 @@ class BackfillManager:
                     try:
                         data = await asyncio.to_thread(
                             self.fetch_candidates_and_history,
-                            100,
+                            500,
                             use_bg_client=True,
                         )
                     except Exception as fetch_exc:
@@ -5351,6 +5367,7 @@ def create_landing_app(
     work_root: Path,
     engine: Optional[str] = None,
     concurrency: Optional[int] = None,
+    auto_start_backfill: bool = False,
 ) -> FastAPI:
     target_engine = (engine or get_configured_engine()).strip().lower()
     target_concurrency = resolve_concurrency(target_engine, concurrency)
@@ -5410,6 +5427,12 @@ def create_landing_app(
     @app.on_event("startup")
     async def on_startup():
         queue_manager.reset_interrupted_sessions()
+        if auto_start_backfill:
+            state.backfill_manager.start_auto()
+            state.workdir = None
+            state.manual_review_session_id = None
+            state.stage = "processing"
+            state.error = None
 
     @app.get("/", response_class=HTMLResponse)
     def index(lang: str = "ug"):
@@ -5985,8 +6008,15 @@ def serve_app(
     open_browser: bool = True,
     engine: Optional[str] = None,
     concurrency: Optional[int] = None,
+    auto_start_backfill: bool = False,
 ) -> None:
-    app = create_landing_app(client, work_root, engine=engine, concurrency=concurrency)
+    app = create_landing_app(
+        client,
+        work_root,
+        engine=engine,
+        concurrency=concurrency,
+        auto_start_backfill=auto_start_backfill,
+    )
     if open_browser:
         _open_browser_when_ready(
             f"http://127.0.0.1:{port}", host="127.0.0.1", port=port
