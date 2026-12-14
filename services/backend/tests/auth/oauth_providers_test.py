@@ -9,7 +9,12 @@ from auth.oauth_providers import PLACEHOLDER_EMAIL_DOMAINS, is_placeholder_email
 
 def test_placeholder_domains_constant():
     assert PLACEHOLDER_EMAIL_DOMAINS == frozenset(
-        {"facebook.placeholder", "twitter.placeholder", "instagram.placeholder"}
+        {
+            "facebook.placeholder",
+            "twitter.placeholder",
+            "instagram.placeholder",
+            "apple.placeholder",
+        }
     )
 
 
@@ -19,6 +24,7 @@ def test_placeholder_domains_constant():
         "12345@facebook.placeholder",
         "  98765@TWITTER.PLACEHOLDER  ",
         "abc@instagram.placeholder",
+        "sub001@apple.placeholder",
     ],
 )
 def test_is_placeholder_email_without_provider_matches_all_placeholder_domains(

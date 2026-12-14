@@ -322,6 +322,7 @@ _CASE_SUFFIXES: tuple[tuple[str, str], ...] = (
 
 _COPULA_SUFFIXES: tuple[tuple[str, str], ...] = (
     ("كەنسىلەر", "كەنسىلەر"),
+    ("كەندۇق", "كەندۇق"),
     ("كەنمەن", "كەنمەن"),
     ("كەنسەن", "كەنسەن"),
     ("كەنسىز", "كەنسىز"),
@@ -337,6 +338,449 @@ _COPULA_SUFFIXES: tuple[tuple[str, str], ...] = (
     ("سىز", "سىز"),
     ("مىز", "مىز"),
 )
+
+# Closed-class Modern Uyghur irregular pronoun, demonstrative & copula forms -> base lemma
+_CLOSED_CLASS_LEMMAS: dict[str, str] = {
+    # 1sg `مەن`
+    "ماڭا": "مەن",
+    "مېنى": "مەن",
+    "مېنىڭ": "مەن",
+    "مەندە": "مەن",
+    "مەندىن": "مەن",
+    "مېنىڭچە": "مەن",
+    "مېنىڭكى": "مەن",
+    "مېنىڭدە": "مەن",
+    "مېنىڭدىن": "مەن",
+    # 2sg `سەن`
+    "ساڭا": "سەن",
+    "سېنى": "سەن",
+    "سېنىڭ": "سەن",
+    "سەندە": "سەن",
+    "سەندىن": "سەن",
+    "سېنىڭچە": "سەن",
+    "سېنىڭكى": "سەن",
+    "سېنىڭدە": "سەن",
+    "سېنىڭدىن": "سەن",
+    # 3sg `ئۇ`
+    "ئۇنى": "ئۇ",
+    "ئۇنىڭ": "ئۇ",
+    "ئۇنىڭغا": "ئۇ",
+    "ئۇنىڭدا": "ئۇ",
+    "ئۇنىڭدىن": "ئۇ",
+    "ئۇنىڭغىچە": "ئۇ",
+    "ئۇنىڭچە": "ئۇ",
+    "ئۇنىڭكى": "ئۇ",
+    "ئۇنىڭدىكى": "ئۇ",
+    "ئۇلار": "ئۇ",
+    # Demonstratives `بۇ`, `شۇ`, `مۇشۇ`, `ئاشۇ`
+    "بۇنى": "بۇ",
+    "بۇنىڭ": "بۇ",
+    "بۇنىڭغا": "بۇ",
+    "بۇنىڭدا": "بۇ",
+    "بۇنىڭدىن": "بۇ",
+    "بۇنىڭغىچە": "بۇ",
+    "بۇنىڭدىكى": "بۇ",
+    "بۇلار": "بۇ",
+    "شۇنى": "شۇ",
+    "شۇنىڭ": "شۇ",
+    "شۇنىڭغا": "شۇ",
+    "شۇنىڭدا": "شۇ",
+    "شۇنىڭدىن": "شۇ",
+    "شۇنىڭغىچە": "شۇ",
+    "شۇنىڭدىكى": "شۇ",
+    "شۇلار": "شۇ",
+    "مۇشۇنى": "مۇشۇ",
+    "مۇشۇنىڭ": "مۇشۇ",
+    "مۇشۇنىڭغا": "مۇشۇ",
+    "مۇشۇنىڭدا": "مۇشۇ",
+    "مۇشۇنىڭدىن": "مۇشۇ",
+    "ئاشۇنى": "ئاشۇ",
+    "ئاشۇنىڭ": "ئاشۇ",
+    "ئاشۇنىڭغا": "ئاشۇ",
+    "ئاشۇنىڭدا": "ئاشۇ",
+    "ئاشۇنىڭدىن": "ئاشۇ",
+    # 1pl `بىز`
+    "بىزنى": "بىز",
+    "بىزنىڭ": "بىز",
+    "بىزگە": "بىز",
+    "بىزدە": "بىز",
+    "بىزدىن": "بىز",
+    "بىزنىڭكى": "بىز",
+    # Evidential & past copulas `ئىكەن` / `ئىدى`
+    "ئىكەنمەن": "ئىكەن",
+    "ئىكەنسەن": "ئىكەن",
+    "ئىكەنسىز": "ئىكەن",
+    "ئىكەنمىز": "ئىكەن",
+    "ئىكەندۇق": "ئىكەن",
+    "ئىكەنسىلەر": "ئىكەن",
+    "ئىدىم": "ئىدى",
+    "ئىدىڭ": "ئىدى",
+    "ئىدىڭىز": "ئىدى",
+    "ئىدۇق": "ئىدى",
+    "ئىدىڭلار": "ئىدى",
+}
+
+
+def _verb_witness_anchors(inf_stem: str, harmony: str) -> tuple[str, str, str]:
+    """
+    Build `(pos_part, gerund_sh, conv_p)` Modern Uyghur Imla witnesses for `inf_stem`
+    (where `inf = inf_stem + ('ماق' if harmony == 'back' else 'مەك')`).
+    """
+    part_voiced = "غان" if harmony == "back" else "گەن"
+    part_voiceless = "قان" if harmony == "back" else "كەن"
+
+    if inf_stem[-1] in ALL_VOWELS:
+        pos_part = inf_stem + part_voiced
+        if inf_stem in ("دې", "يې"):
+            gerund_sh = inf_stem + "يىش"
+            conv_p = inf_stem[0] + "ەپ"
+        elif inf_stem[-1] == "ى":
+            # Underlying `ا/ە` polysyllabic verb (`غۇدۇرىماق -> غۇدۇراش / غۇدۇراپ`)
+            # or true `ى`-final verb (`رەنجىمەك -> رەنجىش / رەنجىپ`)
+            unraised_v = "ا" if harmony == "back" else "ە"
+            gerund_sh = inf_stem[:-1] + unraised_v + "ش"
+            conv_p = inf_stem[:-1] + unraised_v + "پ"
+        else:
+            gerund_sh = inf_stem + "ش"
+            conv_p = inf_stem + "پ"
+        return pos_part, gerund_sh, conv_p
+
+    if inf_stem[-1] == "گ" and harmony == "front":
+        pos_part = inf_stem[:-1] + "ككەن"
+    elif inf_stem[-1] == "غ" and harmony == "back":
+        pos_part = inf_stem[:-1] + "ققان"
+    else:
+        use_vl = is_devoiced_ending(inf_stem) or inf_stem[-1] in VELAR_DISSIMILATE
+        pos_part = inf_stem + (part_voiceless if use_vl else part_voiced)
+
+    opened = raise_open_low_vowel(inf_stem, for_vowel_initial_suffix=True)
+    ep_v = get_epenthetic_high_vowel(inf_stem)
+    gerund_sh = opened + ep_v + "ش"
+    conv_p = opened + ep_v + "پ"
+    return pos_part, gerund_sh, conv_p
+
+
+def _recover_verb_inf_specs(
+    stem_surface: str,
+    harmony: str,
+    mode: str,
+    ep_vowel: str | None = None,
+    *,
+    is_converb_p: bool = False,
+) -> list[tuple[str, tuple[str, ...], tuple[str, ...]]]:
+    """
+    Recover `(infinitive, extra_all_of, any_of_witnesses)` triples for a verb stem
+    under Modern Uyghur Imla.
+    """
+    if len(stem_surface) < 2 or count_vowels(stem_surface) < 1:
+        return []
+
+    inf_suf = "ماق" if harmony == "back" else "مەك"
+    specs: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = []
+    seen: set[tuple[str, tuple[str, ...], tuple[str, ...]]] = set()
+
+    def _add_candidate(inf_stem: str, extra: tuple[str, ...] = ()) -> None:
+        if len(inf_stem) < 2 or count_vowels(inf_stem) < 1:
+            return
+        inf = inf_stem + inf_suf
+        pos_part, gerund_sh, conv_p = _verb_witness_anchors(inf_stem, harmony)
+        req_extra = list(extra)
+        any_witnesses: list[str] = []
+
+        # Guard 2-char `CV` noun/adj homographs (`تۇماق`, `ئوماق`, `سۇماق`, `چوماق`):
+        # require both past participle and 3sg simple past except for `دېمەك` / `يېمەك`.
+        if (
+            len(inf_stem) == 2
+            and inf_stem[-1] in ALL_VOWELS
+            and inf_stem not in ("دې", "يې")
+        ):
+            req_extra.extend([pos_part, inf_stem + "دى"])
+        elif is_converb_p and count_vowels(inf_stem) == 1:
+            # Monosyllabic `-پ` converbs require `conv_p` itself in the lexicon so curated
+            # typo exclusions (`بۇلۇپ`, `مېنىپ`, `سېرىپ`, `كۈرۈپ`) cannot slip through via
+            # rare/homograph infinitives (`بۇلماق`, `مانماق`, `سەرمەك`, `كۈرمەك`).
+            req_extra.append(conv_p)
+            any_witnesses.extend([pos_part, gerund_sh])
+        else:
+            # Require at least one genuine verbal paradigm witness (`-غان/-گەن` or `-(ى)ش`,
+            # plus true `ى`-final `inf_stem + 'ش'` when applicable) so non-verb `-ماق/-مەك`
+            # nouns (`كۈرمەك`, `چاقماق`) and dirty unexpanded infinitive rows (`يوغۇرماق`,
+            # `ئىلگىرلىمەك`) cannot spawn false inflections.
+            any_witnesses.extend([pos_part, gerund_sh])
+            if inf_stem[-1] == "ى":
+                any_witnesses.append(inf_stem + "ش")
+
+        key = (
+            inf,
+            tuple(dict.fromkeys(req_extra)),
+            tuple(dict.fromkeys(any_witnesses)),
+        )
+        if key not in seen:
+            seen.add(key)
+            specs.append(key)
+
+    if mode == "closed_c":
+        if stem_surface[-1] in ("ا", "ە"):
+            return []
+        _add_candidate(stem_surface)
+        return specs
+
+    if mode == "devoiced_velar_c":
+        if stem_surface[-1] in ("ا", "ە"):
+            return []
+        if is_devoiced_ending(stem_surface) or stem_surface[-1] in VELAR_DISSIMILATE:
+            _add_candidate(stem_surface)
+        # Voiced velar assimilation: `تەگ + كەن -> تەككەن`, `تۇغ + قان -> تۇققان`
+        if harmony == "front" and stem_surface[-1] == "ك" and len(stem_surface) >= 2:
+            _add_candidate(stem_surface[:-1] + "گ")
+        elif harmony == "back" and stem_surface[-1] == "ق" and len(stem_surface) >= 2:
+            _add_candidate(stem_surface[:-1] + "غ")
+        return specs
+
+    if mode == "vowel_unraised":
+        last_ch = stem_surface[-1]
+        if last_ch not in ALL_VOWELS:
+            return []
+        if stem_surface in ("دېيى", "يېيى") and harmony == "front":
+            _add_candidate(stem_surface[:2])
+            return specs
+        if last_ch == "ا":
+            if harmony != "back":
+                return []
+            repl = "ې" if count_vowels(stem_surface) == 1 else "ى"
+            _add_candidate(stem_surface[:-1] + repl)
+        elif last_ch == "ە":
+            if harmony != "front":
+                return []
+            repl = "ې" if count_vowels(stem_surface) == 1 else "ى"
+            _add_candidate(stem_surface[:-1] + repl)
+        elif last_ch in ("و", "ۇ", "ۆ", "ۈ"):
+            if (last_ch in BACK_ROUNDED and harmony != "back") or (
+                last_ch in FRONT_ROUNDED and harmony != "front"
+            ):
+                return []
+            _add_candidate(stem_surface)
+        elif last_ch in ("ى", "ې"):
+            # Require `stem_surface + 'ش'` so underlying `ا/ە` verbs (`ئىشلىمەك -> ئىشلەش`)
+            # cannot falsely validate ungrammatical `*ئىشلىپ` or `*قارىۋاتقان`.
+            _add_candidate(stem_surface, extra=(stem_surface + "ش",))
+        return specs
+
+    if stem_surface[-1] in ALL_VOWELS:
+        return []
+
+    n_v = count_vowels(stem_surface)
+    penult = stem_surface[-2] if len(stem_surface) >= 2 else ""
+
+    if mode == "consonant_i_open":
+        if penult in ("ا", "ە"):
+            return []
+        raw_candidates = [stem_surface]
+        if n_v == 1 and penult == "ې":
+            raw_candidates.append(
+                stem_surface[:-2]
+                + ("ا" if harmony == "back" else "ە")
+                + stem_surface[-1]
+            )
+        elif n_v >= 2 and penult == "ى":
+            raw_candidates.append(
+                stem_surface[:-2]
+                + ("ا" if harmony == "back" else "ە")
+                + stem_surface[-1]
+            )
+        for cand in raw_candidates:
+            if ep_vowel is not None and get_epenthetic_high_vowel(cand) != ep_vowel:
+                continue
+            _add_candidate(cand)
+        return specs
+
+    if mode == "consonant_a_open":
+        if n_v == 1:
+            if harmony == "back":
+                if penult in ("ە", "ې"):
+                    return []
+                raw_candidates = [stem_surface]
+            else:
+                if penult in ("ا", "ە"):
+                    return []
+                raw_candidates = [stem_surface]
+                if penult == "ې":
+                    raw_candidates.append(stem_surface[:-2] + "ە" + stem_surface[-1])
+        else:
+            if penult in ("ا", "ە"):
+                return []
+            raw_candidates = [stem_surface]
+            if penult == "ى":
+                raw_candidates.append(
+                    stem_surface[:-2]
+                    + ("ا" if harmony == "back" else "ە")
+                    + stem_surface[-1]
+                )
+        for cand in raw_candidates:
+            if ep_vowel is not None and ep_vowel != "ى":
+                continue
+            _add_candidate(cand)
+        return specs
+
+    return []
+
+
+def _extract_nominal_verb_stems(
+    cand_root: str,
+) -> list[tuple[str, str, tuple[str, ...], tuple[str, ...]]]:
+    """
+    Decompose a nominalized verb stem `cand_root` (participle, `-غانلىق` nominalization,
+    imperfective `-دىغان`/`-ۋاتقان` participle, or `-(ى/ۇ/ۈ)ش` verbal noun) into
+    `(infinitive, rule_tag, all_of_probes, any_of_probes)` tuples.
+    """
+    out: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
+    seen: set[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = set()
+
+    def _emit_specs(
+        specs: list[tuple[str, tuple[str, ...], tuple[str, ...]]],
+        tag: str,
+    ) -> None:
+        for inf, extra, any_w in specs:
+            all_probes = (inf, *extra)
+            key = (inf, tag, all_probes, any_w)
+            if key not in seen:
+                seen.add(key)
+                out.append(key)
+
+    # 1. Past & negative past participles: `-مىغان/-مىگەن`, `-غان/-گەن/-قان/-كەن`
+    #    plus `-غانلىق/-گەنلىك/-قانلىق/-كەنلىك`, `-مىغانلىق/-مىگەنلىك`, `-ماسلىق/-مەسلىك`
+    for suf, v_h, mode, tag in (
+        ("مىغانلىق", "back", "closed_c", "VerbNom(-mighanliq)"),
+        ("مىگەنلىك", "front", "closed_c", "VerbNom(-migenlik)"),
+        ("ماسلىق", "back", "closed_c", "VerbNom(-masliq)"),
+        ("مەسلىك", "front", "closed_c", "VerbNom(-meslik)"),
+        ("غانلىق", "back", "closed_c", "VerbNom(-ghanliq)"),
+        ("گەنلىك", "front", "closed_c", "VerbNom(-genlik)"),
+        ("قانلىق", "back", "devoiced_velar_c", "VerbNom(-qanliq)"),
+        ("كەنلىك", "front", "devoiced_velar_c", "VerbNom(-kenlik)"),
+        ("مىغان", "back", "closed_c", "VerbPart(-mighan)"),
+        ("مىگەن", "front", "closed_c", "VerbPart(-migen)"),
+        ("المىغان", "back", "vowel_unraised", "VerbAbil(-almighan)"),
+        ("ەلمىگەن", "front", "vowel_unraised", "VerbAbil(-elmigen)"),
+        ("المىغان", "back", "consonant_a_open", "VerbAbil(-almighan)"),
+        ("ەلمىگەن", "front", "consonant_i_open", "VerbAbil(-elmigen)"),
+        ("غان", "back", "closed_c", "VerbPart(-ghan)"),
+        ("گەن", "front", "closed_c", "VerbPart(-gen)"),
+        ("قان", "back", "devoiced_velar_c", "VerbPart(-qan)"),
+        ("كەن", "front", "devoiced_velar_c", "VerbPart(-ken)"),
+    ):
+        if len(cand_root) > len(suf) + 1 and cand_root.endswith(suf):
+            v_stem = cand_root[: -len(suf)]
+            if suf in ("غان", "گەن", "غانلىق", "گەنلىك") and (
+                is_devoiced_ending(v_stem) or v_stem[-1] in VELAR_DISSIMILATE
+            ):
+                continue
+            _emit_specs(_recover_verb_inf_specs(v_stem, v_h, mode), tag)
+
+    # 2. Imperfective & continuous participles (`-ىدىغان/-يدىغان`, `-مايدىغان/-مەيدىغان`,
+    #    `-ىۋاتقان/-ۋاتقان`, `-(ى/ۇ/ۈ)ۋالغان/-ۋالغان`) + optional `-لىق`
+    #    Note: `-دىغان`, `-ۋاتقان`, and `-ۋالغان` always end in back `غان`/`قان`, so their
+    #    `-لىق` nominalization is always back `"لىق"` even on front-vowel verbs
+    #    (e.g. `كېلىدىغانلىقىنى`, `ئىشلەۋاتقانلىقى`).
+    for nom_tail in ("", "لىق"):
+        if nom_tail and not cand_root.endswith(nom_tail):
+            continue
+        stem_core = cand_root[: -len(nom_tail)] if nom_tail else cand_root
+        if len(stem_core) < 5:
+            continue
+        for neg_suf, v_h, tag in (
+            ("المايدىغان", "back", "VerbPart(-almaydighan)"),
+            ("ەلمەيدىغان", "front", "VerbPart(-elmeydighan)"),
+            ("مايدىغان", "back", "VerbPart(-maydighan)"),
+            ("مەيدىغان", "front", "VerbPart(-meydighan)"),
+        ):
+            if len(stem_core) > len(neg_suf) + 1 and stem_core.endswith(neg_suf):
+                v_stem = stem_core[: -len(neg_suf)]
+                modes = (
+                    ("vowel_unraised", "consonant_a_open")
+                    if neg_suf.startswith("ا")
+                    else (
+                        ("vowel_unraised", "consonant_i_open")
+                        if neg_suf.startswith("ە")
+                        else ("closed_c",)
+                    )
+                )
+                for md in modes:
+                    _emit_specs(
+                        _recover_verb_inf_specs(v_stem, v_h, md),
+                        tag + (f"+{nom_tail}" if nom_tail else ""),
+                    )
+
+        if len(stem_core) > 6 and stem_core.endswith("يدىغان"):
+            v_stem = stem_core[:-6]
+            for v_h in ("back", "front"):
+                _emit_specs(
+                    _recover_verb_inf_specs(v_stem, v_h, "vowel_unraised"),
+                    "VerbPart(-ydighan)" + (f"+{nom_tail}" if nom_tail else ""),
+                )
+        elif len(stem_core) > 6 and stem_core.endswith("ىدىغان"):
+            v_stem = stem_core[:-6]
+            for v_h in ("back", "front"):
+                _emit_specs(
+                    _recover_verb_inf_specs(
+                        v_stem, v_h, "consonant_a_open", ep_vowel="ى"
+                    ),
+                    "VerbPart(-idighan)" + (f"+{nom_tail}" if nom_tail else ""),
+                )
+
+        if len(stem_core) > 6 and stem_core.endswith("ۋاتقان"):
+            pre_wat = stem_core[:-6]
+            for v_h in ("back", "front"):
+                _emit_specs(
+                    _recover_verb_inf_specs(pre_wat, v_h, "vowel_unraised"),
+                    "VerbPart(-watqan)" + (f"+{nom_tail}" if nom_tail else ""),
+                )
+            if len(pre_wat) >= 3 and pre_wat[-1] == "ى":
+                c_stem = pre_wat[:-1]
+                for v_h in ("back", "front"):
+                    _emit_specs(
+                        _recover_verb_inf_specs(c_stem, v_h, "consonant_i_open"),
+                        "VerbPart(-iwatqan)" + (f"+{nom_tail}" if nom_tail else ""),
+                    )
+
+        if len(stem_core) > 6 and stem_core.endswith("ۋالغان"):
+            pre_wal = stem_core[:-6]
+            for v_h in ("back", "front"):
+                _emit_specs(
+                    _recover_verb_inf_specs(pre_wal, v_h, "vowel_unraised"),
+                    "VerbPart(-walghan)" + (f"+{nom_tail}" if nom_tail else ""),
+                )
+            if len(pre_wal) >= 3 and pre_wal[-1] in ("ى", "ۇ", "ۈ"):
+                ep_v = pre_wal[-1]
+                c_stem = pre_wal[:-1]
+                for v_h in ("back", "front"):
+                    _emit_specs(
+                        _recover_verb_inf_specs(
+                            c_stem, v_h, "consonant_i_open", ep_vowel=ep_v
+                        ),
+                        "VerbPart(-iwalghan)" + (f"+{nom_tail}" if nom_tail else ""),
+                    )
+
+    # 3. Verbal nouns (`-(ى/ۇ/ۈ)ش` / `-ش`)
+    if len(cand_root) >= 4 and cand_root.endswith("ش"):
+        pre_sh = cand_root[:-1]
+        for v_h in ("back", "front"):
+            _emit_specs(
+                _recover_verb_inf_specs(pre_sh, v_h, "vowel_unraised"),
+                "VerbNoun(-sh)",
+            )
+        if len(pre_sh) >= 3 and pre_sh[-1] in ("ى", "ۇ", "ۈ"):
+            ep_v = pre_sh[-1]
+            c_stem = pre_sh[:-1]
+            for v_h in ("back", "front"):
+                _emit_specs(
+                    _recover_verb_inf_specs(
+                        c_stem, v_h, "consonant_i_open", ep_vowel=ep_v
+                    ),
+                    "VerbNoun(-ish)",
+                )
+
+    return out
 
 
 def _peel_case_options(stem: str) -> list[tuple[str, str]]:
@@ -454,6 +898,17 @@ def _restore_root_candidates(
             for ep_v in ("ى", "ۇ", "ۈ"):
                 add(stem[:-1] + ep_v + stem[-1], syn=stem)
 
+        # 4. Compound noun syncope heads (e.g. كۈيئوغلى < كۈيئوغۇل + ى, ئاقكۆڭلى < ئاقكۆڭۈل + ى)
+        for syn_tail, full_tail in (
+            ("ئوغل", "ئوغۇل"),
+            ("كۆڭل", "كۆڭۈل"),
+            ("بوين", "بويۇن"),
+            ("قوين", "قويۇن"),
+            ("بۇرن", "بۇرۇن"),
+        ):
+            if len(stem) > len(syn_tail) and stem.endswith(syn_tail):
+                add(stem[: -len(syn_tail)] + full_tail, syn=stem)
+
     return candidates
 
 
@@ -500,54 +955,42 @@ def _build_noun_requirements_for_np_base(
                     opened_by_vowel_suffix=opened_v,
                     opened_by_syllabic_suffix=outer_syl,
                 ):
-                    # ── Verb Participle Branch (-غان/-گەن/-قان/-كەن & -مىغان/-مىگەن) ──
+                    # ── Verb Participle & Verbal-Noun Branch ──
                     if deriv_kind is None and syn_stem is None:
-                        for part_suf, v_h, is_neg in (
-                            ("مىغان", "back", True),
-                            ("مىگەن", "front", True),
-                            ("غان", "back", False),
-                            ("قان", "back", False),
-                            ("گەن", "front", False),
-                            ("كەن", "front", False),
-                        ):
-                            if len(cand_root) > len(
-                                part_suf
-                            ) + 1 and cand_root.endswith(part_suf):
-                                v_stem = cand_root[: -len(part_suf)]
-                                if count_vowels(v_stem) >= 1:
-                                    use_vl = is_devoiced_ending(v_stem) or (
-                                        v_stem[-1] in VELAR_DISSIMILATE
+                        for (
+                            v_inf,
+                            v_tag,
+                            v_probes,
+                            v_any,
+                        ) in _extract_nominal_verb_stems(cand_root):
+                            v_out_h = (
+                                "back"
+                                if cand_root.endswith(
+                                    ("غان", "قان", "لىق", "ۋاتقان", "ۋالغان")
+                                )
+                                else (
+                                    "front"
+                                    if cand_root.endswith(("گەن", "كەن", "لىك"))
+                                    else ("back" if v_inf.endswith("ماق") else "front")
+                                )
+                            )
+                            cur, cur_h = cand_root, v_out_h
+                            if is_pl:
+                                cur, cur_h = forward_plural(
+                                    cur, cur_h, fixed_stress=False
+                                )
+                            cur, cur_h = forward_possessive(
+                                cur, poss_code, cur_h, fixed_stress=False
+                            )
+                            if validate_fn(cur, cur_h, False):
+                                emit(
+                                    MorphRequirement(
+                                        root=v_inf,
+                                        rule=f"{v_tag}+{rule_suffix}",
+                                        all_of=v_probes,
+                                        any_of=v_any,
                                     )
-                                    pos_part = v_stem + (
-                                        ("قان" if use_vl else "غان")
-                                        if v_h == "back"
-                                        else ("كەن" if use_vl else "گەن")
-                                    )
-                                    expected_part = (
-                                        v_stem + ("مىغان" if v_h == "back" else "مىگەن")
-                                        if is_neg
-                                        else pos_part
-                                    )
-                                    if expected_part == cand_root:
-                                        inf = v_stem + (
-                                            "ماق" if v_h == "back" else "مەك"
-                                        )
-                                        cur, cur_h = cand_root, v_h
-                                        if is_pl:
-                                            cur, cur_h = forward_plural(
-                                                cur, cur_h, fixed_stress=False
-                                            )
-                                        cur, cur_h = forward_possessive(
-                                            cur, poss_code, cur_h, fixed_stress=False
-                                        )
-                                        if validate_fn(cur, cur_h, False):
-                                            emit(
-                                                MorphRequirement(
-                                                    root=inf,
-                                                    rule=f"VerbPart({part_suf})+{rule_suffix}",
-                                                    all_of=(inf, pos_part),
-                                                )
-                                            )
+                                )
 
                     # ── Nominal Root Branch ──
                     def_h = infer_tongue_harmony(cand_root)
@@ -635,7 +1078,26 @@ def _build_noun_requirements_for_np_base(
                                 and cand_root[-2] in ("ا", "ە")
                             )
                             if syn_stem is not None:
-                                all_req.append(poss3_anchor)
+                                compound_syn_head = next(
+                                    (
+                                        st + "ى"
+                                        for st in (
+                                            "ئوغل",
+                                            "كۆڭل",
+                                            "بوين",
+                                            "قوين",
+                                            "بۇرن",
+                                        )
+                                        if len(syn_stem) > len(st)
+                                        and syn_stem.endswith(st)
+                                    ),
+                                    None,
+                                )
+                                all_req.append(
+                                    compound_syn_head
+                                    if compound_syn_head is not None
+                                    else poss3_anchor
+                                )
                             elif stem_vowel_tested:
                                 all_req.append(poss3_anchor)
                                 if count_vowels(cand_root) == 1 and not fs:
@@ -906,6 +1368,10 @@ def analyze_uyghur_word(word: str) -> list[MorphRequirement]:
                             full_cop = np_built + expected_cop
                             cop_h = np_h
                         elif _cs.startswith("كەن"):
+                            # After `-غان/-گەن/-قان/-كەن` participles, Modern Uyghur Imla
+                            # requires `-غانىكەن/-گەنىكەن` (with `ى`), rejecting `*-غانكەن`.
+                            if np_built.endswith(("غان", "گەن", "قان", "كەن")):
+                                return False
                             base_for_ken = raise_open_low_vowel(
                                 np_built,
                                 for_vowel_initial_suffix=False,
@@ -996,7 +1462,384 @@ def analyze_uyghur_word(word: str) -> list[MorphRequirement]:
                             ]
                         )
 
+        # ── Branch F: Closed-Class Irregulars, Converbs & Finite Verb Tenses ──────
+        closed_lemma = _CLOSED_CLASS_LEMMAS.get(pre_clitic)
+        if closed_lemma is not None:
+            cl_h = infer_tongue_harmony(pre_clitic)
+            if _matches_outer(pre_clitic, cl_h):
+                record_all(
+                    [
+                        MorphRequirement(
+                            root=closed_lemma,
+                            rule="ClosedClass"
+                            + (f"+Clitic({cl_code})" if cl_code else ""),
+                            all_of=(closed_lemma,),
+                        )
+                    ]
+                )
+
+        record_all(
+            _analyze_finite_and_converb_forms(pre_clitic, cl_code, _matches_outer)
+        )
+
     return results
+
+
+_PAST_PERSON_TAILS: tuple[tuple[str, bool], ...] = (
+    ("دىڭلار", False),
+    ("تىڭلار", True),
+    ("دىڭىز", False),
+    ("تىڭىز", True),
+    ("دۇق", False),
+    ("تۇق", True),
+    ("دىم", False),
+    ("تىم", True),
+    ("دىڭ", False),
+    ("تىڭ", True),
+    ("دى", False),
+    ("تى", True),
+)
+
+_COND_PERSON_TAILS: tuple[tuple[str, str], ...] = (
+    ("ساڭلار", "back"),
+    ("سەڭلەر", "front"),
+    ("سىڭىز", "back"),
+    ("سىڭىز", "front"),
+    ("ساق", "back"),
+    ("سەك", "front"),
+    ("سام", "back"),
+    ("سەم", "front"),
+    ("ساڭ", "back"),
+    ("سەڭ", "front"),
+    ("سا", "back"),
+    ("سە", "front"),
+)
+
+
+def _analyze_finite_and_converb_forms(
+    pre_clitic: str,
+    cl_code: str | None,
+    matches_outer_fn,
+) -> list[MorphRequirement]:
+    """Analyze converbs (`-(ى/ۇ/ۈ)پ`, `-ماي`, `-غاچقا`, `-غىلى`, `-غۇچە`), `-غۇدەك`, and finite tenses."""
+    out: list[MorphRequirement] = []
+    cl_tag = f"+Clitic({cl_code})" if cl_code else ""
+
+    def _emit_from_specs(
+        specs: list[tuple[str, tuple[str, ...], tuple[str, ...]]],
+        built_surface: str,
+        out_harmony: str,
+        rule_name: str,
+    ) -> None:
+        if not specs or not matches_outer_fn(built_surface, out_harmony):
+            return
+        for inf, extra, any_w in specs:
+            out.append(
+                MorphRequirement(
+                    root=inf,
+                    rule=rule_name + cl_tag,
+                    all_of=(inf, *extra),
+                    any_of=any_w,
+                )
+            )
+
+    # 1. `-(ى/ۇ/ۈ)پ` converbs, narrative evidentials (`-پتۇ`, `-پتىكەن`, `-پتىمەن`...),
+    #    and compound aspectual converbs (`-(ى/ۇ/ۈ)ۋېلىپ`, `-(ى/ۇ/ۈ)ۋېتىپ`)
+    for p_tail, p_tag, p_out_h in (
+        ("پتىكەنسىلەر", "EvidPast(-ptiken)", "front"),
+        ("پتىكەنمەن", "EvidPast(-ptiken)", "front"),
+        ("پتىكەنسەن", "EvidPast(-ptiken)", "front"),
+        ("پتىكەنسىز", "EvidPast(-ptiken)", "front"),
+        ("پتىكەنمىز", "EvidPast(-ptiken)", "front"),
+        ("پتىكەندۇق", "EvidPast(-ptiken)", "back"),
+        ("پتىكەن", "EvidPast(-ptiken)", "front"),
+        ("پتىمەن", "EvidPast(-ptimen)", "front"),
+        ("پتىسەن", "EvidPast(-ptisen)", "front"),
+        ("پتىسىز", "EvidPast(-ptisiz)", "front"),
+        ("پتىمىز", "EvidPast(-ptimiz)", "front"),
+        ("پتۇق", "EvidPast(-ptuq)", "back"),
+        ("پتۇ", "EvidPast(-ptu)", "back"),
+        ("ۋېلىپ", "AspectConverb(-welip)", "front"),
+        ("ۋېتىپ", "AspectConverb(-wetip)", "front"),
+        ("پ", "Converb(-p)", None),
+    ):
+        if len(pre_clitic) >= len(p_tail) + 2 and pre_clitic.endswith(p_tail):
+            pre_p = pre_clitic[: -len(p_tail)]
+            is_bare_p = p_tail == "پ"
+            # Negative evidentials `-ماپتۇ/-مەپتۇ`, `-ماپتىكەن/-مەپتىكەن`
+            if (
+                p_tail.startswith("پت")
+                and pre_p.endswith(("ما", "مە"))
+                and len(pre_p) >= 4
+            ):
+                v_h = "back" if pre_p.endswith("ما") else "front"
+                _emit_from_specs(
+                    _recover_verb_inf_specs(pre_p[:-2], v_h, "closed_c"),
+                    pre_clitic,
+                    p_out_h or v_h,
+                    f"Neg{p_tag}",
+                )
+            for v_h in ("back", "front"):
+                _emit_from_specs(
+                    _recover_verb_inf_specs(
+                        pre_p, v_h, "vowel_unraised", is_converb_p=is_bare_p
+                    ),
+                    pre_clitic,
+                    p_out_h or v_h,
+                    p_tag,
+                )
+            if len(pre_p) >= 3 and pre_p[-1] in ("ى", "ۇ", "ۈ"):
+                ep_v = pre_p[-1]
+                c_stem = pre_p[:-1]
+                ep_check = None if p_tail == "ۋېتىپ" and ep_v == "ى" else ep_v
+                for v_h in ("back", "front"):
+                    _emit_from_specs(
+                        _recover_verb_inf_specs(
+                            c_stem,
+                            v_h,
+                            "consonant_i_open",
+                            ep_vowel=ep_check,
+                            is_converb_p=is_bare_p,
+                        ),
+                        pre_clitic,
+                        p_out_h or v_h,
+                        p_tag,
+                    )
+
+    # 2. Fixed consonant-initial converbs, `-غۇدەك/-گۈدەك` & `-ماقتا/-مەكتە`
+    for suf, v_h, mode, out_h, tag in (
+        ("ماستىن", "back", "closed_c", "back", "Converb(-mastin)"),
+        ("مەستىن", "front", "closed_c", "front", "Converb(-mestin)"),
+        ("ماقتا", "back", "closed_c", "back", "ProgLoc(-maqta)"),
+        ("مەكتە", "front", "closed_c", "front", "ProgLoc(-mekte)"),
+        ("ماي", "back", "closed_c", "back", "NegConverb(-may)"),
+        ("مەي", "front", "closed_c", "front", "NegConverb(-mey)"),
+        ("غاچقا", "back", "closed_c", "back", "Converb(-ghachqa)"),
+        ("گەچكە", "front", "closed_c", "front", "Converb(-gechke)"),
+        ("قاچقا", "back", "devoiced_velar_c", "back", "Converb(-qachqa)"),
+        ("كەچكە", "front", "devoiced_velar_c", "front", "Converb(-kechke)"),
+        ("غاچ", "back", "closed_c", "back", "Converb(-ghach)"),
+        ("گەچ", "front", "closed_c", "front", "Converb(-gech)"),
+        ("قاچ", "back", "devoiced_velar_c", "back", "Converb(-qach)"),
+        ("كەچ", "front", "devoiced_velar_c", "front", "Converb(-kech)"),
+        ("غىلى", "back", "closed_c", "back", "Converb(-ghili)"),
+        ("گىلى", "front", "closed_c", "front", "Converb(-gili)"),
+        ("قىلى", "back", "devoiced_velar_c", "back", "Converb(-qili)"),
+        ("كىلى", "front", "devoiced_velar_c", "front", "Converb(-kili)"),
+        ("غۇچە", "back", "closed_c", "front", "Converb(-ghuche)"),
+        ("گۈچە", "front", "closed_c", "front", "Converb(-guche)"),
+        ("قۇچە", "back", "devoiced_velar_c", "front", "Converb(-quche)"),
+        ("كۈچە", "front", "devoiced_velar_c", "front", "Converb(-kuche)"),
+        ("غۇدەك", "back", "closed_c", "front", "VerbAdj(-ghudek)"),
+        ("گۈدەك", "front", "closed_c", "front", "VerbAdj(-gudek)"),
+        ("قۇدەك", "back", "devoiced_velar_c", "front", "VerbAdj(-qudek)"),
+        ("كۈدەك", "front", "devoiced_velar_c", "front", "VerbAdj(-kudek)"),
+        ("غانىكەن", "back", "closed_c", "front", "PlupEvid(-ghaniken)"),
+        ("گەنىكەن", "front", "closed_c", "front", "PlupEvid(-geniken)"),
+        ("قانىكەن", "back", "devoiced_velar_c", "front", "PlupEvid(-qaniken)"),
+        ("كەنىكەن", "front", "devoiced_velar_c", "front", "PlupEvid(-keniken)"),
+    ):
+        if len(pre_clitic) >= len(suf) + 2 and pre_clitic.endswith(suf):
+            v_stem = pre_clitic[: -len(suf)]
+            if (
+                mode == "closed_c"
+                and suf[0] in ("غ", "گ")
+                and (is_devoiced_ending(v_stem) or v_stem[-1] in VELAR_DISSIMILATE)
+            ):
+                continue
+            _emit_from_specs(
+                _recover_verb_inf_specs(v_stem, v_h, mode),
+                pre_clitic,
+                out_h,
+                tag,
+            )
+
+    # 3. Simple past (`-دى/-تى`, `-مىدى`), pluperfect (`-غانىدى/-گەنىدى`), & imperfect past (`-اتتى/-ەتتى/-يتتى`)
+    for p_suf, needs_vl in _PAST_PERSON_TAILS:
+        if len(pre_clitic) >= len(p_suf) + 2 and pre_clitic.endswith(p_suf):
+            base = pre_clitic[: -len(p_suf)]
+            out_h = "back" if p_suf.endswith(("لار", "ۇق")) else None
+
+            # 3a. Imperfect past `-اتتى/-ەتتى/-يتتى` (`ت` is always voiceless: `needs_vl == True`)
+            if needs_vl and len(base) >= 3 and base[-1] == "ت":
+                pre_t = base[:-1]
+                if len(pre_t) >= 3 and pre_t.endswith("ي"):
+                    v_stem = pre_t[:-1]
+                    for v_h in ("back", "front"):
+                        _emit_from_specs(
+                            _recover_verb_inf_specs(v_stem, v_h, "vowel_unraised"),
+                            pre_clitic,
+                            out_h or v_h,
+                            f"ImpfPast(-y{p_suf})",
+                        )
+                elif len(pre_t) >= 3 and pre_t[-1] in ("ا", "ە"):
+                    v_h = "back" if pre_t[-1] == "ا" else "front"
+                    c_stem = pre_t[:-1]
+                    if c_stem.endswith("ۋات") and len(c_stem) >= 5 and v_h == "back":
+                        pw = c_stem[:-3]
+                        for wh in ("back", "front"):
+                            _emit_from_specs(
+                                _recover_verb_inf_specs(pw, wh, "vowel_unraised"),
+                                pre_clitic,
+                                out_h or "back",
+                                f"ProgPast(-watat{p_suf})",
+                            )
+                        if len(pw) >= 3 and pw[-1] == "ى":
+                            for wh in ("back", "front"):
+                                _emit_from_specs(
+                                    _recover_verb_inf_specs(
+                                        pw[:-1], wh, "consonant_i_open"
+                                    ),
+                                    pre_clitic,
+                                    out_h or "back",
+                                    f"ProgPast(-iwatat{p_suf})",
+                                )
+                    else:
+                        _emit_from_specs(
+                            _recover_verb_inf_specs(c_stem, v_h, "consonant_a_open"),
+                            pre_clitic,
+                            out_h or v_h,
+                            f"ImpfPast(-{pre_t[-1]}t{p_suf})",
+                        )
+
+            # 3b. Pluperfect `-غانىدى/-گەنىدى/-قانىدى/-كەنىدى` (`ى` is voiced: `needs_vl == False`)
+            if not needs_vl:
+                for plup_mid, v_h, md in (
+                    ("مىغانى", "back", "closed_c"),
+                    ("مىگەنى", "front", "closed_c"),
+                    ("غانى", "back", "closed_c"),
+                    ("گەنى", "front", "closed_c"),
+                    ("قانى", "back", "devoiced_velar_c"),
+                    ("كەنى", "front", "devoiced_velar_c"),
+                ):
+                    if len(base) >= len(plup_mid) + 2 and base.endswith(plup_mid):
+                        vs = base[: -len(plup_mid)]
+                        if (
+                            md == "closed_c"
+                            and plup_mid[0] in ("غ", "گ")
+                            and (is_devoiced_ending(vs) or vs[-1] in VELAR_DISSIMILATE)
+                        ):
+                            continue
+                        _emit_from_specs(
+                            _recover_verb_inf_specs(vs, v_h, md),
+                            pre_clitic,
+                            out_h or v_h,
+                            f"Plup(-{plup_mid}{p_suf})",
+                        )
+
+            # 3c. Negative simple past `-مىدى...` (`ى` is voiced: `needs_vl == False`)
+            if not needs_vl and len(base) >= 4 and base.endswith("مى"):
+                vs = base[:-2]
+                for v_h in ("back", "front"):
+                    _emit_from_specs(
+                        _recover_verb_inf_specs(vs, v_h, "closed_c"),
+                        pre_clitic,
+                        out_h or v_h,
+                        f"NegPast(-mi{p_suf})",
+                    )
+
+            # 3d. Positive simple past `-دى/-تى`
+            if is_devoiced_ending(base) == needs_vl:
+                for v_h in ("back", "front"):
+                    _emit_from_specs(
+                        _recover_verb_inf_specs(base, v_h, "closed_c"),
+                        pre_clitic,
+                        out_h or v_h,
+                        f"Past(-{p_suf})",
+                    )
+
+    # 4. Present-Future & Continuous (`-ىدۇ/-يدۇ`, `-مايدۇ/-مەيدۇ`, `-ۋاتىدۇ`, etc.)
+    for pf_tail, pf_out_h in (
+        ("ىمەن", "front"),
+        ("ىسەن", "front"),
+        ("ىسىز", "front"),
+        ("ىمىز", "front"),
+        ("ىسىلەر", "front"),
+        ("ىدۇ", "back"),
+    ):
+        if len(pre_clitic) >= len(pf_tail) + 3 and pre_clitic.endswith(pf_tail):
+            pre_pf = pre_clitic[: -len(pf_tail)]
+            if pre_pf.endswith("ۋات") and len(pre_pf) >= 5:
+                pw = pre_pf[:-3]
+                for v_h in ("back", "front"):
+                    _emit_from_specs(
+                        _recover_verb_inf_specs(pw, v_h, "vowel_unraised"),
+                        pre_clitic,
+                        pf_out_h,
+                        f"ProgPres(-wat{pf_tail})",
+                    )
+                if len(pw) >= 3 and pw[-1] == "ى":
+                    for v_h in ("back", "front"):
+                        _emit_from_specs(
+                            _recover_verb_inf_specs(pw[:-1], v_h, "consonant_i_open"),
+                            pre_clitic,
+                            pf_out_h,
+                            f"ProgPres(-iwat{pf_tail})",
+                        )
+            elif pf_tail == "ىدۇ":
+                c_stem = pre_pf
+                for v_h in ("back", "front"):
+                    _emit_from_specs(
+                        _recover_verb_inf_specs(
+                            c_stem, v_h, "consonant_a_open", ep_vowel="ى"
+                        ),
+                        pre_clitic,
+                        "back",
+                        "Pres3(-idu)",
+                    )
+
+    for y_tail, y_out_h in (
+        ("يمەن", "front"),
+        ("يسەن", "front"),
+        ("يسىز", "front"),
+        ("يمىز", "front"),
+        ("يسىلەر", "front"),
+        ("يدۇ", "back"),
+    ):
+        if len(pre_clitic) >= len(y_tail) + 2 and pre_clitic.endswith(y_tail):
+            pre_y = pre_clitic[: -len(y_tail)]
+            for neg_m, v_h, md_list in (
+                ("الما", "back", ("vowel_unraised", "consonant_a_open")),
+                ("ەلمە", "front", ("vowel_unraised", "consonant_i_open")),
+                ("ما", "back", ("closed_c",)),
+                ("مە", "front", ("closed_c",)),
+            ):
+                if len(pre_y) >= len(neg_m) + 2 and pre_y.endswith(neg_m):
+                    vs = pre_y[: -len(neg_m)]
+                    for md in md_list:
+                        _emit_from_specs(
+                            _recover_verb_inf_specs(vs, v_h, md),
+                            pre_clitic,
+                            y_out_h,
+                            f"NegPres(-{neg_m}{y_tail})",
+                        )
+            for v_h in ("back", "front"):
+                _emit_from_specs(
+                    _recover_verb_inf_specs(pre_y, v_h, "vowel_unraised"),
+                    pre_clitic,
+                    y_out_h,
+                    f"Pres(-{y_tail})",
+                )
+
+    # 5. Conditional (`-سا/-سە`, `-مىسا/-مىسە`, `-ساممۇ/-سىمۇ`...)
+    for c_suf, v_h in _COND_PERSON_TAILS:
+        if len(pre_clitic) >= len(c_suf) + 2 and pre_clitic.endswith(c_suf):
+            base = pre_clitic[: -len(c_suf)]
+            if len(base) >= 4 and base.endswith("مى"):
+                _emit_from_specs(
+                    _recover_verb_inf_specs(base[:-2], v_h, "closed_c"),
+                    pre_clitic,
+                    v_h,
+                    f"NegCond(-mi{c_suf})",
+                )
+            _emit_from_specs(
+                _recover_verb_inf_specs(base, v_h, "closed_c"),
+                pre_clitic,
+                v_h,
+                f"Cond(-{c_suf})",
+            )
+
+    return out
 
 
 def is_word_verified_by_lexicon(
@@ -1022,3 +1865,20 @@ def collect_lexicon_probes(reqs_by_word: dict[str, list[MorphRequirement]]) -> s
             probes.update(req.any_of)
             probes.update(req.none_of)
     return probes
+
+
+def extract_verified_lemmas(
+    word: str,
+    known_lexicon: set[str],
+) -> list[str]:
+    """Return unique verified base lemmas/roots for `word` in priority order."""
+    if word in known_lexicon:
+        out = [word]
+    else:
+        out = []
+    seen = set(out)
+    for req in analyze_uyghur_word(word):
+        if is_word_verified_by_lexicon([req], known_lexicon) and req.root not in seen:
+            seen.add(req.root)
+            out.append(req.root)
+    return out

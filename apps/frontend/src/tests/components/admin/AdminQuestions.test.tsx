@@ -129,7 +129,7 @@ test('clicking question title opens detail modal and displays question and answe
   });
 
   // Close the modal
-  const closeBtn = screen.getByLabelText('Close');
+  const closeBtn = screen.getByLabelText('common.close');
   fireEvent.click(closeBtn);
 
   await waitFor(() => {

@@ -24,7 +24,7 @@ _TSQUERY_UNSAFE = re.compile(r"[&|!():*<>'\\\"«»،؟.,;\-\[\]{}\s]")
 _WORD_BOOK_COUNT_TIMEOUT_MS = 2000
 
 from app.db.repositories.system_configs_repository import SystemConfigsRepository
-from app.utils.text import has_formatted_pipe_toc, is_title_cover_page
+from app.utils.text import is_title_cover_page
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,7 @@ _SYSTEM_UPDATED_BY_MARKERS = frozenset(
         "batch_finalizer",
         "batch_service",
         "batch_chunker",
+        "book_auto_correct",
         "manual_reset",
     }
 )
@@ -501,11 +502,13 @@ class PagesRepository(BaseRepository[Page]):
         existing_pages: Optional[List[Page]] = None,
         book_title: Optional[str] = None,
     ) -> tuple[int, int]:
-        """Batch-upsert non-skipped OCR backfill pages for `book_id`.
+        """Batch-upsert non-skipped OCR backfill/heal pages for `book_id`.
 
-        Preserves manually edited pages (`is_manually_edited_by_user(updated_by)`)
-        and front-matter cover / calligraphic inner-title pages (`is_title_cover_page`)
-        unless `force_overwrite_manual` is True. For replaced pages, sets
+        Always preserves front-matter cover / calligraphic inner-title pages
+        (`page_num == 1` or `is_title_cover_page` when not marked as ToC).
+        Allows ToC pages and regular body pages to be updated regardless of
+        `updated_by` / manual-edit flags so OCR backfill and optical healing
+        can regenerate ToCs and body text cleanly. For replaced pages, sets
         `updated_by = NULL`, `status = 'ocr_done'`, `ocr_milestone = 'succeeded'`,
         and resets `spell_check_milestone` to `'idle'` when `reset_spell_check` is True.
 
@@ -517,6 +520,7 @@ class PagesRepository(BaseRepository[Page]):
 
         rows_to_upsert: List[dict] = []
         updated_page_ids: List[int] = []
+        stale_failed_sc_page_ids: List[int] = []
         pages_unchanged = 0
         target_sc_milestone = (
             PAGE_MILESTONE_IDLE if reset_spell_check else PAGE_MILESTONE_SUCCEEDED
@@ -524,6 +528,19 @@ class PagesRepository(BaseRepository[Page]):
 
         for item in pages_payload:
             if item.get("skipped"):
+                if reset_spell_check:
+                    sk_pnum = item.get("page_number")
+                    if sk_pnum is None:
+                        sk_pnum = item.get("pageNumber")
+                    if sk_pnum is not None:
+                        sk_ex = existing_by_num.get(int(sk_pnum))
+                        if (
+                            sk_ex is not None
+                            and getattr(sk_ex, "id", None) is not None
+                            and getattr(sk_ex, "spell_check_milestone", None)
+                            in ("failed", "error")
+                        ):
+                            stale_failed_sc_page_ids.append(sk_ex.id)
                 pages_unchanged += 1
                 continue
 
@@ -564,20 +581,7 @@ class PagesRepository(BaseRepository[Page]):
                     )
                 )
             )
-            is_protected_toc = (
-                existing is not None
-                and existing_is_toc
-                and has_formatted_pipe_toc(existing_text, min_rows=2)
-            )
-            if (
-                not force_overwrite_manual
-                and existing is not None
-                and (
-                    is_manually_edited_by_user(getattr(existing, "updated_by", None))
-                    or is_protected_cover
-                    or is_protected_toc
-                )
-            ):
+            if existing is not None and is_protected_cover:
                 if (
                     detected_page_num is not None
                     and getattr(existing, "detected_page_number", None)
@@ -620,8 +624,20 @@ class PagesRepository(BaseRepository[Page]):
                     "error": None,
                     "ocr_milestone": PAGE_MILESTONE_SUCCEEDED,
                     "spell_check_milestone": target_sc_milestone,
+                    "retry_count": 0,
                     "updated_by": None,
                 }
+            )
+
+        if stale_failed_sc_page_ids:
+            await self.session.execute(
+                update(Page)
+                .where(Page.id.in_(stale_failed_sc_page_ids))
+                .values(
+                    spell_check_milestone=PAGE_MILESTONE_IDLE,
+                    retry_count=0,
+                    last_updated=func.now(),
+                )
             )
 
         if updated_page_ids:
@@ -647,6 +663,7 @@ class PagesRepository(BaseRepository[Page]):
                     "error": None,
                     "ocr_milestone": stmt.excluded.ocr_milestone,
                     "spell_check_milestone": stmt.excluded.spell_check_milestone,
+                    "retry_count": 0,
                     "updated_by": None,
                     "last_updated": func.now(),
                 },

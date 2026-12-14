@@ -17,6 +17,7 @@ from backfill import (
     unskip_book_locally,
 )
 from engine.workdir import OcrWorkDir
+from heal import run_heal
 from kitabim_client.api import KitabimClient, is_auth_failure
 from kitabim_client.auth import login_and_save, wait_for_reauth_sync
 from preview.app_server import serve_app
@@ -26,7 +27,19 @@ DEFAULT_CONFIG_PATH = Path.home() / ".config" / "kitabim-ocr-client" / "token.js
 DOTENV_PATH = Path(__file__).resolve().parent / ".env"
 
 
-def cmd_login(base_url: str | None = None, provider: str = "google") -> None:
+def _resolve_config_path(token_path: str | Path | None = None) -> Path:
+    raw = token_path or os.environ.get("KITABIM_TOKEN_PATH")
+    if raw and str(raw).strip():
+        return Path(str(raw).strip()).expanduser()
+    return DEFAULT_CONFIG_PATH
+
+
+def cmd_login(
+    base_url: str | None = None,
+    provider: str = "google",
+    *,
+    token_path: str | Path | None = None,
+) -> None:
     load_dotenv(DOTENV_PATH)
     logging.basicConfig(
         level=logging.INFO,
@@ -35,10 +48,11 @@ def cmd_login(base_url: str | None = None, provider: str = "google") -> None:
     effective_base_url = base_url or os.environ.get("KITABIM_BASE_URL")
     if not effective_base_url:
         raise SystemExit("KITABIM_BASE_URL environment variable is required")
-    tokens = login_and_save(effective_base_url, DEFAULT_CONFIG_PATH, provider=provider)
+    cfg_path = _resolve_config_path(token_path)
+    tokens = login_and_save(effective_base_url, cfg_path, provider=provider)
     has_refresh = bool(tokens.get("refresh_token"))
     print(
-        f"Logged in successfully. Saved token to {DEFAULT_CONFIG_PATH} "
+        f"Logged in successfully. Saved token to {cfg_path} "
         f"(refresh_token={'yes' if has_refresh else 'no'})."
     )
 
@@ -84,7 +98,7 @@ def cmd_backfill(
     *,
     book_id: str | None = None,
     limit: int | None = None,
-    max_server_backlog: int = 3,
+    max_server_backlog: int = 8,
     dry_run: bool = False,
     audit_log: str | None = None,
     engine: str | None = None,
@@ -93,6 +107,7 @@ def cmd_backfill(
     skip_books: list[str] | None = None,
     unskip_books: list[str] | None = None,
     list_skipped: bool = False,
+    token_path: str | Path | None = None,
 ) -> list[dict]:
     load_dotenv(DOTENV_PATH)
     logging.basicConfig(
@@ -122,7 +137,7 @@ def cmd_backfill(
         raise SystemExit("KITABIM_BASE_URL environment variable is required")
     client = KitabimClient(
         base_url=effective_base_url,
-        config_path=DEFAULT_CONFIG_PATH,
+        config_path=_resolve_config_path(token_path),
         headless=True,
     )
     audit_path = Path(audit_log).expanduser() if audit_log else None
@@ -142,8 +157,80 @@ def cmd_backfill(
     )
 
 
-def cmd_app(engine: str | None = None, concurrency: int | None = None) -> None:
+def cmd_heal(
+    *,
+    book_id: str | None = None,
+    limit: int | None = None,
+    page_limit: int = 0,
+    scope: str = "all-pages",
+    all_versions: bool = False,
+    max_server_backlog: int = 3,
+    dry_run: bool = False,
+    workers: int = 4,
+    line_detector: str = "rfdetr",
+    llm_tiebreak: bool | None = None,
+    tiebreak_model: str = "gemini-3.5-flash",
+    fix_paragraphs: bool = True,
+    target_ocr_version: str | None = None,
+    audit_log: str | None = None,
+    base_url: str | None = None,
+    skip_books: list[str] | None = None,
+    token_path: str | Path | None = None,
+) -> list[dict]:
     load_dotenv(DOTENV_PATH)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    work_root = _resolve_work_root()
+    effective_base_url = base_url or os.environ.get("KITABIM_BASE_URL")
+    if not effective_base_url:
+        raise SystemExit("KITABIM_BASE_URL environment variable is required")
+    client = KitabimClient(
+        base_url=effective_base_url,
+        config_path=_resolve_config_path(token_path),
+        headless=True,
+    )
+    audit_path = Path(audit_log).expanduser() if audit_log else None
+    extra_heal_kwargs: dict = {}
+    if target_ocr_version:
+        extra_heal_kwargs["target_ocr_version"] = target_ocr_version
+    return asyncio.run(
+        run_heal(
+            client,
+            work_root,
+            book_id=book_id,
+            limit=limit,
+            page_limit=page_limit,
+            scope=scope,
+            all_versions=all_versions,
+            max_server_backlog=max_server_backlog,
+            dry_run=dry_run,
+            workers=workers,
+            line_detector=line_detector,
+            llm_tiebreak=llm_tiebreak,
+            tiebreak_model=tiebreak_model,
+            fix_paragraphs=fix_paragraphs,
+            audit_log_path=audit_path,
+            skip_book_ids=skip_books,
+            **extra_heal_kwargs,
+        )
+    )
+
+
+def cmd_app(
+    engine: str | None = None,
+    concurrency: int | None = None,
+    *,
+    open_browser: bool = True,
+    auto_start_backfill: bool = False,
+    token_path: str | Path | None = None,
+) -> None:
+    load_dotenv(DOTENV_PATH)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     base_url = os.environ.get("KITABIM_BASE_URL")
     if not base_url:
         raise SystemExit("KITABIM_BASE_URL environment variable is required")
@@ -151,12 +238,20 @@ def cmd_app(engine: str | None = None, concurrency: int | None = None) -> None:
     if not work_dir:
         raise SystemExit("KITABIM_WORK_DIR environment variable is required")
 
-    client = KitabimClient(base_url=base_url, config_path=DEFAULT_CONFIG_PATH)
+    client = KitabimClient(
+        base_url=base_url, config_path=_resolve_config_path(token_path)
+    )
+    extra_kwargs: dict = {}
+    if not open_browser:
+        extra_kwargs["open_browser"] = False
+    if auto_start_backfill:
+        extra_kwargs["auto_start_backfill"] = True
     serve_app(
         client,
         Path(work_dir).expanduser(),
         engine=engine,
         concurrency=concurrency,
+        **extra_kwargs,
     )
 
 
@@ -264,6 +359,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help="Number of pages to process concurrently (default: configured in .env or 4; max 8 for Surya)",
     )
+    app_parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not open a new browser tab automatically on startup",
+    )
+    app_parser.add_argument(
+        "--auto-backfill",
+        action="store_true",
+        help="Start Auto-Backfill immediately on server startup",
+    )
+    app_parser.add_argument(
+        "--token-path",
+        default=None,
+        help="Optional path to token.json (or set KITABIM_TOKEN_PATH)",
+    )
 
     preview_parser = sub.add_parser(
         "preview", help="Reopen the preview UI for an existing work directory"
@@ -283,6 +393,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     login_parser.add_argument("--base-url", default=None)
     login_parser.add_argument("--provider", default="google")
+    login_parser.add_argument(
+        "--token-path",
+        default=None,
+        help="Optional path to save token.json (or set KITABIM_TOKEN_PATH)",
+    )
 
     backfill_parser = sub.add_parser(
         "backfill",
@@ -294,11 +409,16 @@ def build_parser() -> argparse.ArgumentParser:
     backfill_parser.add_argument(
         "--max-server-backlog",
         type=int,
-        default=3,
-        help="Pause backfill when server has >= N books with unsubmitted index work (default: 3)",
+        default=8,
+        help="Pause backfill when server has >= N books with unsubmitted index work (default: 8)",
     )
     backfill_parser.add_argument("--audit-log", default=None)
     backfill_parser.add_argument("--base-url", default=None)
+    backfill_parser.add_argument(
+        "--token-path",
+        default=None,
+        help="Optional path to token.json (or set KITABIM_TOKEN_PATH)",
+    )
     backfill_parser.add_argument(
         "--skip-book",
         action="append",
@@ -344,6 +464,60 @@ def build_parser() -> argparse.ArgumentParser:
     )
     unskip_parser.add_argument("book_ids", nargs="+", help="Book ID(s) to unskip")
 
+    heal_parser = sub.add_parser(
+        "heal",
+        help="Headless Pütük ONNX + Gemini optical healer for existing Kitabim books over API",
+    )
+    heal_parser.add_argument("--dry-run", action="store_true")
+    heal_parser.add_argument("--book-id", default=None)
+    heal_parser.add_argument("--limit", type=int, default=None)
+    heal_parser.add_argument(
+        "--page-limit",
+        type=int,
+        default=0,
+        help="Optional cap on pages rendered per book (implies dry-run when > 0)",
+    )
+    heal_parser.add_argument(
+        "--scope",
+        choices=["all-pages", "oov-only"],
+        default="all-pages",
+        help="Render all body pages ('all-pages') or only pages containing OOV words ('oov-only')",
+    )
+    heal_parser.add_argument(
+        "--all-versions",
+        action="store_true",
+        help="Also heal legacy books below surya-2.5-v2 (default: only surya-2.5* books)",
+    )
+    heal_parser.add_argument("--max-server-backlog", type=int, default=3)
+    heal_parser.add_argument("--workers", type=int, default=4)
+    heal_parser.add_argument(
+        "--line-detector", choices=["rfdetr", "surya"], default="rfdetr"
+    )
+    heal_parser.add_argument(
+        "--no-llm-tiebreak",
+        action="store_true",
+        help="Disable Tier-3 Gemini contextual tie-breaking for valid-word dot disputes",
+    )
+    heal_parser.add_argument(
+        "--no-fix-paragraphs",
+        action="store_true",
+        help="Disable optical RTL paragraph break recovery during healing",
+    )
+    heal_parser.add_argument(
+        "--target-ocr-version",
+        default=None,
+        help="Optional target ocr_version stamp override (e.g. to re-heal already-stamped books)",
+    )
+    heal_parser.add_argument("--tiebreak-model", default="gemini-3.5-flash")
+    heal_parser.add_argument("--audit-log", default=None)
+    heal_parser.add_argument("--base-url", default=None)
+    heal_parser.add_argument("--skip-book", action="append", default=None)
+    heal_parser.add_argument(
+        "--token-path",
+        default=None,
+        help="Optional path to token.json (or set KITABIM_TOKEN_PATH)",
+    )
+
     return parser
 
 
@@ -354,33 +528,70 @@ def main() -> None:
     command = args.command or "app"
     engine = getattr(args, "engine", None)
     concurrency = getattr(args, "concurrency", None)
+    token_path = getattr(args, "token_path", None)
 
     if command == "app":
-        cmd_app(engine=engine, concurrency=concurrency)
+        app_kwargs: dict = {
+            "engine": engine,
+            "concurrency": concurrency,
+            "open_browser": not getattr(args, "no_browser", False),
+            "auto_start_backfill": bool(getattr(args, "auto_backfill", False)),
+        }
+        if token_path is not None:
+            app_kwargs["token_path"] = token_path
+        cmd_app(**app_kwargs)
     elif command == "preview":
         cmd_preview(Path(args.workdir), args.base_url)
     elif command == "push":
         cmd_push(Path(args.workdir), args.base_url)
     elif command == "login":
-        cmd_login(base_url=args.base_url, provider=args.provider)
+        login_kwargs: dict = {"base_url": args.base_url, "provider": args.provider}
+        if token_path is not None:
+            login_kwargs["token_path"] = token_path
+        cmd_login(**login_kwargs)
     elif command == "skip":
         cmd_skip(args.book_ids, reason=args.reason)
     elif command == "unskip":
         cmd_unskip(args.book_ids)
     elif command == "backfill":
-        cmd_backfill(
-            book_id=args.book_id,
-            limit=args.limit,
-            max_server_backlog=args.max_server_backlog,
-            dry_run=args.dry_run,
-            audit_log=args.audit_log,
-            engine=engine,
-            concurrency=concurrency,
-            base_url=args.base_url,
-            skip_books=args.skip_book,
-            unskip_books=args.unskip_book,
-            list_skipped=args.list_skipped,
-        )
+        bf_kwargs: dict = {
+            "book_id": args.book_id,
+            "limit": args.limit,
+            "max_server_backlog": args.max_server_backlog,
+            "dry_run": args.dry_run,
+            "audit_log": args.audit_log,
+            "engine": engine,
+            "concurrency": concurrency,
+            "base_url": args.base_url,
+            "skip_books": args.skip_book,
+            "unskip_books": args.unskip_book,
+            "list_skipped": args.list_skipped,
+        }
+        if token_path is not None:
+            bf_kwargs["token_path"] = token_path
+        cmd_backfill(**bf_kwargs)
+    elif command == "heal":
+        heal_kwargs: dict = {
+            "book_id": args.book_id,
+            "limit": args.limit,
+            "page_limit": args.page_limit,
+            "scope": args.scope,
+            "all_versions": args.all_versions,
+            "max_server_backlog": args.max_server_backlog,
+            "dry_run": args.dry_run,
+            "workers": args.workers,
+            "line_detector": args.line_detector,
+            "llm_tiebreak": (False if args.no_llm_tiebreak else None),
+            "tiebreak_model": args.tiebreak_model,
+            "fix_paragraphs": not args.no_fix_paragraphs,
+            "target_ocr_version": args.target_ocr_version,
+            "audit_log": args.audit_log,
+            "base_url": args.base_url,
+            "skip_books": args.skip_book,
+        }
+        if token_path is not None:
+            heal_kwargs["token_path"] = token_path
+        cmd_heal(**heal_kwargs)
 
 
 if __name__ == "__main__":

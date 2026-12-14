@@ -151,6 +151,14 @@ _PUBLISHER_OR_COLOPHON_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _MARKDOWN_HEADING_RE = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*$")
+_TRAILING_PROSE_PUNCT_OR_FN_RE = re.compile(
+    r"(?:"
+    r"[\.۔؟!:：؛;،,—\-…][»”\"'’\)\]\u3011\s]*"
+    r"(?:[①-⑳¹²³⁴⁵⁶⁷⁸⁹]|\[\d{1,2}\]|\(\d{1,2}\))?"
+    r"|"
+    r"(?:[①-⑳¹²³⁴⁵⁶⁷⁸⁹]|\[\d{1,2}\])"
+    r")\s*$"
+)
 
 
 @dataclass(frozen=True)
@@ -288,6 +296,36 @@ def parse_page_blocks(
         ]
 
     units = _split_raw_chunks_preserving_headings_and_footnotes(normalized_page)
+
+    def _is_non_body_unit(raw_u: str) -> bool:
+        s = raw_u.strip()
+        if (
+            not s
+            or s.startswith(("[Header]", "[Footer]"))
+            or _HTML_COMMENT_RE.match(s)
+            or is_isolated_page_number(s)
+            or _DIVIDER_NOISE_RE.match(s)
+        ):
+            return True
+        u_lines = [_OCR_MARKER_RE.sub("", ln).strip() for ln in s.split("\n")]
+        u_lines = [
+            ln
+            for ln in u_lines
+            if ln and not _HTML_COMMENT_RE.match(ln) and not _DIVIDER_NOISE_RE.match(ln)
+        ]
+        if not u_lines:
+            return True
+        if len(u_lines) == 1 and parse_footnote_line(u_lines[0]) is not None:
+            return True
+        if len(u_lines) >= 2 and is_metadata_or_key_value_block(u_lines):
+            return True
+        return False
+
+    body_unit_indices = [
+        u_i for u_i, u_val in enumerate(units) if not _is_non_body_unit(u_val)
+    ]
+    last_body_unit_idx = body_unit_indices[-1] if body_unit_indices else -1
+
     blocks: List[PageBlock] = []
     skipping_inline_toc = False
 
@@ -297,7 +335,7 @@ def parse_page_blocks(
             continue
 
         idx = len(blocks)
-        is_last_unit = unit_idx == len(units) - 1
+        is_last_body_unit = unit_idx == last_body_unit_idx
 
         # 1. Explicit OCR header/footer markers, HTML comments, isolated page numbers, or dividers -> meta_noise
         if (
@@ -487,11 +525,9 @@ def parse_page_blocks(
             if (
                 2 <= len(line) <= 65
                 and len(line.split()) <= 8
-                and not (is_last_unit and len(units) >= 2)
-                and not line.endswith(
-                    (".", "۔", "؟", "!", ":", "：", "؛", "،", ",", "—", "-")
-                )
-                and not line.startswith(("-", "—", "–", "«", '"', "…", "."))
+                and not (is_last_body_unit and len(body_unit_indices) >= 2)
+                and not _TRAILING_PROSE_PUNCT_OR_FN_RE.search(line)
+                and not line.startswith(("-", "—", "–", "―", "«", "“", '"', "…", "."))
                 and not re.search(r"[\.؟!،,؛:;：]\s+\S", line)
             ):
                 blocks.append(

@@ -1,5 +1,5 @@
 
-import { Book, PaginatedBooks, Bookmark, ReadingProgressEntry, ChunkInspectorResponse, ChunkInspectorFilterType, ChunkInspectorSearchMode, FeaturedQuestionItem, FeaturedQuestionAnswerResponse } from '@shared/types';
+import { Book, BookStoredAnswerResponse, PaginatedBooks, Bookmark, ReadingProgressEntry, ChunkInspectorResponse, ChunkInspectorFilterType, ChunkInspectorSearchMode, FeaturedQuestionItem, FeaturedQuestionAnswerResponse, LibraryShowcaseResponse, BookGraphNode } from '@shared/types';
 import { authFetch } from './authService';
 
 const API_BASE = '/api';
@@ -12,6 +12,19 @@ export const PersistenceService = {
       const data = await response.json();
       return data.summary ? { summary: data.summary, generatedAt: data.generated_at || null } : null;
     } catch {
+      return null;
+    }
+  },
+
+  async getBookStoredAnswer(bookId: string, evalId: number): Promise<BookStoredAnswerResponse | null> {
+    try {
+      const response = await authFetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/qa/${evalId}`);
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (!data?.answer) return null;
+      return data as BookStoredAnswerResponse;
+    } catch (error) {
+      console.error("Failed to fetch stored book answer", error);
       return null;
     }
   },
@@ -660,5 +673,62 @@ export const PersistenceService = {
       throw new Error(errText || `Failed to load chunks (${response.status})`);
     }
     return await response.json();
+  },
+
+  async getLibraryShowcase(): Promise<LibraryShowcaseResponse | null> {
+    const hydrateBook = (b: any): Book => ({
+      ...b,
+      pages: b.pages || [],
+      uploadDate: new Date(b.uploadDate),
+      lastUpdated: b.lastUpdated ? new Date(b.lastUpdated) : null,
+    });
+
+    try {
+      const response = await authFetch(`${API_BASE}/books/library-showcase`);
+      if (!response.ok) return null;
+      const data = await response.json();
+      return {
+        totalBooks: data.totalBooks ?? 0,
+        totalReady: data.totalReady ?? 0,
+        categories: data.categories || [],
+        featured: (data.featured || []).map((item: any) => ({
+          ...item,
+          book: hydrateBook(item.book),
+        })),
+        mostViewed: (data.mostViewed || []).map(hydrateBook),
+        recentlyAdded: (data.recentlyAdded || []).map(hydrateBook),
+        trendingInAi: (data.trendingInAi || []).map((item: any) => ({
+          ...item,
+          book: hydrateBook(item.book),
+        })),
+        collections: (data.collections || []).map((col: any) => ({
+          ...col,
+          previewBooks: (col.previewBooks || []).map(hydrateBook),
+        })),
+        categoryRows: (data.categoryRows || []).map((row: any) => ({
+          ...row,
+          books: (row.books || []).map(hydrateBook),
+        })),
+        quickReads: (data.quickReads || []).map(hydrateBook),
+      };
+    } catch (error) {
+      console.error("Failed to fetch library showcase", error);
+      return null;
+    }
+  },
+
+  async getBookGraph(bookId: string): Promise<{ nodes: BookGraphNode[]; links: any[] }> {
+    try {
+      const response = await authFetch(`${API_BASE}/books/graph?book_id=${encodeURIComponent(bookId)}`);
+      if (!response.ok) return { nodes: [], links: [] };
+      const data = await response.json();
+      return {
+        nodes: Array.isArray(data.nodes) ? data.nodes : [],
+        links: Array.isArray(data.links) ? data.links : [],
+      };
+    } catch (error) {
+      console.error("Failed to fetch book graph", error);
+      return { nodes: [], links: [] };
+    }
   }
 };

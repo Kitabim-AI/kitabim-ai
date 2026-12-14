@@ -562,3 +562,39 @@ async def test_colophon_pipe_page_not_parsed_as_toc_and_healed_on_reprocess():
     assert stale_colophon_p.is_toc is False
     persisted_sections = svc.sections_repo.replace_for_book.call_args.args[1]
     assert all("پوچتا نومۇرى" not in s["title"] for s in persisted_sections)
+
+
+def test_parse_page_blocks_keeps_wrapped_prose_above_footnotes_and_quoted_tails_as_prose():
+    # 1. Page ending with a 1-line incomplete prose opening right above a footnote block
+    page_with_fn = (
+        "قارا شەھەر يېرى كەڭ، تۇپرىقى مۇنبەت قەدىمكى بىر ئۆلكە ئىدى④.\n\n"
+        "جۇڭغارلار ئۇيغۇرلارنى ئۆزلىرىنىڭ چىنىكىدىن\n\n"
+        "① بۇ ھەقتە تەپسىلىي مەلۇماتقا قارالسۇن."
+    )
+    blocks_fn = parse_page_blocks(page_with_fn, is_toc=False)
+    assert [(b.kind, b.raw_text) for b in blocks_fn] == [
+        ("prose", "قارا شەھەر يېرى كەڭ، تۇپرىقى مۇنبەت قەدىمكى بىر ئۆلكە ئىدى④."),
+        ("prose", "جۇڭغارلار ئۇيغۇرلارنى ئۆزلىرىنىڭ چىنىكىدىن"),
+        ("footnote", "① بۇ ھەقتە تەپسىلىي مەلۇماتقا قارالسۇن."),
+    ]
+
+    # 2. Top-of-page 1-line sentence tails ending with closing quotes / ellipsis / footnote markers,
+    #    followed by a genuine standalone unpunctuated subsection title
+    page_top_tail = (
+        "يېزىلدى.» ①\n\n"
+        "خەلقنىڭ ئاڭقاۋلىقىغا كۈلەيمۇ؟...»\n\n"
+        "بەختى بولىدۇ.»\n\n"
+        "ياخشى ئادەت يېتىلدۈرۈش\n\n"
+        "ئۇ يېنىدا ئولتۇرغان مىرزىسىنى تۇتۇۋالماقچى بولۇپ قولىنى ئۇنىڭغا ئۇزاتتى.\n\n"
+        "① ئىزاھات."
+    )
+    blocks_tail = parse_page_blocks(page_top_tail, is_toc=False)
+    assert [b.kind for b in blocks_tail] == [
+        "prose",
+        "prose",
+        "prose",
+        "heading",
+        "prose",
+        "footnote",
+    ]
+    assert blocks_tail[3].heading_level == 2

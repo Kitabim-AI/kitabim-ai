@@ -20,6 +20,9 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const t = (key: string, params?: Record<string, string | number>): string => {
     let translation = getNestedTranslation(translations[language], key);
+    if (translation === key && language !== defaultLanguage) {
+      translation = getNestedTranslation(translations[defaultLanguage], key);
+    }
 
     // Replace parameters if provided
     if (params) {

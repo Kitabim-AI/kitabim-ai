@@ -35,3 +35,4 @@ tenacity>=8.2.0
 neo4j
 defusedxml>=0.7.1
 publicsuffix2>=2.20191221
+cbor2>=5.6.0

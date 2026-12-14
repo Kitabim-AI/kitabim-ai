@@ -12,9 +12,9 @@ FastAPI HTTP application providing REST API endpoints, user authentication, RBAC
 - `[main.py:add_security_headers]`: HTTP middleware enforcing `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Permissions-Policy`, HSTS, and Content Security Policy.
 - `[main.py:add_request_id]`: HTTP middleware generating or propagating `X-Request-ID` and setting async context.
 - `[main.py:block_noisy_requests]`: HTTP middleware returning early 404 for scanners matching `settings.security_block_prefixes` and `settings.security_block_paths`.
-- `[main.py:enforce_app_id]`: HTTP middleware enforcing `X-Kitabim-App-Id == settings.security_app_id` on non-GET `/api/` requests (exempting OAuth bootstrap).
+- `[main.py:enforce_app_id]` / `[main.py:verify_client]`: Unified multi-client verification middleware gating `/api/*` across iOS (`X-Kitabim-Client-Token` App Attest JWT), Staff/CLI (`admin`/`editor` Bearer JWT or named `X-Kitabim-CLI-Key`), and Web (`X-Kitabim-Client: web` + `Origin`/`Sec-Fetch-Site` + optional Turnstile clearance cookie).
 - `[main.py:get_cover]`: Route `GET /api/covers/{book_id}.jpg` serving local cover images or redirecting to Google Cloud Storage.
-- `[main.py:get_public_config]`: Route `GET /api/config` serving public configuration flags (`collectionPageSize`, `showChatCost`, `maxUploadMb`).
+- `[main.py:get_public_config]`: Route `GET /api/config` serving public configuration flags (`collectionPageSize`, `showChatCost`, `ttsEnabled`, `maxUploadMb`, `turnstileEnabled`, `turnstileSiteKey`).
 - `[main.py:root]`, `[main.py:health]`, `[main.py:ready]`: Service health and readiness probes (`GET /`, `GET /health`, `GET /ready`).
 
 ## Subdirectories & System Boundaries
@@ -22,7 +22,7 @@ FastAPI HTTP application providing REST API endpoints, user authentication, RBAC
 - Auth: [./auth/README.md](./auth/README.md) - Authentication, JWT lifecycle, RBAC dependencies, and OAuth providers.
 
 ## Global Invariants
-- `enforce_app_id` rejects any non-GET/OPTIONS request under `/api/` with HTTP 403 unless `X-Kitabim-App-Id` matches `settings.security_app_id`, exempting only `/api/auth/refresh`, `/api/auth/google/`, `/api/auth/facebook/`, and `/api/auth/twitter/` (`[main.py:enforce_app_id]`).
+- `enforce_app_id` (`verify_client`) enforces authorized client proof across `/api/` mutations (and `GET` routes when `security_enforce_get_attestation=true`), accepting attested iOS JWTs (`X-Kitabim-Client-Token`), staff Bearer JWTs / named `X-Kitabim-CLI-Key` headers, or same-origin Web requests (`X-Kitabim-Client: web`), while exempting browser asset/navigation endpoints (`/api/covers/`, `/api/share/`, `/api/attest/`, `/api/auth/refresh`, `/api/auth/{provider}/`, `/api/config`, `/api/auth/health`, and signed `/api/books/{id}/download`) (`[main.py:enforce_app_id]`).
 - `lifespan` validates JWT secrets at startup and aborts startup with `RuntimeError` in production if secrets are missing or invalid (`[main.py:lifespan]`).
 - Readiness probe `GET /ready` performs a `SELECT 1` query against PostgreSQL and raises HTTP 503 if the database is unreachable (`[main.py:ready]`).
 - Background Redis Pub/Sub listener reconnects automatically every 5 seconds if connection is lost (`[main.py:redis_pubsub_listener]`).

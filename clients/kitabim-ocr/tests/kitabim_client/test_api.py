@@ -234,7 +234,10 @@ def test_headers_reads_security_app_id_from_env(tmp_path: Path, monkeypatch):
     client = KitabimClient(
         base_url="http://localhost:8000", config_path=tmp_path / "token.json"
     )
-    with patch("kitabim_client.api.get_valid_token", return_value="tok123"):
+    with (
+        patch("dotenv.dotenv_values", return_value={}),
+        patch("kitabim_client.api.get_valid_token", return_value="tok123"),
+    ):
         headers = client._headers()
 
     assert headers["Authorization"] == "Bearer tok123"
@@ -523,3 +526,31 @@ def test_interactive_client_relogs_in_on_401_when_refresh_fails(tmp_path: Path):
         mock_get.call_args_list[1].kwargs["headers"]["Authorization"]
         == "Bearer relogged_tok"
     )
+
+
+def test_headless_cli_key_works_without_token_file_and_leases_books(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("KITABIM_CLI_KEY", "cli-secret-xyz")
+    monkeypatch.setenv("KITABIM_WORKER_ID", "mac-para-heal")
+    client = KitabimClient(
+        base_url="http://localhost:8000",
+        config_path=tmp_path / "missing_token.json",
+        app_id="",
+        headless=True,
+    )
+
+    headers = client._headers()
+    assert headers["X-Kitabim-CLI-Key"] == "cli-secret-xyz"
+    assert "Authorization" not in headers
+
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.json.return_value = {"status": "leased"}
+    conflict_resp = MagicMock(status_code=409, text="leased by other")
+
+    with patch("kitabim_client.api.httpx.post", return_value=ok_resp) as mock_post:
+        assert client.acquire_book_lease("b1", purpose="heal") is True
+        assert mock_post.call_args.kwargs["json"]["workerId"] == "mac-para-heal"
+
+    with patch("kitabim_client.api.httpx.post", return_value=conflict_resp):
+        assert client.acquire_book_lease("b1", purpose="heal") is False

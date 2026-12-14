@@ -207,7 +207,7 @@ test('HomeView backspaces characters when Backspace key is clicked', () => {
   expect(input.value).toBe('چۋ');
   
   // Backspace once
-  const backspaceBtn = screen.getByTitle('Backspace');
+  const backspaceBtn = screen.getByTitle('home.backspaceKey');
   fireEvent.click(backspaceBtn);
   expect(input.value).toBe('چ');
   

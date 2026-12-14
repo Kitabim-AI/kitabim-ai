@@ -116,6 +116,9 @@ class Book(Base):
     embedding_claimed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    summary_retry_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
     # OCR Backfill provenance
     ocr_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
@@ -433,6 +436,63 @@ class BatchEmbeddingJob(Base):
     )
 
 
+class BatchSummaryJob(Base):
+    """Batch Summary Job model tracking Gemini Batch API book summary requests"""
+
+    __tablename__ = "batch_summary_jobs"
+
+    id: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+        default=lambda: str(uuid4()),
+    )
+    gemini_batch_id: Mapped[Optional[str]] = mapped_column(
+        String(255), unique=True, nullable=True
+    )
+    book_ids: Mapped[List[str]] = mapped_column(ARRAY(String(64)), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="submitting",
+        server_default="submitting",
+        index=True,
+        nullable=False,
+    )
+
+    gcs_input_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    gcs_output_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    total_books: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    processed_books: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        onupdate=func.now(),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('submitting', 'submitted', 'running', 'succeeded', 'failed', 'cancelled')",
+            name="check_batch_summary_jobs_status",
+        ),
+    )
+
+
 class BookSection(Base):
     """Two-tier book structure section (chapter -> work) for section-stream chunking and ToC lookup"""
 
@@ -558,6 +618,24 @@ class Chunk(Base):
             name="chunks_book_id_page_number_chunk_index_key",
         ),
     )
+
+
+class ChunkBM25(Base):
+    """1:1 sidecar storing morphology-lemmatized Uyghur BM25 text for `pg_textsearch`."""
+
+    __tablename__ = "chunk_bm25"
+
+    chunk_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("chunks.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    book_id: Mapped[str] = mapped_column(
+        String(64),
+        index=True,
+        nullable=False,
+    )
+    bm25_text: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class User(Base):
@@ -1165,6 +1243,19 @@ class EnglishUyghurDictionary(Base):
     letter_group: Mapped[str] = mapped_column(String(5), nullable=False, index=True)
 
 
+class UyghurEnglishDictionary(Base):
+    """Uyghur-English bilingual dictionary"""
+
+    __tablename__ = "uyghur_english_dictionary"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    uyghur: Mapped[str] = mapped_column(
+        String(500), nullable=False, unique=True, index=True
+    )
+    english: Mapped[str] = mapped_column(Text, nullable=False)
+    letter_group: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+
+
 class PipelineEvent(Base):
     """Transactional outbox for pipeline state transitions"""
 
@@ -1442,4 +1533,35 @@ class GraphMergeLog(Base):
     )
     reverted_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class IosAppAttestKey(Base):
+    """Registered Apple App Attest hardware public key and monotonic assertion counter."""
+
+    __tablename__ = "ios_app_attest_keys"
+
+    key_id: Mapped[str] = mapped_column(String(128), primary_key=True, nullable=False)
+    public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    sign_count: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default="0", nullable=False
+    )
+    environment: Mapped[str] = mapped_column(
+        String(32), default="production", server_default="production", nullable=False
+    )
+    app_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_revoked: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        nullable=False,
+    )
+    last_asserted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        nullable=False,
     )

@@ -37,6 +37,160 @@ logger = logging.getLogger("app.rag.agent.tools")
 # ---------------------------------------------------------------------------
 
 
+def _compact_tool_response_for_agent(tool_name: str, res: dict) -> dict:
+    """Build a token-efficient digest of a tool result for KitabimRetrievalAgent.
+
+    Full chunk/summary/dictionary payloads are stored on `ctx.tool_observations`
+    for downstream context grading and `KitabimAnswerAgent`. The retrieval agent
+    only decides whether sufficient evidence was found or another tool call is
+    needed, so sending duplicate 15KB summaries or 25 full 1500-char chunks into
+    ADK's FunctionResponse wastes tens of thousands of prompt tokens per turn
+    and bloats persistent ADK session history.
+    """
+    if not isinstance(res, dict) or not res.get("ok", False):
+        return res
+
+    if tool_name in ("search_chunks", "search_keyword_phrase"):
+        chunks = res.get("chunks") or []
+        found_count = res.get("found_count", len(chunks))
+        scores = [
+            float(
+                c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
+            )
+            for c in chunks
+            if isinstance(c, dict)
+        ]
+        top_score = round(max(scores, default=0.0), 4)
+
+        matched_books: list[dict] = []
+        seen_bids: set[str] = set()
+        for c in chunks:
+            if not isinstance(c, dict):
+                continue
+            bid = str(c.get("book_id") or "")
+            if bid and bid not in seen_bids and len(matched_books) < 15:
+                seen_bids.add(bid)
+                matched_books.append(
+                    {
+                        "book_id": bid,
+                        "title": c.get("title"),
+                        "author": c.get("author"),
+                        "volume": c.get("volume"),
+                    }
+                )
+
+        previews = []
+        for idx, c in enumerate(chunks[:8]):
+            if not isinstance(c, dict):
+                continue
+            raw_score = (
+                c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
+            )
+            snippet_cap = 350 if idx < 5 else 180
+            previews.append(
+                {
+                    "book_id": c.get("book_id"),
+                    "title": c.get("title"),
+                    "page": c.get("page")
+                    if c.get("page") is not None
+                    else c.get("page_number"),
+                    "score": round(float(raw_score), 4),
+                    "snippet": str(c.get("text") or "")[:snippet_cap],
+                }
+            )
+        return {
+            "ok": True,
+            "found_count": found_count,
+            "top_score": top_score,
+            "saturated": bool(found_count >= 8 and top_score >= 0.58),
+            "matched_books": matched_books,
+            "top_passages_preview": previews,
+        }
+
+    if tool_name == "get_book_summary":
+        summaries = res.get("summaries") or []
+        ctx_str = str(res.get("context") or "")
+        books = [
+            {
+                "book_id": s.get("book_id"),
+                "title": s.get("title"),
+                "author": s.get("author"),
+                "volume": s.get("volume"),
+            }
+            for s in summaries
+            if isinstance(s, dict)
+        ]
+        has_content = bool(summaries) or (
+            bool(ctx_str)
+            and not ctx_str.startswith(("No summaries found", "No book IDs"))
+        )
+        found_count = res.get(
+            "found_count", len(summaries) or (1 if has_content else 0)
+        )
+        return {
+            "ok": True,
+            "found_count": found_count,
+            "books": books,
+            "summary_preview": ctx_str[:400],
+        }
+
+    if tool_name == "get_current_page":
+        ctx_str = str(res.get("context") or "")
+        has_page = bool(ctx_str) and not ctx_str.startswith(
+            ("Current page is not available", "No text found")
+        )
+        return {
+            "ok": True,
+            "found_count": 1 if has_page else 0,
+            "preview": ctx_str[:300],
+        }
+
+    if tool_name == "search_quran":
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "surah_metadata": res.get("surah_metadata", {}),
+            "preview": str(res.get("context") or "")[:600],
+        }
+
+    if tool_name in (
+        "lookup_uyghur_word",
+        "lookup_history_term",
+        "translate_english_to_uyghur",
+        "check_word_spelling",
+        "lookup_uyghur_name",
+        "search_language_sources",
+        "lookup_proverbs",
+        "lookup_synonyms",
+    ):
+        compact: dict = {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "preview": str(res.get("context") or "")[:600],
+        }
+        if "is_known" in res:
+            compact["is_known"] = res["is_known"]
+        return compact
+
+    if tool_name == "get_books_by_author":
+        books_list = res.get("books") or []
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", len(books_list)),
+            "books": books_list[:40],
+        }
+
+    if tool_name == "search_catalog":
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "book_count": res.get("book_count", 0),
+            "context": str(res.get("context") or "")[:1500],
+        }
+
+    return res
+
+
 async def _execute_and_record_tool(
     tool_context: ToolContext | None,
     tool_name: str,
@@ -70,6 +224,10 @@ async def _execute_and_record_tool(
             error=str(exc),
         )
         err_res = {"ok": False, "error": str(exc), "found_count": 0}
+        if hasattr(ctx, "tool_observations") and isinstance(
+            ctx.tool_observations, list
+        ):
+            ctx.tool_observations.append({"tool": tool_name, "result": err_res})
         if tool_context.state is not None and "observations" in tool_context.state:
             tool_context.state["observations"] = list(
                 tool_context.state["observations"]
@@ -85,6 +243,10 @@ async def _execute_and_record_tool(
             error=str(exc),
         )
         err_res = {"ok": False, "error": str(exc), "found_count": 0}
+        if hasattr(ctx, "tool_observations") and isinstance(
+            ctx.tool_observations, list
+        ):
+            ctx.tool_observations.append({"tool": tool_name, "result": err_res})
         if tool_context.state is not None and "observations" in tool_context.state:
             tool_context.state["observations"] = list(
                 tool_context.state["observations"]
@@ -97,8 +259,11 @@ async def _execute_and_record_tool(
             ]
         return err_res
 
-    # Append to observations list in session state for context building and grading
-    if "observations" in tool_context.state:
+    # Record full un-compacted observation on QueryContext and session state for
+    # downstream grading/synthesis, while returning a compact digest to ADK.
+    if hasattr(ctx, "tool_observations") and isinstance(ctx.tool_observations, list):
+        ctx.tool_observations.append({"tool": tool_name, "result": res})
+    if tool_context.state is not None and "observations" in tool_context.state:
         tool_context.state["observations"] = list(
             tool_context.state["observations"]
         ) + [
@@ -108,7 +273,7 @@ async def _execute_and_record_tool(
                 "result": res,
             }
         ]
-    return res
+    return _compact_tool_response_for_agent(tool_name, res)
 
 
 async def search_chunks(
@@ -747,77 +912,86 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
     if not query_vector:
         return []
 
-    results = await vector_search(ctx, book_ids, query_vector=query_vector)
+    prev_active_q = getattr(ctx, "_active_search_query", None)
+    ctx._active_search_query = query
+    try:
+        results = await vector_search(ctx, book_ids, query_vector=query_vector)
 
-    # Reader chat: the agent searches only the open volume unless the user names
-    # another one, but the answer may live in a later volume of the same work.
-    # Append the sister volumes' best chunks; the answer agent prefers the open
-    # volume and names the other volume when only it answers (answer_prompts).
-    if not ctx.is_global and ctx.book_id and book_ids == [str(ctx.book_id)]:
-        results = results + await _sister_volume_chunks(ctx, query_vector)
+        # Reader chat: the agent searches only the open volume unless the user names
+        # another one, but the answer may live in a later volume of the same work.
+        # Append the sister volumes' best chunks; the answer agent prefers the open
+        # volume and names the other volume when only it answers (answer_prompts).
+        if not ctx.is_global and ctx.book_id and book_ids == [str(ctx.book_id)]:
+            results = results + await _sister_volume_chunks(ctx, query_vector)
 
-    # Transparent context-switch fallback: if the LLM passed book_ids that overlap
-    # with the previous answer's book IDs and the similarity scores are weak
-    # (different topic), rediscover relevant books via the summary index and
-    # re-search within them. Overlap (not exact-set equality) is intentional —
-    # the LLM often expands context_book_ids with sister volumes or drops one of
-    # several, which would otherwise silently defeat this check even though it's
-    # still fundamentally carrying over stale context rather than doing a fresh
-    # title/author lookup this turn.
-    if (
-        ctx.is_global
-        and book_ids
-        and ctx.context_book_ids
-        and set(book_ids) & {str(x) for x in ctx.context_book_ids}
-    ):
-        top_score = max((r.get("score", 0.0) for r in results), default=0.0)
-        if top_score < CONTEXT_SWITCH_SCORE_THRESHOLD:
-            # rag_summary_narrowing_enabled=false: re-search the whole library
-            # rather than rediscovering books via the summary index.
-            direct_mode = not getattr(ctx, "summary_narrowing_enabled", True)
-            log_json(
-                logger,
-                logging.INFO,
-                "Context switch detected — broadening search",
-                top_score=round(top_score, 3),
-                threshold=CONTEXT_SWITCH_SCORE_THRESHOLD,
-                via="whole_library" if direct_mode else "summaries",
-            )
-            if direct_mode:
-                new_book_ids = None
-                broader = await vector_search(ctx, None, query_vector=query_vector)
-            else:
-                new_book_ids = await _run_search_books_by_summary({"query": query}, ctx)
-                broader = (
-                    await vector_search(ctx, new_book_ids, query_vector=query_vector)
-                    if new_book_ids
-                    else []
-                )
-            if broader:
-                existing_keys = {
-                    (r.get("book_id"), r.get("page_number"), r.get("chunk_index"))
-                    for r in results
-                }
-                new_chunks = [
-                    c
-                    for c in broader
-                    if (
-                        c.get("book_id"),
-                        c.get("page_number"),
-                        c.get("chunk_index"),
-                    )
-                    not in existing_keys
-                ]
-                results = results + new_chunks
-                if new_book_ids:
-                    book_ids = list(dict.fromkeys((book_ids or []) + new_book_ids))
+        # Transparent context-switch fallback: if the LLM passed book_ids that overlap
+        # with the previous answer's book IDs and the similarity scores are weak
+        # (different topic), rediscover relevant books via the summary index and
+        # re-search within them. Overlap (not exact-set equality) is intentional —
+        # the LLM often expands context_book_ids with sister volumes or drops one of
+        # several, which would otherwise silently defeat this check even though it's
+        # still fundamentally carrying over stale context rather than doing a fresh
+        # title/author lookup this turn.
+        if (
+            ctx.is_global
+            and book_ids
+            and ctx.context_book_ids
+            and set(book_ids) & {str(x) for x in ctx.context_book_ids}
+        ):
+            top_score = max((r.get("score", 0.0) for r in results), default=0.0)
+            if top_score < CONTEXT_SWITCH_SCORE_THRESHOLD:
+                # rag_summary_narrowing_enabled=false: re-search the whole library
+                # rather than rediscovering books via the summary index.
+                direct_mode = not getattr(ctx, "summary_narrowing_enabled", True)
                 log_json(
                     logger,
                     logging.INFO,
-                    "Context-switch re-search succeeded",
-                    new_books=len(new_book_ids) if new_book_ids else 0,
-                    added_chunks=len(new_chunks),
+                    "Context switch detected — broadening search",
+                    top_score=round(top_score, 3),
+                    threshold=CONTEXT_SWITCH_SCORE_THRESHOLD,
+                    via="whole_library" if direct_mode else "summaries",
                 )
+                if direct_mode:
+                    new_book_ids = None
+                    broader = await vector_search(ctx, None, query_vector=query_vector)
+                else:
+                    new_book_ids = await _run_search_books_by_summary(
+                        {"query": query}, ctx
+                    )
+                    broader = (
+                        await vector_search(
+                            ctx, new_book_ids, query_vector=query_vector
+                        )
+                        if new_book_ids
+                        else []
+                    )
+                if broader:
+                    existing_keys = {
+                        (r.get("book_id"), r.get("page_number"), r.get("chunk_index"))
+                        for r in results
+                    }
+                    new_chunks = [
+                        c
+                        for c in broader
+                        if (
+                            c.get("book_id"),
+                            c.get("page_number"),
+                            c.get("chunk_index"),
+                        )
+                        not in existing_keys
+                    ]
+                    results = results + new_chunks
+                    if new_book_ids:
+                        book_ids = list(dict.fromkeys((book_ids or []) + new_book_ids))
+                    log_json(
+                        logger,
+                        logging.INFO,
+                        "Context-switch re-search succeeded",
+                        new_books=len(new_book_ids) if new_book_ids else 0,
+                        added_chunks=len(new_chunks),
+                    )
+    finally:
+        ctx._active_search_query = prev_active_q
 
     # Knowledge-graph entity lookup (design v2 §6) — pure cache read + Neo4j fact
     # fetch, no LLM call. Rides this same search_chunks call rather than adding a
@@ -859,6 +1033,7 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
         book_count=len(book_ids) if book_ids is not None else 0,
         book_ids=(book_ids or [])[:10],
         results=len(results),
+        bm25_hits=sum(1 for r in results if r.get("bm25_score") is not None),
     )
     return results
 
@@ -1000,6 +1175,8 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
             "summaries": [],
         }
 
+    from app.services.library_showcase_service import clean_book_summary
+
     lines = []
     for s in summaries:
         header_parts = [f"BookID: {s['book_id']}", f"Book: {s['title']}"]
@@ -1008,7 +1185,7 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
         if s.get("volume") is not None:
             header_parts.append(f"Volume: {s['volume']}")
         header_parts.append("SUMMARY")
-        clean_summary = _strip_hypothetical_questions(s["summary"])
+        clean_summary = clean_book_summary(_strip_hypothetical_questions(s["summary"]))
         lines.append(f"[{', '.join(header_parts)}]\n{clean_summary}")
 
     context_text = "\n\n".join(lines)

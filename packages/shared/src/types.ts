@@ -171,6 +171,11 @@ export interface Bookmark {
 export interface ReadingProgressEntry {
   bookId: string;
   bookTitle: string | null;
+  bookAuthor?: string | null;
+  bookVolume?: number | null;
+  bookTotalPages?: number | null;
+  bookCategories?: string[];
+  bookReadCount?: number | null;
   bookCoverUrl: string | null;
   pageNumber: number;
   updatedAt: string;
@@ -233,5 +238,71 @@ export interface ChunkInspectorResponse {
   sections: ChunkInspectorSection[];
   totalMatching: number;
   chunks: ChunkInspectorItem[];
+}
+
+export interface LibraryCategoryCount {
+  name: string;
+  count: number;
+}
+
+export interface FeaturedBookSpotlight {
+  book: Book;
+  synopsis: string;
+  sampleQuestion?: string | null;
+  sampleEvalId?: number | null;
+}
+
+export interface BookStoredAnswerResponse {
+  evalId: number;
+  question: string;
+  answer: string;
+  cost?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    costUsd?: number;
+  } | null;
+}
+
+export interface AiTrendingBookItem {
+  book: Book;
+  question: string;
+  questionCount: number;
+  evalId?: number | null;
+}
+
+export interface CuratedCollectionItem {
+  id: string;
+  kind: 'series' | 'author';
+  title: string;
+  subtitle: string;
+  filterQuery: string;
+  totalCount: number;
+  previewBooks: Book[];
+}
+
+export interface CategoryShelfRow {
+  category: string;
+  totalCount: number;
+  books: Book[];
+}
+
+export interface LibraryShowcaseResponse {
+  totalBooks: number;
+  totalReady: number;
+  categories: LibraryCategoryCount[];
+  featured: FeaturedBookSpotlight[];
+  mostViewed: Book[];
+  recentlyAdded: Book[];
+  trendingInAi: AiTrendingBookItem[];
+  collections: CuratedCollectionItem[];
+  categoryRows: CategoryShelfRow[];
+  quickReads: Book[];
+}
+
+export interface BookGraphNode {
+  id: string;
+  label: string;
+  type?: string | null;
+  context_summary?: string | null;
 }
 

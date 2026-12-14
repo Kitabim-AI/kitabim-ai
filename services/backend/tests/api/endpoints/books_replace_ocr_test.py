@@ -293,7 +293,7 @@ async def test_replace_book_ocr_rejects_mismatched_page_count():
 
 
 @pytest.mark.asyncio
-async def test_bulk_replace_pages_preserves_manual_edits_unless_forced():
+async def test_bulk_replace_pages_ignores_updated_by_on_body_pages_and_preserves_cover():
     setup_paths()
     from app.db.models import Page
     from app.db.repositories.pages_repository import PagesRepository
@@ -301,11 +301,11 @@ async def test_bulk_replace_pages_preserves_manual_edits_unless_forced():
     mock_session = AsyncMock()
     repo = PagesRepository(mock_session)
 
-    manual_page = Page(
+    cover_page = Page(
         id=10,
         book_id="b1",
         page_number=1,
-        text="ئەركىن تەھرىرلىگەن تېكىست",
+        text="ئەركىن تەھرىرلىگەن مۇقاۋا",
         is_toc=False,
         detected_page_number=None,
         updated_by="editor@example.com",
@@ -313,40 +313,44 @@ async def test_bulk_replace_pages_preserves_manual_edits_unless_forced():
         ocr_milestone="succeeded",
         spell_check_milestone="succeeded",
     )
-    auto_page = Page(
+    edited_body_page = Page(
         id=11,
         book_id="b1",
-        page_number=2,
-        text="كونا OCR تېكىستى",
+        page_number=5,
+        text="كونا OCR تېكىستى — بۇ بەت ئاپتوماتىك ياكى قولدا ئۆزگەرتىلگەن بولسىمۇ يېڭىلىنىدۇ.",
         is_toc=False,
         detected_page_number=None,
-        updated_by=None,
+        updated_by="editor@example.com",
         status="indexed",
         ocr_milestone="succeeded",
         spell_check_milestone="succeeded",
     )
-    repo.find_by_book = AsyncMock(return_value=[manual_page, auto_page])
+    repo.find_by_book = AsyncMock(return_value=[cover_page, edited_body_page])
 
     payload = [
         {"page_number": 1, "text": "يېڭى OCR 1", "detected_page_number": 1},
-        {"page_number": 2, "text": "يېڭى OCR 2", "detected_page_number": 2},
+        {
+            "page_number": 5,
+            "text": "يېڭى سۇريا ۋە پۈتۈك تېكىستى.",
+            "detected_page_number": 2,
+        },
     ]
 
-    # Default force_overwrite_manual=False: page 1 (manual) is preserved, page 2 is updated
+    # Cover page 1 is always preserved; body page 5 is updated regardless of updated_by or force_overwrite_manual
     updated, unchanged = await repo.bulk_replace_pages(
         "b1", payload, reset_spell_check=True, force_overwrite_manual=False
     )
     assert updated == 1
     assert unchanged == 1
-    assert manual_page.text == "ئەركىن تەھرىرلىگەن تېكىست"
-    assert manual_page.detected_page_number == 1
+    assert cover_page.text == "ئەركىن تەھرىرلىگەن مۇقاۋا"
+    assert cover_page.detected_page_number == 1
 
-    # With force_overwrite_manual=True: both pages are updated
+    # Even with force_overwrite_manual=True, cover page 1 remains protected
     updated_forced, unchanged_forced = await repo.bulk_replace_pages(
         "b1", payload, reset_spell_check=True, force_overwrite_manual=True
     )
-    assert updated_forced == 2
-    assert unchanged_forced == 0
+    assert updated_forced == 1
+    assert unchanged_forced == 1
 
 
 @pytest.mark.asyncio
@@ -417,7 +421,12 @@ async def test_bulk_replace_pages_ignores_system_updated_by_and_preserves_inner_
     payload = [
         {"page_number": 1, "text": "خاتا OCR 1", "detected_page_number": None},
         {"page_number": 2, "text": "خاتا OCR 2", "detected_page_number": None},
-        {"page_number": 3, "text": "خاتا مۇندەرىجە", "detected_page_number": None},
+        {
+            "page_number": 3,
+            "text": "## مۇندەرىجە\n\n| بىرىنچى باب: تۈزىتىلگەن | 1 |\n| ئىككىنچى باب | 15 |",
+            "is_toc": True,
+            "detected_page_number": None,
+        },
         {"page_number": 4, "text": "يېڭى سۇريا تېكىستى.", "detected_page_number": 1},
     ]
 
@@ -428,13 +437,12 @@ async def test_bulk_replace_pages_ignores_system_updated_by_and_preserves_inner_
         force_overwrite_manual=False,
         book_title="باياۋاندىكى گۈلخان",
     )
-    # Pages 1 (outer cover), 2 (inner cover), and 3 (formatted pipe ToC) are all preserved;
-    # only body page 4 is updated despite having updated_by='batch_finalizer'!
-    assert updated == 1
-    assert unchanged == 3
+    # Pages 1 (outer cover) and 2 (inner cover) are preserved;
+    # Page 3 (ToC) and Page 4 (body) are both updated cleanly!
+    assert updated == 2
+    assert unchanged == 2
     assert outer_cover_page.text == "مۇقاۋا تېكىستى"
     assert "# باياۋاندىكى گۈلخان" in inner_cover_page.text
-    assert "| بىرىنچى باب | 1 |" in pipe_toc_page.text
 
 
 @pytest.mark.asyncio

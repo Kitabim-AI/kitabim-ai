@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, contextmanager
+import errno
 import fcntl
 import json
 import logging
@@ -11,12 +12,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterator, Optional, Sequence
 
 import fitz
+import httpx
 
 from engine.config import (
     get_configured_concurrency,
@@ -30,6 +33,8 @@ from engine.recognize import (
     OCR_ENGINE_VERSION,
     LowConfidenceOcrError,
     PageOcrResult,
+    apply_putuk_fusion_wave_async,
+    get_effective_ocr_version,
     get_recognition_predictor,
     ocr_page_with_meta,
     ocr_prepared_wave_with_meta,
@@ -37,7 +42,7 @@ from engine.recognize import (
 )
 from engine.text_cleanup import is_title_cover_page, is_toc_page
 from engine.workdir import PageState
-from kitabim_client.api import KitabimClient, is_auth_failure
+from kitabim_client.api import KitabimAPIError, KitabimClient, is_auth_failure
 from kitabim_client.auth import _load_token_config, wait_for_reauth_async
 
 logger = logging.getLogger("kitabim_ocr_client.backfill")
@@ -106,6 +111,23 @@ async def prefetch_book_assets_async(
         return False
 
 
+def _is_transient_api_error(exc: BaseException) -> bool:
+    """Return True for transient Kitabim HTTP 5xx/429 or httpx transport errors."""
+    if isinstance(exc, httpx.TransportError):
+        return True
+    if isinstance(exc, KitabimAPIError):
+        msg = str(exc)
+        for code in ("429 ", "500 ", "502 ", "503 ", "504 "):
+            if msg.startswith(code):
+                return True
+    return False
+
+
+def _is_already_surya_backfilled(ocr_ver: Any) -> bool:
+    """Return True if a book already carries a Surya 2.5+ OCR version (including +putuk-*)."""
+    return isinstance(ocr_ver, str) and ocr_ver.strip().startswith(OCR_ENGINE_VERSION)
+
+
 async def _call_with_auth_recovery(
     client: KitabimClient,
     fn: Callable[[], Any],
@@ -117,13 +139,15 @@ async def _call_with_auth_recovery(
     on_auth_wait: Optional[Callable[[BaseException], Any]] = None,
     on_waiting_state: Optional[Callable[[bool, Optional[str]], None]] = None,
     context_label: str = "Kitabim API request",
+    max_transient_retries: int = 4,
 ) -> Any:
-    """Run blocking ``fn()`` in a worker thread, pausing for re-auth instead of failing on token expiry."""
+    """Run blocking ``fn()`` in a worker thread, retrying transient 5xx/network errors and pausing on token expiry."""
     config_path = getattr(client, "config_path", None)
     base_url = getattr(client, "base_url", None)
     can_wait_on_disk = (
         isinstance(config_path, Path) and isinstance(base_url, str) and bool(base_url)
     )
+    transient_attempt = 0
 
     while True:
         rejected_token: Optional[str] = None
@@ -134,6 +158,22 @@ async def _call_with_auth_recovery(
         try:
             return await asyncio.to_thread(fn)
         except Exception as exc:
+            if (
+                _is_transient_api_error(exc)
+                and transient_attempt < max_transient_retries
+            ):
+                transient_attempt += 1
+                backoff = min(30.0, 2.0**transient_attempt)
+                logger.warning(
+                    "Transient error during %s (%s); retry %d/%d in %.1fs...",
+                    context_label,
+                    exc,
+                    transient_attempt,
+                    max_transient_retries,
+                    backoff,
+                )
+                await asyncio.sleep(backoff)
+                continue
             if not wait_on_auth_error or not is_auth_failure(exc):
                 raise
             if on_auth_wait is None and not can_wait_on_disk:
@@ -255,14 +295,36 @@ def _get_in_process_gpu_lock() -> asyncio.Lock:
     return _IN_PROCESS_GPU_ASYNC_LOCK
 
 
+_FLOCK_UNSUPPORTED_ERRNOS = frozenset(
+    {
+        errno.ENOSYS,
+        errno.EOPNOTSUPP,
+        getattr(errno, "ENOTSUP", errno.EOPNOTSUPP),
+        errno.EINVAL,
+    }
+)
+
+
+def _fallback_local_gpu_lock_path() -> Path:
+    return Path(tempfile.gettempdir()) / "kitabim-ocr-surya-gpu.lock"
+
+
 @contextmanager
 def acquire_surya_gpu_lock(work_root: Path) -> Iterator[Path]:
-    """Acquire process-exclusive flock on ``$KITABIM_WORK_DIR/.surya_gpu.lock``."""
+    """Acquire process-exclusive flock on ``$KITABIM_WORK_DIR/.surya_gpu.lock`` (with local /tmp fallback on FUSE)."""
     work_root.mkdir(parents=True, exist_ok=True)
     lock_path = work_root / ".surya_gpu.lock"
     f = open(lock_path, "a+", encoding="utf-8")
     try:
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        except OSError as exc:
+            if exc.errno not in _FLOCK_UNSUPPORTED_ERRNOS:
+                raise
+            f.close()
+            lock_path = _fallback_local_gpu_lock_path()
+            f = open(lock_path, "a+", encoding="utf-8")
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
         with prevent_macos_sleep():
             yield lock_path
     finally:
@@ -277,7 +339,7 @@ def acquire_surya_gpu_lock(work_root: Path) -> Iterator[Path]:
 async def acquire_surya_gpu_lock_async(
     work_root: Path, poll_interval: float = 0.05
 ) -> AsyncIterator[Path]:
-    """Async-safe GPU lock combining an in-process asyncio.Lock with non-blocking flock."""
+    """Async-safe GPU lock combining an in-process asyncio.Lock with non-blocking flock (FUSE-safe)."""
     async_lock = _get_in_process_gpu_lock()
     async with async_lock:
         work_root.mkdir(parents=True, exist_ok=True)
@@ -290,6 +352,12 @@ async def acquire_surya_gpu_lock_async(
                     break
                 except BlockingIOError:
                     await asyncio.sleep(poll_interval)
+                except OSError as exc:
+                    if exc.errno not in _FLOCK_UNSUPPORTED_ERRNOS:
+                        raise
+                    f.close()
+                    lock_path = _fallback_local_gpu_lock_path()
+                    f = open(lock_path, "a+", encoding="utf-8")
             with prevent_macos_sleep():
                 yield lock_path
         finally:
@@ -298,6 +366,54 @@ async def acquire_surya_gpu_lock_async(
             except Exception:
                 pass
             f.close()
+
+
+@asynccontextmanager
+async def maintain_book_lease_async(
+    client: Any,
+    book_id: str,
+    *,
+    purpose: str = "ocr",
+    ttl_seconds: int = 3600,
+    renew_interval: float = 600.0,
+) -> AsyncIterator[None]:
+    """Periodically renew an acquired server-side Redis book lease during long books and release on exit."""
+    stop_event = asyncio.Event()
+
+    async def _heartbeat() -> None:
+        while not stop_event.is_set():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=renew_interval)
+                return
+            except asyncio.TimeoutError:
+                if hasattr(client, "acquire_book_lease"):
+                    try:
+                        await asyncio.to_thread(
+                            client.acquire_book_lease,
+                            book_id,
+                            purpose=purpose,
+                            ttl_seconds=ttl_seconds,
+                        )
+                    except Exception as exc:
+                        logger.debug(
+                            "Lease renewal warning on book=%s: %s", book_id, exc
+                        )
+
+    hb_task = asyncio.create_task(_heartbeat())
+    try:
+        yield
+    finally:
+        stop_event.set()
+        hb_task.cancel()
+        try:
+            await hb_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        if hasattr(client, "release_book_lease"):
+            try:
+                await asyncio.to_thread(client.release_book_lease, book_id)
+            except Exception:
+                pass
 
 
 def _append_audit_log(audit_log_path: Path, entry: dict[str, Any]) -> None:
@@ -534,7 +650,7 @@ async def backfill_single_book(
     engine: Optional[str] = None,
     concurrency: Optional[int] = None,
     audit_log_path: Optional[Path] = None,
-    ocr_version: str = OCR_ENGINE_VERSION,
+    ocr_version: Optional[str] = None,
     checkpoint_overlap: int = DEFAULT_CHECKPOINT_OVERLAP_PAGES,
     force_overwrite_manual: bool = True,
     on_progress: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -547,8 +663,9 @@ async def backfill_single_book(
     should_stop_auth_wait: Optional[Callable[[], bool]] = None,
     on_auth_wait: Optional[Callable[[BaseException], Any]] = None,
 ) -> dict[str, Any]:
-    """Download, Surya-2.5 re-OCR, dehyphenate, and bulk-replace one PDF book."""
+    """Download, Surya-2.5 re-OCR (+ inline Pütük fusion), dehyphenate, and bulk-replace one PDF book."""
     t0 = time.time()
+    ocr_version = ocr_version or get_effective_ocr_version()
     target_engine = (engine or get_configured_engine()).strip().lower()
     target_concurrency = resolve_concurrency(
         target_engine, concurrency or get_configured_concurrency()
@@ -751,26 +868,7 @@ async def backfill_single_book(
                 )
                 continue
 
-            # 2. Skip existing ToC pages that already have >= 2 formatted pipe rows
-            if is_toc and has_formatted_pipe_toc(existing_text, min_rows=2):
-                pages_by_num[page_number] = PageState(
-                    page_number=page_number,
-                    text=existing_text,
-                    is_toc=True,
-                    confidence=1.0,
-                    status="skipped",
-                    skipped=True,
-                )
-                _emit(
-                    {
-                        "phase": "ocr",
-                        "page_number": page_number,
-                        "status": "skipped",
-                    }
-                )
-                continue
-
-            # 3. Reuse checkpointed OCR result if available from an interrupted run
+            # 2. Reuse checkpointed OCR result if available from an interrupted run
             ckpt = checkpoint_by_num.get(page_number)
             if ckpt is not None:
                 ended_hyphen = bool(ckpt.get("ended_with_hyphen", False))
@@ -862,8 +960,24 @@ async def backfill_single_book(
                 }
             )
 
+        def _finalize_wave(
+            wave_pages: list[int], wave_outcomes: dict[int, Any]
+        ) -> None:
+            for pno in wave_pages:
+                outcome = wave_outcomes.get(pno)
+                if isinstance(outcome, PageOcrResult):
+                    _record_page_success(pno, outcome)
+                else:
+                    _record_page_failure(
+                        pno,
+                        outcome
+                        if isinstance(outcome, BaseException)
+                        else RuntimeError("Missing wave OCR result"),
+                    )
+
         use_wave_batching = is_wave_batching_enabled()
         next_prep_task: Optional[asyncio.Task] = None
+        pending_fusion_task: Optional[asyncio.Task] = None
         try:
             if todo_pages and use_wave_batching:
                 wave_size = max(1, target_concurrency)
@@ -901,6 +1015,9 @@ async def backfill_single_book(
                         else None
                     )
                     if wave_prep_exc is not None:
+                        if pending_fusion_task is not None:
+                            await pending_fusion_task
+                            pending_fusion_task = None
                         for pno in wave_pnos:
                             _record_page_failure(pno, wave_prep_exc)
                         continue
@@ -920,25 +1037,55 @@ async def backfill_single_book(
                                 "status": "processing",
                             }
                         )
-                    outcomes = await ocr_prepared_wave_with_meta(
-                        doc,
-                        prepared_wave,
-                        predictor,
-                        doc_lock=doc_lock,
-                        timeout=page_timeout,
-                        max_parallel_pages=target_concurrency,
-                    )
-                    for pno in wave_pnos:
-                        outcome = outcomes.get(pno)
-                        if isinstance(outcome, PageOcrResult):
-                            _record_page_success(pno, outcome)
-                        else:
-                            _record_page_failure(
-                                pno,
-                                outcome
-                                if isinstance(outcome, BaseException)
-                                else RuntimeError("Missing wave OCR result"),
-                            )
+                    deferred_fusion: list[Any] = []
+                    try:
+                        outcomes = await ocr_prepared_wave_with_meta(
+                            doc,
+                            prepared_wave,
+                            predictor,
+                            doc_lock=doc_lock,
+                            timeout=page_timeout,
+                            max_parallel_pages=target_concurrency,
+                            defer_putuk_fusion_out=deferred_fusion,
+                        )
+                    except TypeError:
+                        outcomes = await ocr_prepared_wave_with_meta(
+                            doc,
+                            prepared_wave,
+                            predictor,
+                            doc_lock=doc_lock,
+                            timeout=page_timeout,
+                            max_parallel_pages=target_concurrency,
+                        )
+
+                    if pending_fusion_task is not None:
+                        await pending_fusion_task
+                        pending_fusion_task = None
+
+                    if deferred_fusion:
+
+                        async def _fuse_and_record(
+                            _pnos: list[int] = list(wave_pnos),
+                            _out: dict[int, Any] = outcomes,
+                            _targets: list[Any] = list(deferred_fusion),
+                        ) -> None:
+                            try:
+                                await apply_putuk_fusion_wave_async(_targets)
+                            except Exception as fuse_exc:
+                                logger.warning(
+                                    "Background Pütük wave fusion error on book=%s (keeping Surya text): %s",
+                                    book_id,
+                                    fuse_exc,
+                                )
+                            _finalize_wave(_pnos, _out)
+
+                        pending_fusion_task = asyncio.create_task(_fuse_and_record())
+                    else:
+                        _finalize_wave(wave_pnos, outcomes)
+
+                if pending_fusion_task is not None:
+                    await pending_fusion_task
+                    pending_fusion_task = None
             elif todo_pages:
                 sem = asyncio.Semaphore(max(1, target_concurrency))
                 page_timeout = get_configured_page_timeout()
@@ -982,6 +1129,12 @@ async def backfill_single_book(
 
                 await asyncio.gather(*(_ocr_one(p) for p in todo_pages))
         finally:
+            if pending_fusion_task is not None and not pending_fusion_task.done():
+                pending_fusion_task.cancel()
+                try:
+                    await pending_fusion_task
+                except (asyncio.CancelledError, Exception):
+                    pass
             if next_prep_task is not None and not next_prep_task.done():
                 next_prep_task.cancel()
                 try:
@@ -1089,19 +1242,20 @@ async def run_backfill(
     *,
     book_id: Optional[str] = None,
     limit: Optional[int] = None,
-    max_server_backlog: int = 3,
+    max_server_backlog: int = 8,
     dry_run: bool = False,
     engine: Optional[str] = None,
     concurrency: Optional[int] = None,
     audit_log_path: Optional[Path] = None,
     poll_interval: float = 30.0,
-    ocr_version: str = OCR_ENGINE_VERSION,
+    ocr_version: Optional[str] = None,
     skip_book_ids: Optional[Sequence[str]] = None,
     wait_on_auth_error: bool = True,
     auth_poll_interval: float = 3.0,
     on_auth_wait: Optional[Callable[[BaseException], Any]] = None,
 ) -> list[dict[str, Any]]:
     """Run sequential headless OCR backfill with server backlog throttling and GPU lock."""
+    ocr_version = ocr_version or get_effective_ocr_version()
     effective_audit_log = audit_log_path or (work_root / "backfill_audit.jsonl")
     results: list[dict[str, Any]] = []
     extra_skipped: set[str] = {
@@ -1149,10 +1303,10 @@ async def run_backfill(
 
             skipped_ids = set(load_skipped_books(work_root).keys()) | extra_skipped
             excluded_ids = seen_ids | skipped_ids
-            desired_batch = ((limit - processed) if limit is not None else 100) + len(
+            desired_batch = ((limit - processed) if limit is not None else 1000) + len(
                 excluded_ids
             )
-            batch_limit = min(500, max(1, desired_batch))
+            batch_limit = min(1000, max(1, desired_batch))
             cand_resp = await _call_with_auth_recovery(
                 client,
                 lambda _bl=batch_limit: client.get_backfill_candidates(
@@ -1170,7 +1324,14 @@ async def run_backfill(
                 or 0
             )
             candidates = cand_resp.get("candidates") or []
-            remaining = [c for c in candidates if str(c.get("id")) not in excluded_ids]
+            remaining = [
+                c
+                for c in candidates
+                if str(c.get("id")) not in excluded_ids
+                and not _is_already_surya_backfilled(
+                    c.get("ocrVersion") or c.get("ocr_version")
+                )
+            ]
 
             if not remaining:
                 break
@@ -1205,40 +1366,96 @@ async def run_backfill(
                 await asyncio.sleep(poll_interval)
                 continue
 
-            target = remaining[0]
+            target = None
+            target_idx = 0
+            for idx_cand, cand in enumerate(remaining):
+                cand_id = str(cand["id"])
+                if hasattr(client, "acquire_book_lease"):
+                    leased = await _call_with_auth_recovery(
+                        client,
+                        lambda _cid=cand_id: client.acquire_book_lease(
+                            _cid,
+                            purpose=f"backfill:{ocr_version}",
+                            ttl_seconds=3600,
+                        ),
+                        wait_on_auth_error=should_wait_auth,
+                        auth_poll_interval=auth_poll_interval,
+                        on_auth_wait=on_auth_wait,
+                        context_label=f"acquiring lease for book {cand_id}",
+                    )
+                    if not leased:
+                        logger.info(
+                            "Book %s is leased by another worker; trying next candidate",
+                            cand_id,
+                        )
+                        continue
+                target = cand
+                target_idx = idx_cand
+                break
+
+            if target is None:
+                await asyncio.sleep(poll_interval)
+                continue
+
             target_id = str(target["id"])
             seen_ids.add(target_id)
 
             next_prefetch_id: Optional[str] = None
             prefetch_task: Optional[asyncio.Task] = None
-            can_prefetch_next = len(remaining) >= 2 and (
+            can_prefetch_next = len(remaining) > (target_idx + 1) and (
                 limit is None or (processed + 1) < limit
             )
             if can_prefetch_next:
-                next_prefetch_id = str(remaining[1]["id"])
+                next_prefetch_id = str(remaining[target_idx + 1]["id"])
                 prefetch_task = asyncio.create_task(
                     prefetch_book_assets_async(next_prefetch_id, client, work_root)
                 )
 
             try:
-                with acquire_surya_gpu_lock(work_root):
-                    res = await backfill_single_book(
-                        target_id,
-                        client,
-                        work_root,
-                        title=target.get("title"),
-                        engine=engine,
-                        concurrency=concurrency,
-                        audit_log_path=effective_audit_log,
-                        ocr_version=ocr_version,
-                        wait_on_auth_error=should_wait_auth,
-                        auth_poll_interval=auth_poll_interval,
-                        on_auth_wait=on_auth_wait,
-                    )
-                    results.append(res)
-                    processed += 1
+                async with maintain_book_lease_async(
+                    client,
+                    target_id,
+                    purpose=f"backfill:{ocr_version}",
+                    ttl_seconds=3600,
+                ):
+                    with acquire_surya_gpu_lock(work_root):
+                        res = await backfill_single_book(
+                            target_id,
+                            client,
+                            work_root,
+                            title=target.get("title"),
+                            engine=engine,
+                            concurrency=concurrency,
+                            audit_log_path=effective_audit_log,
+                            ocr_version=ocr_version,
+                            wait_on_auth_error=should_wait_auth,
+                            auth_poll_interval=auth_poll_interval,
+                            on_auth_wait=on_auth_wait,
+                        )
+                        results.append(res)
+                        processed += 1
                 if prefetch_task is not None:
                     await prefetch_task
+            except Exception as book_exc:
+                if hasattr(client, "release_book_lease"):
+                    client.release_book_lease(target_id)
+                if prefetch_task is not None and not prefetch_task.done():
+                    prefetch_task.cancel()
+                    try:
+                        await prefetch_task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+                if next_prefetch_id and next_prefetch_id not in seen_ids:
+                    cleanup_unstarted_prefetch_dir(next_prefetch_id, work_root)
+                if is_auth_failure(book_exc) and not should_wait_auth:
+                    raise
+                logger.error(
+                    "Backfill failed on book=%s (%s): %s — continuing to next book",
+                    target_id,
+                    target.get("title") or "—",
+                    book_exc,
+                )
+                continue
             except BaseException:
                 if prefetch_task is not None and not prefetch_task.done():
                     prefetch_task.cancel()

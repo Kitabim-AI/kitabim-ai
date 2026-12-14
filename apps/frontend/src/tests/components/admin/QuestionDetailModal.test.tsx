@@ -65,7 +65,7 @@ describe('QuestionDetailModal', () => {
     render(<QuestionDetailModal question={mockQuestion} onClose={onClose} />);
 
     // Click close icon button
-    const closeBtn = screen.getByLabelText('Close');
+    const closeBtn = screen.getByLabelText('common.close');
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
 

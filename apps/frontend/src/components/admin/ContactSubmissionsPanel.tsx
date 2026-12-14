@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useNotification } from '../../context/NotificationContext';
 import { useI18n } from '../../i18n/I18nContext';
+import { formatLocalizedDateTime } from '../../utils/dateUtils';
 import {
   ContactStatus,
   ContactSubmissionAdminItem,
@@ -18,7 +19,7 @@ import { CONTACT_STATUS_STYLES, ContactDetailModal } from './ContactDetailModal'
 type StatusFilter = 'all' | ContactStatus;
 
 export function ContactSubmissionsPanel() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { setModal } = useAppContext();
   const { addNotification } = useNotification();
 
@@ -62,16 +63,8 @@ export function ContactSubmissionsPanel() {
     return CONTACT_STATUS_STYLES[status] || CONTACT_STATUS_STYLES.new;
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
+  const formatDate = (dateString: string) =>
+    formatLocalizedDateTime(dateString, language);
 
   const handleSubmissionUpdated = (updated: ContactSubmissionAdminItem) => {
     setSelectedSubmission(updated);

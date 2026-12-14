@@ -343,6 +343,7 @@ PLACEHOLDER_EMAIL_DOMAINS: frozenset[str] = frozenset(
         "facebook.placeholder",
         "twitter.placeholder",
         "instagram.placeholder",
+        "apple.placeholder",
     }
 )
 
@@ -355,7 +356,7 @@ def is_placeholder_email(email: str, provider: Optional[str] = None) -> bool:
     configured `*.placeholder` domain (used to prevent cross-provider email
     linking onto synthetic placeholder accounts). When `provider` is supplied,
     requires an exact `{provider}.placeholder` match for non-Google social
-    providers (`facebook`, `twitter`, `instagram`).
+    providers (`facebook`, `twitter`, `instagram`, `apple`).
     """
     if not email:
         return False
@@ -366,7 +367,7 @@ def is_placeholder_email(email: str, provider: Optional[str] = None) -> bool:
         return host in PLACEHOLDER_EMAIL_DOMAINS
     provider_norm = provider.strip().lower()
     return (
-        provider_norm in {"facebook", "twitter", "instagram"}
+        provider_norm in {"facebook", "twitter", "instagram", "apple"}
         and host == f"{provider_norm}.placeholder"
     )
 

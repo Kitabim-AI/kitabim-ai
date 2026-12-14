@@ -132,9 +132,36 @@ class ReplaceOcrRequest(BaseModel):
     ocr_version: str = "surya-2.5-v2"
     pages: List[ReplaceOcrPageItem]
     force_overwrite_manual: bool = False
+    expected_ocr_version: Optional[str] = None
+    worker_id: Optional[str] = None
+    force_lease_override: bool = False
 
 
 ReplaceBookOcrRequest = ReplaceOcrRequest
+
+
+class BookLeaseRequest(BaseModel):
+    """Request body for POST /api/books/{book_id}/lease."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    worker_id: str
+    purpose: str = "ocr"
+    ttl_seconds: Optional[int] = None
+
+
+class BookLeaseResponse(BaseModel):
+    """Response body for POST /api/books/{book_id}/lease."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    status: str = "leased"
+    book_id: str
+    worker_id: str
+    purpose: str
+    expires_in: int
 
 
 class ReplaceOcrResponse(BaseModel):
@@ -479,3 +506,100 @@ class PaginatedContentHits(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class LibraryCategoryCount(BaseModel):
+    """Category chip with book count for library discovery filters."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    name: str
+    count: int
+
+
+class FeaturedBookSpotlight(BaseModel):
+    """Hero spotlight slide item on the Library Discover view."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    book: Book
+    synopsis: str = ""
+    sample_question: Optional[str] = None
+    sample_eval_id: Optional[int] = None
+
+
+class BookStoredAnswerResponse(BaseModel):
+    """Stored RAG Q&A pair for a book's discovery question."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    eval_id: int
+    question: str
+    answer: str
+    cost: Optional[ChatCostInfo] = None
+
+
+class AiTrendingBookItem(BaseModel):
+    """Book paired with a representative reader RAG question and query count."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    book: Book
+    question: str
+    question_count: int = 1
+    eval_id: Optional[int] = None
+
+
+class CuratedCollectionItem(BaseModel):
+    """Auto-curated multi-volume series or prolific author collection."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    id: str
+    kind: str  # "series" | "author"
+    title: str
+    subtitle: str
+    filter_query: str
+    total_count: int
+    preview_books: List[Book] = Field(default_factory=list)
+
+
+class CategoryShelfRow(BaseModel):
+    """Horizontal category swimlane row for the Library Discover view."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    category: str
+    total_count: int
+    books: List[Book] = Field(default_factory=list)
+
+
+class LibraryShowcaseResponse(BaseModel):
+    """Aggregated Netflix-style shelves for GET /api/books/library-showcase."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    total_books: int
+    total_ready: int
+    categories: List[LibraryCategoryCount] = Field(default_factory=list)
+    featured: List[FeaturedBookSpotlight] = Field(default_factory=list)
+    most_viewed: List[Book] = Field(default_factory=list)
+    recently_added: List[Book] = Field(default_factory=list)
+    trending_in_ai: List[AiTrendingBookItem] = Field(default_factory=list)
+    collections: List[CuratedCollectionItem] = Field(default_factory=list)
+    category_rows: List[CategoryShelfRow] = Field(default_factory=list)
+    quick_reads: List[Book] = Field(default_factory=list)

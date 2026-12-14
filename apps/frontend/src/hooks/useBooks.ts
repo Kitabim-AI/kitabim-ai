@@ -4,7 +4,15 @@ import { PersistenceService } from '../services/persistenceService';
 import { getCollectionPageSize } from '../services/authService';
 import { useAuth } from './useAuth';
 
-export const useBooks = (view: string, searchQuery: string, pageSize: number, page: number, category?: string) => {
+export const useBooks = (
+  view: string,
+  searchQuery: string,
+  pageSize: number,
+  page: number,
+  category?: string,
+  shelfSortBy: string = 'uploadDate',
+  shelfOrder: number = -1
+) => {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [books, setBooks] = useState<Book[]>([]);
   const [totalBooks, setTotalBooks] = useState(0);
@@ -42,7 +50,7 @@ export const useBooks = (view: string, searchQuery: string, pageSize: number, pa
 
   const fetchBooks = useCallback(async (isManualRefresh = false) => {
     const trimmedQuery = searchQuery.trim();
-    const currentParams = `${view}-${searchQuery}-${pageSize}-${page}-${category}-${groupByWork}-${isAuthenticated}`;
+    const currentParams = `${view}-${searchQuery}-${pageSize}-${page}-${category}-${groupByWork}-${isAuthenticated}-${shelfSortBy}-${shelfOrder}`;
 
     // Skip loading books for views that don't need them, unless a search is active
     if (!searchQuery.trim() && (view === 'global-chat' || view === 'reader' || view === 'join-us' || view === 'spell-check' || view === 'search-overlay')) {
@@ -110,8 +118,8 @@ export const useBooks = (view: string, searchQuery: string, pageSize: number, pa
     try {
       const currentViewSize = isShelfView ? COLLECTION_PAGE_SIZE : pageSize;
       const currentViewPage = isShelfView ? 1 : page;
-      const sortBy = isShelfView ? 'uploadDate' : sortConfig.key;
-      const order = isShelfView ? -1 : (sortConfig.direction === 'asc' ? 1 : -1);
+      const sortBy = isShelfView ? shelfSortBy : sortConfig.key;
+      const order = isShelfView ? shelfOrder : (sortConfig.direction === 'asc' ? 1 : -1);
 
       const response = await PersistenceService.getGlobalLibrary(
         currentViewPage,
@@ -142,7 +150,7 @@ export const useBooks = (view: string, searchQuery: string, pageSize: number, pa
         setIsLoading(false);
       }
     }
-  }, [view, isShelfView, groupByWork, page, pageSize, searchQuery, sortConfig, category, COLLECTION_PAGE_SIZE, isAuthenticated, authLoading]);
+  }, [view, isShelfView, groupByWork, page, pageSize, searchQuery, sortConfig, category, COLLECTION_PAGE_SIZE, isAuthenticated, authLoading, shelfSortBy, shelfOrder]);
 
   useEffect(() => {
     fetchBooks();
@@ -162,8 +170,8 @@ export const useBooks = (view: string, searchQuery: string, pageSize: number, pa
     const requestId = lastRequestIdRef.current; 
 
     try {
-      const sortBy = isShelfView ? 'uploadDate' : sortConfig.key;
-      const order = isShelfView ? -1 : (sortConfig.direction === 'asc' ? 1 : -1);
+      const sortBy = isShelfView ? shelfSortBy : sortConfig.key;
+      const order = isShelfView ? shelfOrder : (sortConfig.direction === 'asc' ? 1 : -1);
 
       const response = await PersistenceService.getGlobalLibrary(
         nextPage,
@@ -195,7 +203,7 @@ export const useBooks = (view: string, searchQuery: string, pageSize: number, pa
     } finally {
       setIsLoadingMoreShelf(false);
     }
-  }, [shelfPage, hasMoreShelf, isLoadingMoreShelf, isShelfView, groupByWork, searchQuery, sortConfig, category, COLLECTION_PAGE_SIZE, isLoading]);
+  }, [shelfPage, hasMoreShelf, isLoadingMoreShelf, isShelfView, groupByWork, searchQuery, sortConfig, category, COLLECTION_PAGE_SIZE, isLoading, shelfSortBy, shelfOrder]);
 
   const sortedBooks = useMemo(() => {
     if (isShelfView) {

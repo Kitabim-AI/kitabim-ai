@@ -57,13 +57,23 @@ def test_build_agents():
     retrieval_agent = build_retrieval_agent(model="gemini-3.5-flash-lite")
     assert retrieval_agent.name == "KitabimRetrievalAgent"
     assert len(retrieval_agent.tools) > 0
+    assert "DONE" in str(retrieval_agent.static_instruction)
+    assert (
+        retrieval_agent.generate_content_config.thinking_config.thinking_level.value
+        == "MINIMAL"
+    )
 
     answer_agent = build_answer_agent(
         model="gemini-3.5-flash-lite",
         graded_context="Sample context content",
+        chat_history="User: سالام\nAssistant: ۋەئەلەيكۇم ئەسسالام",
     )
     assert answer_agent.name == "KitabimAnswerAgent"
     assert len(answer_agent.tools) == 0
+    assert answer_agent.include_contents == "none"
+    assert "Primary Goal:" in str(answer_agent.static_instruction)
+    assert "Sample context content" in answer_agent.instruction
+    assert "سالام" in answer_agent.instruction
 
 
 def test_knowledge_graph_tool_not_offered():
@@ -2449,6 +2459,7 @@ async def test_answer_concatenates_chunks_and_returns_done_metadata(monkeypatch)
         "conversation_id": "conv-xyz",
         "used_book_ids": ["book-1"],
         "eval_id": 7,
+        "message_id": None,
     }
 
 
@@ -3076,6 +3087,7 @@ def test_build_retrieval_agent_direct_mode_drops_summary_search_tool():
     assert "search_books_by_summary" not in tool_names
     assert {"search_chunks", "search_keyword_phrase", "get_book_summary"} <= tool_names
     assert "search_books_by_summary" not in agent.instruction
+    assert "search_books_by_summary" not in str(agent.static_instruction)
 
 
 def test_build_retrieval_agent_default_keeps_summary_search_tool():
@@ -3596,3 +3608,167 @@ async def test_stream_response_author_opinion_question_routes_to_retrieval_agent
     saved_answer = conv_repo.save_turn.await_args.kwargs["answer"]
     assert "كۈتۈپخانىمىزدىكى" not in saved_answer
     assert "ترامپ ھەققىدىكى قاراشلىرى" in saved_answer
+
+
+@pytest.mark.asyncio
+async def test_stream_response_uses_full_tool_observations_suppresses_done_and_discounts_cached_tokens():
+    """Verify:
+    1. Compact ADK FunctionResponse digests are hydrated back to full observations
+       from ctx.tool_observations before grading/synthesis.
+    2. Retrieval agent 'DONE' completion text does not emit a superfluous agent_thinking event.
+    3. Cached input tokens (cached_content_token_count) get the 90% discount and
+       thoughts_token_count is billed at output rate.
+    """
+    db_session = AsyncMock()
+    conv_repo = AsyncMock()
+    conv_repo.get_conversation.return_value = None
+    conv_repo.create_conversation.return_value = Conversation(
+        id="conv-opt", user_id="user-1", book_id="book-1", is_global=False
+    )
+    conv_repo.get_recent_messages.return_value = []
+    conv_repo.save_turn.return_value = (MagicMock(), MagicMock())
+
+    eval_repo = AsyncMock()
+    eval_repo.create_evaluation.return_value = MagicMock(id=401)
+
+    full_summary_text = "[BookID: book-1, Book: قىيامەت, SUMMARY]\nتولۇق مەزمۇن تېكىستى"
+
+    async def _retrieval_gen(*args, **kwargs):
+        from app.services.rag.context import get_current_query_context
+
+        active_ctx = get_current_query_context()
+        active_ctx.tool_observations.append(
+            {
+                "tool": "get_book_summary",
+                "result": {
+                    "ok": True,
+                    "found_count": 1,
+                    "context": full_summary_text,
+                    "summaries": [
+                        {"book_id": "book-1", "summary": "تولۇق مەزمۇن تېكىستى"}
+                    ],
+                },
+            }
+        )
+
+        fr = MagicMock()
+        fr.id = "call-1"
+        fr.name = "get_book_summary"
+        # ADK only receives compact digest without "context" or "summaries"
+        fr.response = {"ok": True, "found_count": 1, "books": [{"book_id": "book-1"}]}
+
+        ev_fr = MagicMock()
+        ev_fr.partial = False
+        ev_fr.usage_metadata = None
+        ev_fr.content = None
+        ev_fr.get_function_responses.return_value = [fr]
+        yield ev_fr
+
+        ev_done = MagicMock()
+        ev_done.partial = False
+        usage = MagicMock()
+        usage.prompt_token_count = 10_000
+        usage.cached_content_token_count = 6_000
+        usage.candidates_token_count = 1
+        usage.thoughts_token_count = 99
+        ev_done.usage_metadata = usage
+        part = MagicMock()
+        part.function_call = None
+        part.text = "DONE"
+        ev_done.content.parts = [part]
+        ev_done.get_function_responses.return_value = []
+        yield ev_done
+
+    retrieval_runner = MagicMock()
+    retrieval_runner.run_async = _retrieval_gen
+
+    async def _answer_gen(*args, **kwargs):
+        ev = MagicMock()
+        ev.partial = False
+        usage = MagicMock()
+        usage.prompt_token_count = 5_000
+        usage.cached_content_token_count = 0
+        usage.candidates_token_count = 500
+        usage.thoughts_token_count = 0
+        ev.usage_metadata = usage
+        part = MagicMock()
+        part.text = "روماننىڭ ئاساسىي مەزمۇنى."
+        ev.content.parts = [part]
+        yield ev
+
+    answer_runner = MagicMock()
+    answer_runner.run_async = _answer_gen
+
+    mock_configs_repo = AsyncMock()
+    mock_configs_repo.get_value = AsyncMock(
+        side_effect=_configs_get_value_side_effect(
+            {
+                "rag_gemini_chat_model": "gemini-3.1-flash-lite",
+                "gemini_agent_loop_model": "gemini-3.1-flash-lite",
+                "rag_reranker_enabled": "false",
+            }
+        )
+    )
+
+    with patch(
+        "app.services.chat.orchestrator.ConversationRepository",
+        return_value=conv_repo,
+    ), patch(
+        "app.services.chat.orchestrator.SystemConfigsRepository",
+        return_value=mock_configs_repo,
+    ), patch(
+        "app.services.chat.orchestrator.RAGEvaluationsRepository",
+        return_value=eval_repo,
+    ), patch(
+        "app.services.chat.orchestrator.BooksRepository",
+        return_value=AsyncMock(get=AsyncMock(return_value=None)),
+    ), patch(
+        "app.services.chat.orchestrator.analyze_query_signals",
+        AsyncMock(return_value={"intent": "summary"}),
+    ), patch(
+        "app.services.chat.orchestrator.InMemorySessionService",
+        return_value=AsyncMock(
+            create_session=AsyncMock(return_value=MagicMock(state={}))
+        ),
+    ), patch(
+        "app.services.chat.orchestrator.Runner", return_value=retrieval_runner
+    ), patch(
+        "app.services.chat.orchestrator.InMemoryRunner", return_value=answer_runner
+    ), patch(
+        "app.services.chat.orchestrator.build_retrieval_agent",
+        return_value=MagicMock(),
+    ), patch(
+        "app.services.chat.orchestrator.build_answer_agent",
+        return_value=MagicMock(),
+    ) as mock_build_answer, patch(
+        "app.services.chat.orchestrator.fix_malformed_citations",
+        side_effect=lambda text: text,
+    ):
+        orchestrator = ChatOrchestrator(session_service=None)
+        dto = ChatRequestDTO(
+            question="بۇ كىتاب نېمە ھەققىدە؟",
+            user_id="user-1",
+            book_id="book-1",
+            is_global=False,
+        )
+        events = [
+            event async for event in orchestrator.stream_response(dto, db_session)
+        ]
+
+    # 1. 'DONE' token did not emit agent_thinking
+    assert not any(
+        e.get("type") == "agent_thinking" for e in events if isinstance(e, dict)
+    )
+
+    # 2. Full summary text reached Answer Agent despite compact ADK FunctionResponse
+    assert full_summary_text in mock_build_answer.call_args.kwargs["graded_context"]
+    done_ev = next(e for e in events if isinstance(e, dict) and e.get("type") == "done")
+    assert done_ev["used_book_ids"] == ["book-1"]
+
+    # 3. Cost reflects cached input discount + thinking tokens on gemini-3.1-flash-lite ($0.25/$0.025/$1.50):
+    #    Retrieval: 4K uncached ($0.001) + 6K cached ($0.00015) + 100 out+thought ($0.00015) = $0.0013
+    #    Answer:    5K uncached ($0.00125) + 500 out ($0.00075) = $0.0020
+    #    Total:     15K input, 600 output, $0.0033
+    assert done_ev["cost"]["input_tokens"] == 15_000
+    assert done_ev["cost"]["output_tokens"] == 600
+    assert done_ev["cost"]["cost_usd"] == 0.0033

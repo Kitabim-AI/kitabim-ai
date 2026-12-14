@@ -9,9 +9,34 @@ threaded through every call site between the orchestrator and the LLM call.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 from app.llm.pricing import ModelPrice, estimate_cost_usd
+
+
+def extract_genai_usage(usage_metadata: Any) -> tuple[int, int, int, int]:
+    """Safely extract (input_tokens, output_tokens, cached_input_tokens, thinking_tokens)
+    from a google-genai GenerateContentResponseUsageMetadata object.
+
+    Guards against MagicMock / bool / negative values in tests and partial payloads.
+    Note: in Gemini's generateContent response, `cached_content_token_count` is a
+    subset of `prompt_token_count`, whereas `thoughts_token_count` is separate from
+    `candidates_token_count` (`prompt + thoughts + candidates == total_token_count`).
+    """
+    if usage_metadata is None:
+        return 0, 0, 0, 0
+
+    def _safe_int(attr_name: str) -> int:
+        val = getattr(usage_metadata, attr_name, None)
+        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+            return val
+        return 0
+
+    inp = _safe_int("prompt_token_count")
+    out = _safe_int("candidates_token_count")
+    cached = min(_safe_int("cached_content_token_count"), inp)
+    thinking = _safe_int("thoughts_token_count")
+    return inp, out, cached, thinking
 
 
 @dataclass
@@ -23,6 +48,8 @@ class CostEntry:
     estimated: bool = False
     pricing_map: Optional[dict[str, ModelPrice]] = None
     fallback_price: Optional[ModelPrice] = None
+    cached_input_tokens: int = 0
+    thinking_tokens: int = 0
 
     @property
     def cost_usd(self) -> float:
@@ -32,6 +59,8 @@ class CostEntry:
             self.output_tokens,
             pricing_map=self.pricing_map,
             fallback_price=self.fallback_price,
+            cached_input_tokens=self.cached_input_tokens,
+            thinking_tokens=self.thinking_tokens,
         )
 
 
@@ -60,18 +89,25 @@ class CostTracker:
         input_tokens: int,
         output_tokens: int,
         estimated: bool = False,
+        *,
+        cached_input_tokens: int = 0,
+        thinking_tokens: int = 0,
     ) -> None:
-        if input_tokens <= 0 and output_tokens <= 0:
+        if input_tokens <= 0 and output_tokens <= 0 and thinking_tokens <= 0:
             return
         self.entries.append(
             CostEntry(
                 stage=stage,
                 model=model,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
+                input_tokens=max(0, input_tokens),
+                output_tokens=max(0, output_tokens),
                 estimated=estimated,
                 pricing_map=self.pricing_map,
                 fallback_price=self.fallback_price,
+                cached_input_tokens=max(
+                    0, min(cached_input_tokens, max(0, input_tokens))
+                ),
+                thinking_tokens=max(0, thinking_tokens),
             )
         )
 
@@ -80,8 +116,17 @@ class CostTracker:
         return sum(e.input_tokens for e in self.entries)
 
     @property
+    def total_cached_input_tokens(self) -> int:
+        return sum(e.cached_input_tokens for e in self.entries)
+
+    @property
+    def total_thinking_tokens(self) -> int:
+        return sum(e.thinking_tokens for e in self.entries)
+
+    @property
     def total_output_tokens(self) -> int:
-        return sum(e.output_tokens for e in self.entries)
+        # Google bills thinking tokens alongside candidate output tokens.
+        return sum(e.output_tokens + e.thinking_tokens for e in self.entries)
 
     def get_total_cost_usd(
         self,
@@ -99,6 +144,8 @@ class CostTracker:
                 e.output_tokens,
                 pricing_map=active_map,
                 fallback_price=active_fallback,
+                cached_input_tokens=e.cached_input_tokens,
+                thinking_tokens=e.thinking_tokens,
             )
             for e in self.entries
         )

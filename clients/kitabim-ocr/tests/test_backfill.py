@@ -56,7 +56,7 @@ def test_has_formatted_pipe_toc():
 
 
 @pytest.mark.asyncio
-async def test_backfill_single_book_skips_cover_and_formatted_toc_and_dehyphenates(
+async def test_backfill_single_book_skips_cover_reocrs_formatted_toc_and_dehyphenates(
     tmp_path: Path,
 ):
     client = MagicMock()
@@ -70,20 +70,26 @@ async def test_backfill_single_book_skips_cover_and_formatted_toc_and_dehyphenat
         {"pageNumber": 1, "text": "Cover text", "isToc": False},
         {
             "pageNumber": 2,
-            "text": "مۇندەرىجە\n| باب بىر | 1 |\n| باب ئىككى | 10 |",
+            "text": "مۇندەرىجە\n| باب بىر: خاتا | 1 |\n| باب ئىككى | 10 |",
             "isToc": True,
         },
         {"pageNumber": 3, "text": "Old p3", "isToc": False},
         {"pageNumber": 4, "text": "Old p4", "isToc": False},
     ]
     client.replace_book_ocr.return_value = {
-        "pagesUpdated": 2,
-        "pagesUnchanged": 2,
+        "pagesUpdated": 3,
+        "pagesUnchanged": 1,
         "backupUri": "gs://bucket/backup.json.gz",
     }
 
     async def _fake_ocr_with_meta(fitz_page, predictor, **kwargs):
         pno = fitz_page.number + 1
+        if pno == 2:
+            return PageOcrResult(
+                text="## مۇندەرىجە\n\n| باب بىر: توغرا | 1 |\n| باب ئىككى | 10 |",
+                detected_page_number=None,
+                ended_with_hyphen=False,
+            )
         if pno == 3:
             return PageOcrResult(
                 text="# باب بىر\n\nبۇ تەتقى-",
@@ -114,8 +120,8 @@ async def test_backfill_single_book_skips_cover_and_formatted_toc_and_dehyphenat
             audit_log_path=audit_log,
         )
 
-    assert entry["ocrd_pages"] == 2
-    assert entry["skipped_pages"] == 2
+    assert entry["ocrd_pages"] == 3
+    assert entry["skipped_pages"] == 1
     assert entry["failed_pages"] == 0
     assert entry["dehyphenated_pairs"] == 1
 
@@ -126,7 +132,9 @@ async def test_backfill_single_book_skips_cover_and_formatted_toc_and_dehyphenat
     sent_pages = client.replace_book_ocr.call_args.args[1]
     assert len(sent_pages) == 4
     assert sent_pages[0].skipped is True  # page 1 cover
-    assert sent_pages[1].skipped is True  # page 2 pipe ToC
+    assert sent_pages[1].skipped is False  # page 2 formatted ToC re-OCR'd & healed
+    assert sent_pages[1].is_toc is True
+    assert "| باب بىر: توغرا | 1 |" in sent_pages[1].text
     assert sent_pages[2].skipped is False
     assert sent_pages[2].text == "# باب بىر\n\nبۇ تەتقىقاتلار"
     assert sent_pages[2].detected_page_number == 1
@@ -805,3 +813,243 @@ async def test_run_backfill_pauses_on_auth_expiry_fetching_candidates_and_resume
     assert wait_calls["n"] == 1
     assert calls["n"] == 3
     mock_single.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_backfill_stamps_putuk_fusion_version_and_skips_already_healed_books(
+    tmp_path: Path,
+):
+    from engine.recognize import PUTUK_FUSION_OCR_VERSION
+    from kitabim_client.api import KitabimAPIError
+
+    client = MagicMock()
+    cand_calls = {"n": 0}
+
+    def _get_candidates(ocr_version, limit):
+        cand_calls["n"] += 1
+        if cand_calls["n"] == 1:
+            raise KitabimAPIError("502 from Kitabim API: Bad Gateway")
+        if cand_calls["n"] in (2, 3):
+            assert ocr_version == PUTUK_FUSION_OCR_VERSION
+            return {
+                "candidates": [
+                    {
+                        "id": "healed-1",
+                        "title": "Already Healed",
+                        "totalPages": 50,
+                        "ocrVersion": "surya-2.5-v2+putuk-2.1",
+                    },
+                    {
+                        "id": "legacy-1",
+                        "title": "Legacy Corrupt",
+                        "totalPages": 10,
+                        "ocrVersion": None,
+                    },
+                    {
+                        "id": "legacy-2",
+                        "title": "Legacy Clean",
+                        "totalPages": 15,
+                        "ocrVersion": None,
+                    },
+                ],
+                "pending_index_books": 0,
+            }
+        return {"candidates": [], "pending_index_books": 0}
+
+    client.get_backfill_candidates.side_effect = _get_candidates
+
+    async def _fake_single(book_id, *args, **kwargs):
+        assert kwargs.get("ocr_version") == PUTUK_FUSION_OCR_VERSION
+        if book_id == "legacy-1":
+            raise RuntimeError("Corrupt PDF header")
+        return {
+            "book_id": book_id,
+            "ocr_version": kwargs.get("ocr_version"),
+            "ocrd_pages": 14,
+        }
+
+    with (
+        patch("backfill.backfill_single_book", side_effect=_fake_single) as mock_single,
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        results = await backfill.run_backfill(client, tmp_path)
+
+    # healed-1 skipped; legacy-1 isolated after failure; legacy-2 completed cleanly
+    assert [c.args[0] for c in mock_single.await_args_list] == ["legacy-1", "legacy-2"]
+    assert len(results) == 1
+    assert results[0]["book_id"] == "legacy-2"
+    assert results[0]["ocr_version"] == PUTUK_FUSION_OCR_VERSION
+
+
+@pytest.mark.asyncio
+async def test_backfill_single_book_pipelines_putuk_fusion_behind_next_gpu_wave(
+    tmp_path: Path,
+):
+    import asyncio
+    from PIL import Image
+
+    client = MagicMock()
+    client.download_book_pdf.side_effect = lambda b, dest: _create_sample_pdf(
+        dest, num_pages=5
+    )
+    client.get_book_pages.return_value = [
+        {"pageNumber": p, "text": f"Old p{p}", "isToc": False} for p in range(1, 6)
+    ]
+    client.replace_book_ocr.return_value = {"pagesUpdated": 4, "pagesUnchanged": 1}
+
+    events: list[str] = []
+    wave1_fusion_running = asyncio.Event()
+    wave2_vlm_entered = asyncio.Event()
+
+    async def _fake_wave_vlm(
+        doc,
+        prepared_items,
+        predictor,
+        *,
+        doc_lock,
+        defer_putuk_fusion_out=None,
+        **kwargs,
+    ):
+        pnos = [it.page_number for it in prepared_items]
+        events.append(f"vlm_start:{pnos}")
+        if pnos == [4, 5]:
+            # Wave 2 VLM MUST enter while Wave 1's fusion is still running in the background!
+            assert wave1_fusion_running.is_set()
+            wave2_vlm_entered.set()
+        out = {}
+        dummy_img = Image.new("RGB", (20, 20), "white")
+        for pno in pnos:
+            res = PageOcrResult(
+                text=f"raw_p{pno}",
+                detected_page_number=pno - 1,
+                ended_with_hyphen=False,
+            )
+            out[pno] = res
+            if defer_putuk_fusion_out is not None:
+                defer_putuk_fusion_out.append((pno, res, dummy_img, []))
+        events.append(f"vlm_end:{pnos}")
+        return out
+
+    async def _fake_fusion_wave(targets, **kwargs):
+        pnos = [t[0] for t in targets]
+        events.append(f"fuse_start:{pnos}")
+        if pnos == [2, 3]:
+            wave1_fusion_running.set()
+            await asyncio.wait_for(wave2_vlm_entered.wait(), timeout=2.0)
+        for pno, res, _img, _regs in targets:
+            res.text = f"healed_p{pno}"
+        events.append(f"fuse_end:{pnos}")
+
+    with (
+        patch("backfill.get_recognition_predictor", new=AsyncMock(return_value="pred")),
+        patch("backfill.ocr_prepared_wave_with_meta", side_effect=_fake_wave_vlm),
+        patch("backfill.apply_putuk_fusion_wave_async", side_effect=_fake_fusion_wave),
+    ):
+        entry = await backfill.backfill_single_book(
+            "b-pipelined", client, tmp_path, concurrency=2
+        )
+
+    assert entry["ocrd_pages"] == 4
+    assert entry["failed_pages"] == 0
+    # Prove Wave 2 VLM started BEFORE Wave 1 fusion finished (overlap!)
+    assert events.index("vlm_start:[4, 5]") < events.index("fuse_end:[2, 3]")
+    # Prove every page still received its Pütük-healed text in exact order
+    sent_pages = client.replace_book_ocr.call_args.args[1]
+    assert [p.text for p in sent_pages[1:]] == [
+        "healed_p2",
+        "healed_p3",
+        "healed_p4",
+        "healed_p5",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_acquire_surya_gpu_lock_falls_back_cleanly_on_fuse_enosys(tmp_path: Path):
+    import errno
+    import fcntl as real_fcntl
+
+    fallback_lock = tmp_path / "local-tmp-gpu.lock"
+    orig_flock = real_fcntl.flock
+    calls = []
+
+    def _fake_flock(fd, op):
+        calls.append(op)
+        # First lock attempt (on simulated Drive FUSE mount) raises ENOSYS
+        if len(calls) == 1:
+            raise OSError(errno.ENOSYS, "Function not implemented")
+        return orig_flock(fd, op)
+
+    with (
+        patch("backfill._fallback_local_gpu_lock_path", return_value=fallback_lock),
+        patch("backfill.fcntl.flock", side_effect=_fake_flock),
+    ):
+        async with backfill.acquire_surya_gpu_lock_async(tmp_path / "drive-fuse") as lp:
+            assert lp == fallback_lock
+
+
+def test_resolve_onnx_providers_defaults_to_cpu_and_supports_explicit_cuda(monkeypatch):
+    from engine.putuk_onnx import _resolve_onnx_providers
+
+    fake_ort_cuda = MagicMock()
+    fake_ort_cuda.get_available_providers.return_value = [
+        "CUDAExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    monkeypatch.delenv("KITABIM_PUTUK_ONNX_PROVIDER", raising=False)
+    assert _resolve_onnx_providers(fake_ort_cuda) == ["CPUExecutionProvider"]
+
+    monkeypatch.setenv("KITABIM_PUTUK_ONNX_PROVIDER", "auto")
+    assert _resolve_onnx_providers(fake_ort_cuda) == ["CPUExecutionProvider"]
+
+    monkeypatch.setenv("KITABIM_PUTUK_ONNX_PROVIDER", "cuda")
+    providers = _resolve_onnx_providers(fake_ort_cuda)
+    assert providers[0][0] == "CUDAExecutionProvider"
+    assert providers[1] == "CPUExecutionProvider"
+
+    monkeypatch.setenv("KITABIM_PUTUK_ONNX_PROVIDER", "cpu")
+    assert _resolve_onnx_providers(fake_ort_cuda) == ["CPUExecutionProvider"]
+
+
+def test_putuk_cuda_failure_auto_falls_back_to_cpu_session(monkeypatch):
+    import numpy as np
+    from engine.putuk_onnx import PutukLineRecognizer
+
+    cuda_sess = MagicMock()
+    cuda_sess.get_providers.return_value = [
+        "CUDAExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    cuda_sess.run.side_effect = RuntimeError(
+        "CUDA failure 700: an illegal memory access was encountered"
+    )
+
+    cpu_sess = MagicMock()
+    cpu_sess.get_providers.return_value = ["CPUExecutionProvider"]
+    expected_out = np.zeros((1, 8, 130), dtype=np.float32)
+    cpu_sess.run.return_value = [expected_out]
+
+    rec = PutukLineRecognizer.__new__(PutukLineRecognizer)
+    rec._model_path = "/tmp/fake_putukcnn48.onnx"
+    rec._sess_options = MagicMock()
+    rec._run_lock = __import__("threading").Lock()
+    rec.session = cuda_sess
+    rec.input_name = "input"
+    rec.output_name = "output"
+
+    import onnxruntime as ort
+
+    monkeypatch.setattr(ort, "InferenceSession", lambda *a, **kw: cpu_sess)
+    res = rec._run_session(np.zeros((1, 3, 48, 96), dtype=np.float32))
+    assert res is expected_out
+    assert rec.session is cpu_sess
+    assert cpu_sess.run.call_count == 1
+
+
+def test_resolve_config_path_honors_arg_and_env(monkeypatch, tmp_path: Path):
+    import main as main_mod
+
+    env_tok = tmp_path / "env-token.json"
+    arg_tok = tmp_path / "arg-token.json"
+    monkeypatch.setenv("KITABIM_TOKEN_PATH", str(env_tok))
+    assert main_mod._resolve_config_path() == env_tok
+    assert main_mod._resolve_config_path(arg_tok) == arg_tok

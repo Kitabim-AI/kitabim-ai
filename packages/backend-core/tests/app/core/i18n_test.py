@@ -53,3 +53,48 @@ def test_load_translations(tmp_path):
         I18n.load_translations()
         assert "en" in I18n._translations
         assert I18n._translations["en"]["test"] == "value"
+
+
+def test_backend_locales_parity_and_source_key_coverage():
+    from pathlib import Path
+    import re
+
+    repo_root = Path(__file__).resolve().parents[5]
+    locales_dir = repo_root / "services" / "backend" / "locales"
+
+    def flatten(obj, prefix=""):
+        out = {}
+        for k, v in obj.items():
+            fk = f"{prefix}.{k}" if prefix else k
+            if isinstance(v, dict):
+                out.update(flatten(v, fk))
+            else:
+                out[fk] = v
+        return out
+
+    ug_flat = flatten(json.loads((locales_dir / "ug.json").read_text(encoding="utf-8")))
+    en_flat = flatten(json.loads((locales_dir / "en.json").read_text(encoding="utf-8")))
+
+    assert set(ug_flat.keys()) == set(en_flat.keys())
+    for k, v in ug_flat.items():
+        assert isinstance(v, str) and v.strip(), f"Empty ug translation for {k}"
+    for k, v in en_flat.items():
+        assert isinstance(v, str) and v.strip(), f"Empty en translation for {k}"
+
+    t_call_re = re.compile(r"""\bt\(\s*(['"])([a-zA-Z0-9_.-]+)\1""")
+    missing = []
+    for sub in ("services/backend", "services/worker", "packages/backend-core"):
+        for py_file in (repo_root / sub).rglob("*.py"):
+            if (
+                "tests" in py_file.parts
+                or py_file.name.endswith("_test.py")
+                or py_file.name.startswith("test_")
+            ):
+                continue
+            txt = py_file.read_text(encoding="utf-8")
+            for m in t_call_re.finditer(txt):
+                key = m.group(2)
+                if "." in key and key not in ug_flat:
+                    missing.append(f"{py_file.relative_to(repo_root)}: {key}")
+
+    assert missing == []

@@ -12,6 +12,7 @@ from app.db.repositories.reading_progress_repository import ReadingProgressRepos
 from app.db.repositories.bookmarks_repository import BookmarksRepository
 from app.models.user import User
 from app.services.storage_service import storage
+from app.utils.categories import normalize_categories
 from auth.dependencies import require_reader
 
 router = APIRouter()
@@ -88,6 +89,19 @@ async def list_progress_endpoint(
             {
                 "bookId": row.book_id,
                 "bookTitle": getattr(book, "title", None) if book else None,
+                "bookAuthor": (getattr(book, "author", None) or "") if book else None,
+                "bookVolume": getattr(book, "volume", None) if book else None,
+                "bookTotalPages": (getattr(book, "total_pages", None) or 0)
+                if book
+                else None,
+                "bookCategories": normalize_categories(
+                    getattr(book, "categories", None)
+                )
+                if book
+                else [],
+                "bookReadCount": (getattr(book, "read_count", None) or 0)
+                if book
+                else None,
                 "bookCoverUrl": cover_url,
                 "pageNumber": row.page_number,
                 "updatedAt": row.updated_at.isoformat(),

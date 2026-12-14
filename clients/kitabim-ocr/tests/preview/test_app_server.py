@@ -2182,3 +2182,52 @@ def test_landing_html_uses_accessible_action_menus_for_local_ocr_and_backfill(
     assert 'onclick="runBackfillOnDemand(' not in html
     assert 'onclick="skipBackfillBook(' not in html
     assert 'onclick="unskipBackfillBook(' not in html
+
+
+def test_backfill_manager_uses_putuk_fusion_version_and_excludes_healed_books(
+    tmp_path: Path,
+):
+    from engine.recognize import PUTUK_FUSION_OCR_VERSION
+
+    mock_client = MagicMock()
+    mock_client.get_backfill_candidates.return_value = {
+        "pending_index_books": 0,
+        "candidates": [
+            {
+                "id": "already-healed",
+                "title": "Healed Book",
+                "totalPages": 120,
+                "ocrVersion": "surya-2.5-v2+putuk-2.1",
+                "uploadDate": "2025-01-01T00:00:00Z",
+            },
+            {
+                "id": "legacy-null",
+                "title": "Legacy Book",
+                "totalPages": 80,
+                "ocrVersion": None,
+                "uploadDate": "2025-01-02T00:00:00Z",
+            },
+        ],
+    }
+    mock_client.list_books.return_value = {
+        "books": [
+            {
+                "id": "already-healed",
+                "title": "Healed Book",
+                "totalPages": 120,
+                "ocrVersion": "surya-2.5-v2+putuk-2.1",
+                "uploadDate": "2025-01-01T00:00:00Z",
+            }
+        ]
+    }
+
+    app = create_landing_app(mock_client, tmp_path / "work")
+    state = app.state.app_state
+    assert state.backfill_manager.ocr_version == PUTUK_FUSION_OCR_VERSION
+
+    client = TestClient(app)
+    res = client.get("/api/backfill/candidates")
+    assert res.status_code == 200
+    body = res.json()
+    assert [c["id"] for c in body["candidates"]] == ["legacy-null"]
+    assert any(h["book_id"] == "already-healed" for h in body["auditHistory"])

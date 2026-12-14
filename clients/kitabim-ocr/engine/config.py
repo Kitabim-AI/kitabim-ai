@@ -10,11 +10,15 @@ DEFAULT_OCR_CONCURRENCY = 4
 MAX_SURYA_CONCURRENCY = 8
 DEFAULT_OCR_PAGE_TIMEOUT: float = 120.0
 DEFAULT_OCR_MAX_RETRIES: int = 2
-DEFAULT_SURYA_MAX_TOKENS_FULL_PAGE: int = 2500
+DEFAULT_SURYA_MAX_TOKENS_FULL_PAGE: int = 4096
 DEFAULT_OCR_PAGE_ZOOM_FACTOR: float = 3.0
 DEFAULT_OCR_BLEED_THROUGH_SUPPRESSION: bool = True
 DEFAULT_OCR_DOT_ENHANCEMENT: bool = True
 DEFAULT_OCR_WAVE_BATCHING: bool = True
+DEFAULT_PUTUK_FUSION_ENABLED: bool = True
+DEFAULT_PUTUK_PARAGRAPH_RECOVERY: bool = True
+DEFAULT_PUTUK_LINE_DETECTOR: str = "rfdetr"
+DEFAULT_PUTUK_TIEBREAK_MODEL: str = "gemini-3.5-flash"
 DEFAULT_SURYA_INFERENCE_LOGPROBS: str = "false"
 DEFAULT_SURYA_INFERENCE_PARALLEL: str = "8"
 DEFAULT_SURYA_INFERENCE_CTX_PER_SLOT: str = "6144"
@@ -212,3 +216,69 @@ def apply_surya_inference_defaults() -> None:
         "SURYA_INFERENCE_CTX_PER_SLOT", DEFAULT_SURYA_INFERENCE_CTX_PER_SLOT
     )
     os.environ.setdefault("LLAMA_CPP_EXTRA_ARGS", DEFAULT_LLAMA_CPP_EXTRA_ARGS)
+
+
+def is_putuk_fusion_enabled(
+    default: bool = DEFAULT_PUTUK_FUSION_ENABLED,
+) -> bool:
+    """Read whether block-scoped Pütük ONNX optical word fusion is enabled."""
+    raw = os.environ.get("KITABIM_OCR_PUTUK_FUSION") or os.environ.get(
+        "OCR_PUTUK_FUSION"
+    )
+    if raw is None or not str(raw).strip():
+        return default
+    val = str(raw).strip().lower()
+    return val not in ("false", "0", "no", "off", "disable", "disabled")
+
+
+def is_putuk_paragraph_recovery_enabled(
+    default: bool = DEFAULT_PUTUK_PARAGRAPH_RECOVERY,
+) -> bool:
+    """Read whether optical RTL paragraph boundary recovery is enabled during Pütük fusion."""
+    raw = os.environ.get("KITABIM_OCR_PUTUK_PARAGRAPH_RECOVERY") or os.environ.get(
+        "OCR_PUTUK_PARAGRAPH_RECOVERY"
+    )
+    if raw is None or not str(raw).strip():
+        return default
+    val = str(raw).strip().lower()
+    return val not in ("false", "0", "no", "off", "disable", "disabled")
+
+
+def get_putuk_line_detector_mode(
+    default: str = DEFAULT_PUTUK_LINE_DETECTOR,
+) -> str:
+    """Read configured line detector for Pütük optical fusion ('rfdetr' or 'surya')."""
+    raw = os.environ.get("KITABIM_OCR_PUTUK_LINE_DETECTOR") or os.environ.get(
+        "OCR_PUTUK_LINE_DETECTOR"
+    )
+    if raw is None or not str(raw).strip():
+        return default
+    val = str(raw).strip().lower()
+    return val if val in ("rfdetr", "surya") else default
+
+
+def is_putuk_llm_tiebreak_enabled(
+    default: bool | None = None,
+) -> bool:
+    """Read whether Tier-3 constrained Gemini tie-breaking is enabled for disputed real words."""
+    raw = os.environ.get("KITABIM_OCR_PUTUK_LLM_TIEBREAK") or os.environ.get(
+        "OCR_PUTUK_LLM_TIEBREAK"
+    )
+    if raw is not None and str(raw).strip():
+        val = str(raw).strip().lower()
+        return val not in ("false", "0", "no", "off", "disable", "disabled")
+    if default is not None:
+        return default
+    return bool(os.environ.get("GEMINI_API_KEY", "").strip())
+
+
+def get_putuk_tiebreak_model(
+    default: str = DEFAULT_PUTUK_TIEBREAK_MODEL,
+) -> str:
+    """Read configured Gemini model name for Tier-3 Pütük real-word tie-breaking."""
+    raw = os.environ.get("KITABIM_OCR_PUTUK_TIEBREAK_MODEL") or os.environ.get(
+        "OCR_PUTUK_TIEBREAK_MODEL"
+    )
+    if raw is None or not str(raw).strip():
+        return default
+    return str(raw).strip()

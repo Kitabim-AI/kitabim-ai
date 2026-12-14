@@ -94,13 +94,14 @@ async def test_summary_job_success():
             run_name="summary_chain",
         )
 
-        # Verify ainvoke was called with timeout_config_key
+        # Verify ainvoke was called with config and timeout_config_key
         mock_chain.ainvoke.assert_called_once_with(
             {
                 "title": "Test Book",
                 "author": "Test Author",
                 "text": "Sample page text.",
             },
+            config=ANY,
             timeout_config_key="gemini_summary_timeout",
         )
 
@@ -111,6 +112,102 @@ async def test_summary_job_success():
             embedding=[0.1, 0.2, 0.3],
         )
         mock_session.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_summary_job_prefers_dedicated_summary_gemini_model_and_cleans_output():
+    ctx = {"redis": AsyncMock(), "worker_id": "test_worker"}
+    book_id = "test-book-vol2"
+
+    mock_session = AsyncMock()
+    mock_session.commit = AsyncMock()
+    mock_session.add = MagicMock()
+
+    mock_book = MagicMock(spec=Book)
+    mock_book.id = book_id
+    mock_book.title = "ئانا يۇرت"
+    mock_book.author = "زوردۇن سابىر"
+    mock_book.volume = 2
+
+    mock_result_book = MagicMock()
+    mock_result_book.scalar_one_or_none.return_value = mock_book
+
+    mock_result_pages = MagicMock()
+    mock_result_pages.fetchall.return_value = [("بەتلەردىكى تېكىست.",)]
+
+    async def mock_execute(stmt, *args, **kwargs):
+        stmt_str = str(stmt).lower()
+        if "from books" in stmt_str:
+            return mock_result_book
+        if "from pages" in stmt_str:
+            return mock_result_pages
+        return MagicMock()
+
+    mock_session.execute.side_effect = mock_execute
+
+    with (
+        patch("app.db.session.async_session_factory") as mock_session_factory,
+        patch(
+            "services.worker.jobs.summary_job.SystemConfigsRepository.get_value",
+            new_callable=AsyncMock,
+        ) as mock_get_value,
+        patch(
+            "services.worker.jobs.summary_job.build_text_chain"
+        ) as mock_build_text_chain,
+        patch(
+            "services.worker.jobs.summary_job.GeminiEmbeddings",
+            spec=True,
+        ) as mock_embeddings_cls,
+        patch(
+            "services.worker.jobs.summary_job.BookSummariesRepository",
+            spec=True,
+        ) as mock_repo_cls,
+    ):
+        mock_session_factory.return_value.__aenter__.return_value = mock_session
+        mock_get_value.side_effect = lambda key, default=None: {
+            "summary_gemini_model": "gemini-3.7-flash",
+            "rag_gemini_chat_model": "gemini-3.1-flash-lite",
+            "embed_gemini_model": "gemini-embedding-2",
+        }.get(key, default)
+
+        mock_chain = AsyncMock()
+        mock_chain.ainvoke.return_value = (
+            "تۆۋەندىكىسى سېمانتىك ئىزدەش ئۈچۈن خۇلاسە:\n\n"
+            "1. ئومۇمىي بايان (Overview):\nبۇ تارىخىي رومان.\n\n"
+            "5. ئاچقۇچلۇق سۆزلەر (Keywords):\nتارىخ، رومان"
+        )
+        mock_build_text_chain.return_value = mock_chain
+
+        mock_embed_instance = AsyncMock()
+        mock_embed_instance.aembed_documents.return_value = [[0.5, 0.6]]
+        mock_embeddings_cls.return_value = mock_embed_instance
+
+        mock_repo = AsyncMock()
+        mock_repo_cls.return_value = mock_repo
+
+        await summary_job(ctx, book_id)
+
+        mock_build_text_chain.assert_called_once_with(
+            ANY,
+            "gemini-3.7-flash",
+            run_name="summary_chain",
+        )
+        mock_chain.ainvoke.assert_called_once_with(
+            {
+                "title": "ئانا يۇرت (Volume 2)",
+                "author": "زوردۇن سابىر",
+                "text": "بەتلەردىكى تېكىست.",
+            },
+            config=ANY,
+            timeout_config_key="gemini_summary_timeout",
+        )
+        expected_clean = "1. ئومۇمىي بايان:\nبۇ تارىخىي رومان."
+        mock_embed_instance.aembed_documents.assert_called_once_with([expected_clean])
+        mock_repo.upsert.assert_called_once_with(
+            book_id=book_id,
+            summary=expected_clean,
+            embedding=[0.5, 0.6],
+        )
 
 
 @pytest.mark.asyncio
@@ -173,3 +270,71 @@ async def test_summary_job_empty_response_does_not_touch_existing_generated_at()
 
         mock_repo.upsert.assert_not_called()
         assert not any("update book_summaries" in s for s in executed_stmts)
+
+
+@pytest.mark.asyncio
+async def test_summary_job_routes_to_batch_api_when_enabled():
+    ctx = {"redis": AsyncMock(), "worker_id": "test_worker"}
+    book_id = "test-batch-book"
+
+    mock_session = AsyncMock()
+    mock_batch_job = MagicMock()
+
+    with (
+        patch("app.db.session.async_session_factory") as mock_session_factory,
+        patch(
+            "services.worker.jobs.summary_job.SystemConfigsRepository.get_value",
+            new_callable=AsyncMock,
+        ) as mock_get_value,
+        patch(
+            "services.worker.jobs.summary_job.submit_batch_summary_job",
+            new_callable=AsyncMock,
+            return_value=[mock_batch_job],
+        ) as mock_submit_batch,
+        patch(
+            "services.worker.jobs.summary_job.build_text_chain"
+        ) as mock_build_text_chain,
+    ):
+        mock_session_factory.return_value.__aenter__.return_value = mock_session
+        mock_get_value.side_effect = lambda key, default=None: {
+            "summary_batch_enabled": "true",
+        }.get(key, default)
+
+        await summary_job(ctx, book_id, force=True)
+
+        mock_submit_batch.assert_awaited_once_with(mock_session, [book_id], force=True)
+        mock_build_text_chain.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_summary_job_skips_when_already_in_latest_format_unless_forced():
+    ctx = {"redis": AsyncMock(), "worker_id": "test_worker"}
+    book_id = "already-latest-book"
+
+    latest_summary = (
+        "1. ئومۇمىي بايان:\nتولۇق بايان.\n\n"
+        "2. تەپسىلىي مەزمۇنى:\nتەپسىلىي ۋەقەلىك.\n\n"
+        "3. ئاساسلىق ئىدىيە ۋە تېمىلار:\n- **ئىدىيە:** تەھلىل."
+    )
+
+    mock_session = AsyncMock()
+    mock_existing_res = MagicMock()
+    mock_existing_res.scalar_one_or_none.return_value = latest_summary
+    mock_session.execute.return_value = mock_existing_res
+
+    with (
+        patch("app.db.session.async_session_factory") as mock_session_factory,
+        patch(
+            "services.worker.jobs.summary_job.submit_batch_summary_job",
+            new_callable=AsyncMock,
+        ) as mock_submit_batch,
+        patch(
+            "services.worker.jobs.summary_job.build_text_chain"
+        ) as mock_build_text_chain,
+    ):
+        mock_session_factory.return_value.__aenter__.return_value = mock_session
+
+        await summary_job(ctx, book_id, force=False)
+
+        mock_submit_batch.assert_not_called()
+        mock_build_text_chain.assert_not_called()

@@ -939,3 +939,33 @@ def is_title_cover_page(
         return False
 
     return True
+
+
+_TOC_PIPE_CELL_ROW_RE = re.compile(
+    r"^(\s*)\|([^|]+)\|(\s*(?:[\(\)\[\]\{\}（）［］]+\s*)?[0-9\u0660-\u0669\u06F0-\u06F9]{1,4}(?:\s*[\(\)\[\]\{\}（）［］]+)?\s*)(\|?\s*)$"
+)
+_TOC_CELL_LEADER_RUN_RE = re.compile(r"[.·•∙⋅․﹒｡_]{2,}|…+")
+_TOC_CELL_EDGE_DOTS_RE = re.compile(r"^[.·•∙⋅․﹒｡…_\s]+|[.·•∙⋅․﹒｡…_\s]+$")
+
+
+def clean_toc_pipe_row_leaders(text: str) -> str:
+    """Strip printed dot/underscore leaders from the title cell of `| Title ... | Page |` ToC rows."""
+    if not text or "|" not in text:
+        return text
+    out_lines: list[str] = []
+    for line in text.split("\n"):
+        m = _TOC_PIPE_CELL_ROW_RE.match(line)
+        if not m:
+            out_lines.append(line)
+            continue
+        lead_ws, raw_title, page_cell, tail_pipe = m.groups()
+        cleaned = _TOC_CELL_LEADER_RUN_RE.sub(" ", raw_title)
+        cleaned = " ".join(cleaned.split())
+        cleaned = _TOC_CELL_EDGE_DOTS_RE.sub("", cleaned)
+        if not cleaned:
+            out_lines.append(line)
+            continue
+        has_closing_pipe = "|" in tail_pipe
+        end_pipe = " |" if has_closing_pipe else ""
+        out_lines.append(f"{lead_ws}| {cleaned} | {page_cell.strip()}{end_pipe}")
+    return "\n".join(out_lines)

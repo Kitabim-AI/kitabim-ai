@@ -83,8 +83,23 @@ function getFeatureGroupForKey(key: string): FeatureGroupInfo {
   return FEATURE_GROUPS.find(g => g.id === 'sys') || FEATURE_GROUPS[0];
 }
 
+const SPOTLIGHT_CATEGORIES_KEY = 'sys_library_spotlight_categories';
+const MAX_SPOTLIGHT_CATEGORIES = 5;
+
+function parseCategoryList(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    }
+  } catch {
+    // ignore malformed JSON
+  }
+  return [];
+}
+
 function isJsonConfig(key: string, value: string): boolean {
-  if (key === 'sys_llm_model_pricing') return true;
+  if (key === 'sys_llm_model_pricing' || key === SPOTLIGHT_CATEGORIES_KEY) return true;
   const trimmed = value.trim();
   return (
     (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
@@ -117,6 +132,12 @@ export function SystemConfigPanel() {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [editDescription, setEditDescription] = useState('');
+
+  // Spotlight category picker states
+  const [availableCategories, setAvailableCategories] = useState<string[]>([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categorySearch, setCategorySearch] = useState('');
 
   // Create states
   const [isCreating, setIsCreating] = useState(false);
@@ -287,9 +308,42 @@ export function SystemConfigPanel() {
   };
 
 
+  const loadAvailableCategories = async () => {
+    if (categoriesLoaded || categoriesLoading) return;
+    try {
+      setCategoriesLoading(true);
+      const response = await authFetch('/api/books/top-categories?limit=200');
+      if (response.ok) {
+        const data = await response.json();
+        setAvailableCategories(Array.isArray(data.categories) ? data.categories : []);
+        setCategoriesLoaded(true);
+      }
+    } catch (err) {
+      console.error('Failed to load book categories:', err);
+    } finally {
+      setCategoriesLoading(false);
+    }
+  };
+
+  const toggleSpotlightCategory = (cat: string) => {
+    const current = parseCategoryList(editValue);
+    let next: string[];
+    if (current.includes(cat)) {
+      next = current.filter((c) => c !== cat);
+    } else {
+      if (current.length >= MAX_SPOTLIGHT_CATEGORIES) return;
+      next = [...current, cat];
+    }
+    setEditValue(JSON.stringify(next));
+  };
+
   const startEdit = (config: SystemConfig) => {
     setEditingKey(config.key);
-    if (isJsonConfig(config.key, config.value)) {
+    if (config.key === SPOTLIGHT_CATEGORIES_KEY) {
+      setEditValue(JSON.stringify(parseCategoryList(config.value)));
+      setCategorySearch('');
+      loadAvailableCategories();
+    } else if (isJsonConfig(config.key, config.value)) {
       setEditValue(tryFormatJson(config.value));
     } else {
       setEditValue(config.value);
@@ -301,6 +355,7 @@ export function SystemConfigPanel() {
     setEditingKey(null);
     setEditValue('');
     setEditDescription('');
+    setCategorySearch('');
   };
 
   const getGroupCount = (groupId: FeatureGroup) => {
@@ -584,7 +639,7 @@ export function SystemConfigPanel() {
                   type="text"
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="Describe the purpose of this configuration..."
+                  placeholder={t('admin.systemConfig.descriptionPlaceholder')}
                   className="w-full px-5 py-4 border-2 border-slate-100 dark:border-slate-800 rounded-2xl bg-slate-50/50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-550 outline-none focus:ring-4 focus:ring-[#0369a1]/10 dark:focus:ring-[#38bdf8]/10 focus:border-[#0369a1] dark:focus:border-[#38bdf8] transition-all text-left"
                   dir="ltr"
                   data-latin="true"
@@ -723,7 +778,100 @@ export function SystemConfigPanel() {
                     </td>
                       <td className="px-3 md:px-6 py-4 md:py-6">
                         {editingKey === config.key ? (
-                          isJsonConfig(config.key, editValue) ? (
+                          config.key === SPOTLIGHT_CATEGORIES_KEY ? (() => {
+                            const selectedCats = parseCategoryList(editValue);
+                            const filteredCats = availableCategories.filter((cat) =>
+                              cat.toLowerCase().includes(categorySearch.trim().toLowerCase())
+                            );
+                            return (
+                              <div className="space-y-2.5 min-w-[260px] max-w-md" dir="auto">
+                                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                  <span>
+                                    {t('admin.systemConfig.spotlightCategories.selectedCount', {
+                                      count: selectedCats.length,
+                                      max: MAX_SPOTLIGHT_CATEGORIES,
+                                    })}
+                                  </span>
+                                  {selectedCats.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditValue('[]')}
+                                      className="text-[#0369a1] dark:text-[#38bdf8] hover:underline cursor-pointer"
+                                    >
+                                      {t('admin.systemConfig.spotlightCategories.clearAll')}
+                                    </button>
+                                  )}
+                                </div>
+
+                                {selectedCats.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {selectedCats.map((cat) => (
+                                      <span
+                                        key={cat}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 text-xs font-medium uyghur-text"
+                                      >
+                                        <span>{cat}</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleSpotlightCategory(cat)}
+                                          className="hover:opacity-75 cursor-pointer"
+                                          aria-label={`Remove ${cat}`}
+                                        >
+                                          <X size={12} />
+                                        </button>
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="text-xs italic text-slate-400 dark:text-slate-500 uyghur-text">
+                                    {t('admin.systemConfig.spotlightCategories.autoFallback')}
+                                  </div>
+                                )}
+
+                                <input
+                                  type="text"
+                                  value={categorySearch}
+                                  onChange={(e) => setCategorySearch(e.target.value)}
+                                  placeholder={t('admin.systemConfig.spotlightCategories.searchPlaceholder')}
+                                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-xs uyghur-text"
+                                />
+
+                                <div className="max-h-40 overflow-y-auto custom-scrollbar border border-slate-200 dark:border-slate-800 rounded-xl p-2 bg-slate-50/60 dark:bg-slate-950/60 flex flex-wrap gap-1.5">
+                                  {categoriesLoading ? (
+                                    <span className="text-xs text-slate-400 px-1">
+                                      {t('admin.systemConfig.spotlightCategories.loading')}
+                                    </span>
+                                  ) : filteredCats.length === 0 ? (
+                                    <span className="text-xs text-slate-400 px-1">
+                                      {t('admin.systemConfig.spotlightCategories.noMatch')}
+                                    </span>
+                                  ) : (
+                                    filteredCats.map((cat) => {
+                                      const isSelected = selectedCats.includes(cat);
+                                      const isMaxed = !isSelected && selectedCats.length >= MAX_SPOTLIGHT_CATEGORIES;
+                                      return (
+                                        <button
+                                          key={cat}
+                                          type="button"
+                                          disabled={isMaxed}
+                                          onClick={() => toggleSpotlightCategory(cat)}
+                                          className={`px-2.5 py-1 rounded-lg text-xs border transition-colors uyghur-text ${
+                                            isSelected
+                                              ? 'bg-[#0369a1]/15 dark:bg-[#38bdf8]/20 border-[#0369a1] dark:border-[#38bdf8] text-[#0369a1] dark:text-[#38bdf8] font-semibold cursor-pointer'
+                                              : isMaxed
+                                                ? 'bg-white/50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 text-slate-400 opacity-50 cursor-not-allowed'
+                                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#0369a1] dark:hover:border-[#38bdf8] cursor-pointer'
+                                          }`}
+                                        >
+                                          {cat}
+                                        </button>
+                                      );
+                                    })
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })() : isJsonConfig(config.key, editValue) ? (
                             <textarea
                               value={editValue}
                               onChange={(e) => setEditValue(e.target.value)}
@@ -743,7 +891,28 @@ export function SystemConfigPanel() {
                             />
                           )
                         ) : (
-                          isJsonConfig(config.key, config.value) ? (
+                          config.key === SPOTLIGHT_CATEGORIES_KEY ? (() => {
+                            const selectedCats = parseCategoryList(config.value);
+                            if (selectedCats.length === 0) {
+                              return (
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs uyghur-text">
+                                  {t('admin.systemConfig.spotlightCategories.autoFallback')}
+                                </span>
+                              );
+                            }
+                            return (
+                              <div className="flex flex-wrap gap-1.5" dir="auto">
+                                {selectedCats.map((cat) => (
+                                  <span
+                                    key={cat}
+                                    className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/15 text-[#0369a1] dark:text-[#38bdf8] text-xs font-medium uyghur-text"
+                                  >
+                                    {cat}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })() : isJsonConfig(config.key, config.value) ? (
                             <pre className="font-mono text-xs bg-slate-100/70 dark:bg-slate-800/70 p-2 rounded-lg max-h-28 overflow-y-auto custom-scrollbar text-slate-700 dark:text-slate-300 break-all whitespace-pre-wrap">
                               {tryFormatJson(config.value)}
                             </pre>
@@ -766,7 +935,7 @@ export function SystemConfigPanel() {
                           />
                         ) : (
                           <span className="text-xs md:text-sm text-[#94a3b8] dark:text-slate-400">
-                            {config.description || <em className="opacity-50">No description</em>}
+                            {config.description || <em className="opacity-50">{t('admin.systemConfig.noDescription')}</em>}
                           </span>
                         )}
                       </td>

@@ -19,7 +19,7 @@
     "edit": "تەھرىرلەش",
     "close": "تاقاش",
     "back": "قايتىش",
-    "more": "More",
+    "more": "تېخىمۇ كۆپ",
     "search": "ئىزدەش",
     "download": "چۈشۈرۈش",
     "filter": "سۈزگۈچ",
@@ -77,7 +77,12 @@
     "retryStartedSuccess": "{{count}} بەتنى قايتا سىناش باشلاندى.",
     "reprocessStarted": "قايتا بىر تەرەپ قىلىش باشلاندى.",
     "autoCorrectStarted": "كىتابنى ئاپتوماتىك تۈزىتىش باشلاندى.",
-    "enterContent": "مەزمۇننى كىرگۈزۈڭ..."
+    "enterContent": "مەزمۇننى كىرگۈزۈڭ...",
+    "clearFilter": "ئىزدەشنى تازىلاش",
+    "noResults": "ھېچقانداق نەتىجە تېپىلمىدى",
+    "retryFailedError": "قايتا سىناش مەغلۇپ بولدى.",
+    "suspended": "توقتىتىلغان",
+    "untitled": "نامسىز كىتاب"
   },
   "book": {
     "volume": "{{volume}}-توم",
@@ -177,7 +182,8 @@
       "known": "\"{{word}}\" نىڭ ئىملاسى توغرا.",
       "unknown": "\"{{word}}\" ئىملا لۇغىتىدىن تېپىلمىدى.",
       "suggestions": "ئوخشىشىپ كېتىدىغان ئىملا تەكلىپلىرى"
-    }
+    },
+    "backspaceKey": "ئۆچۈرۈش"
   },
   "library": {
     "title": "كىتابىم كۇتۇپخانىسى",
@@ -194,9 +200,78 @@
     "loadingMore": "تېخىمۇ كۆپ كىتاب بايقالدى...",
     "searchPlaceholder": "كىتاب ئىزدەش...",
     "tabs": {
+      "discover": "كۆرگەزمە",
       "allBooks": "بارلىق كىتابلار",
       "reading": "ئوقۇۋاتقانلىرىم",
       "bookmarks": "خەتكۈشلەر"
+    },
+    "showcase": {
+      "featuredBadge": "نادىر ئەسەر",
+      "topRankBadge": "ئەڭ كۆپ ئوقۇلغان #{{rank}}",
+      "readNow": "ئوقۇش",
+      "askAi": "زېرەكچاقتىن سوراش",
+      "moreInfo": "قىسقىچە مەزمۇنى",
+      "pauseCarousel": "توقتىتىش",
+      "playCarousel": "داۋاملاشتۇرۇش",
+      "addBookmark": "خەتكۈشكە ساقلاش",
+      "bookmarked": "ساقلاندى",
+      "newBadge": "يېڭى",
+      "addedToday": "بۈگۈن",
+      "addedYesterday": "تۈنۈگۈن",
+      "addedDaysAgo": "{{days}} كۈن بۇرۇن",
+      "readTimeHours": "~{{hours}} سائەتلىك ئوقۇش",
+      "viewsCount": "{{count}} قېتىم ئوقۇلدى",
+      "seeAll": "ھەممىسىنى كۆرۈش",
+      "backToDiscover": "قايتىش",
+      "filterByCategory": "تۈرلەر",
+      "browseCategories": "بارلىق تۈرلەر",
+      "searchCategoriesPlaceholder": "تۈر نامى بويىچە ئىزدەش...",
+      "sortCategoriesCount": "كىتاب سانى",
+      "sortCategoriesAlpha": "ئېلىپبە",
+      "noCategoriesFound": "ماس كېلىدىغان تۈر تېپىلمىدى",
+      "allCategories": "ھەممىسى",
+      "searchInLibrary": "كىتاب نامى، ئاپتورى ياكى تۈرى بويىچە كىتاب ئىزدەڭ...",
+      "sortBy": "تىزىش:",
+      "sortNewest": "ئەڭ يېڭى قوشۇلغان",
+      "sortMostViewed": "ئەڭ كۆپ ئوقۇلغان",
+      "sortShortest": "بەت سانى (ئازدىن كۆپكە)",
+      "sortTitle": "ئېلىپبە تەرتىپى",
+      "previousSlide": "ئالدىنقىسى",
+      "nextSlide": "كېيىنكىسى",
+      "slidePosition": "{{current}} / {{total}}",
+      "continueReadingTitle": "ئوقۇشنى داۋاملاشتۇرۇش",
+      "continueReadingSub": "ئالدىنقى قېتىم توختىغان بېتىڭىزدىن باشلاڭ",
+      "resumeAtPage": "{{page}}-بەتتىن داۋاملاشتۇرۇش",
+      "pageProgress": "{{current}} / {{total}} بەت ({{pct}}%)",
+      "mostViewedTitle": "ئەڭ كۆپ ئوقۇلغان 10 كىتاب",
+      "mostViewedSub": "كىتابىم ئوقۇرمەنلىرى ئەڭ كۆپ ئوقۇغان نادىر ئەسەرلەر",
+      "recentlyAddedTitle": "يېڭى قوشۇلغان كىتابلار",
+      "recentlyAddedSub": "يېقىندا رەقەملەشتۈرۈلۈپ سىستېمىغا قوشۇلغان يېڭى ئەسەرلەر",
+      "aiTrendingTitle": "زېرەكچاقتا ئەڭ كۆپ سورالغان كىتابلار",
+      "aiTrendingSub": "ئوقۇرمەنلەر سۈنئىي ئىدراكتىن ئەڭ كۆپ سوئال سورىغان مەنبەلەر",
+      "aiQuestionsCount": "{{count}} سوئال",
+      "askThisQuestion": "زېرەكچاقتىن سوراش",
+      "collectionsTitle": "كۆپ توملۇق ئەسەرلەر ۋە ئاپتورلار توپلىمى",
+      "collectionsSub": "يۈرۈشلۈك ئەسەرلەر ۋە مەشھۇر قەلەمكەشلەرنىڭ ئەسەرلەر مەجمۇئەسى",
+      "seriesBadge": "{{count}} توملۇق يۈرۈشلۈك",
+      "authorCollectionBadge": "{{count}} پارچە ئەسەر",
+      "exploreCollection": "توپلامنى كۆرۈش",
+      "categoryRowSub": "«{{category}}» تۈرىدىكى ئەڭ كۆپ ئوقۇلغان ئەسەرلەر ({{count}} پارچە)",
+      "quickReadsTitle": "قىسقا ھەپتە ئاخىرى ئوقۇشلۇقلىرى",
+      "quickReadsSub": "200 بەتتىن تۆۋەن، قىسقا ۋاقىتتا ئوقۇپ تۈگەتكىلى بولىدىغان ئەسەرلەر",
+      "modalSummaryTab": "قىسقىچە مەزمۇنى",
+      "modalAskTab": "زېرەكچاقتىن سوراش",
+      "modalGraphTab": "بىلىم گىرافى ۋە مۇناسىۋەتلىك كىتابلار",
+      "modalAskHint": "بۇ كىتاب مەزمۇنىدىن زېرەكچاققا بىۋاسىتە سوئال سوراڭ:",
+      "modalAskPlaceholder": "مەسىلەن: بۇ كىتابنىڭ يادرولۇق ئىدىيەسى نېمە؟",
+      "modalOpenBookChat": "كىتابنى ئېچىپ سۆھبەتلىشىش",
+      "modalSamplePrompts": "تەۋسىيە سوئاللار:",
+      "modalSampleQ1": "بۇ كىتابنىڭ ئاساسىي مەزمۇنى ۋە قۇرۇلمىسى قانداق؟",
+      "modalSampleQ2": "ئەسەردىكى ئەڭ مۇھىم تارىخىي ياكى ئىلمىي نۇقتىلار قايسىلار؟",
+      "modalSampleQ3": "ئاپتورنىڭ يادرولۇق كۆز قارىشىنى خۇلاسىلەپ بېرىڭ.",
+      "modalGraphEntities": "بىلىم گىرافىدىكى مۇناسىۋەتلىك ئۇقۇم ۋە شەخسلەر",
+      "modalNoGraphEntities": "بۇ كىتاب ئۈچۈن بىلىم گىرافى نۇقتىلىرى تېخى چىقىرىلمىغان.",
+      "modalSimilarBooks": "مۇناسىۋەتلىك ئوخشاش تۈردىكى كىتابلار"
     },
     "readingHistory": {
       "searchPlaceholder": "ئوقۇغان كىتابلىرىڭىزدىن ئىزدەڭ...",
@@ -213,7 +288,8 @@
       "continueReading": "داۋاملىق ئوقۇش",
       "lastRead": "ئەڭ ئاخىرقى ئوقۇلغىنى",
       "bookmarksCount": "خەتكۈش"
-    }
+    },
+    "subtitle": "كىتابىم سېستىمىسىدىكى بارلىق خەزىنىلەر"
   },
   "bookCard": {
     "public": "ئاشكارا",
@@ -376,7 +452,8 @@
     },
     "guestLimitTitle": "داۋاملىق ئوقۇش ئۈچۈن سېستىمىغا كىرىڭ",
     "guestLimitDesc": "كىتابنىڭ بارلىق بەتلىرىنى ئوقۇش ۋە تولۇق ئىقتىدارلاردىن پايدىلىنىش ئۈچۈن سېستىمىغا كىرىڭ",
-    "guestLimitNotification": "كىتابنىڭ بارلىق بەتلىرىنى ئوقۇش ۋە تولۇق ئىقتىدارلاردىن پايدىلىنىش ئۈچۈن سېستىمىغا كىرىڭ"
+    "guestLimitNotification": "كىتابنىڭ بارلىق بەتلىرىنى ئوقۇش ۋە تولۇق ئىقتىدارلاردىن پايدىلىنىش ئۈچۈن سېستىمىغا كىرىڭ",
+    "exitFullscreen": "تولۇق ئېكراندىن چىقىش"
   },
   "admin": {
     "title": "باشقۇرۇش",
@@ -412,7 +489,8 @@
       "avgAnswerRelevanceNoData": "ئوتتۇرىچە مۇناسىۋەتلىك قىممىتى — ھېسابلانمىدى",
       "avgContextPrecision": "ئوتتۇرىچە ئېنىقلىق قىممىتى",
       "avgContextPrecisionNoData": "ئوتتۇرىچە ئېنىقلىق قىممىتى — ھېسابلانمىدى",
-      "ragStatsUnavailable": "RAG ستاتىستىكىسى تېپىلمىدى ({{status}})"
+      "ragStatsUnavailable": "RAG ستاتىستىكىسى تېپىلمىدى ({{status}})",
+      "loadError": "ستاتىستىكىنى يۈكلەشتە خاتالىق كۆرۈلدى"
     },
     "contacts": {
       "title": "ئالاقىلىشىش ئۇچۇرلىرى",
@@ -468,7 +546,7 @@
       "answerCost": "جاۋاب تەننەرقى: {{tokens}}، {{cost}} توكېن",
       "colDate": "ۋاقتى",
       "colShowOnHome": "ئاشكارلاش",
-      "scopeGlobal": "ئومۇمى",
+      "scopeGlobal": "ئاممىباب",
       "scopeBook": "كىتاب",
       "showOnHome": "ئاشكارلاش",
       "hideFromHome": "يوشۇرۇش",
@@ -485,7 +563,9 @@
       "noAnswer": "تېخى ھېچقانداق جاۋاب قايتۇرۇلمىغان ياكى ساقلانمىغان.",
       "copyAnswer": "جاۋابنى كۆچۈرۈش",
       "copied": "كۆچۈرۈلدى",
-      "viewDetails": "تەپسىلاتىنى كۆرۈش"
+      "viewDetails": "تەپسىلاتىنى كۆرۈش",
+      "feedbackPositive": "ئىجابىي",
+      "feedbackNegative": "سەلبىي"
     },
     "pipeline": {
       "ocr": "OCR",
@@ -548,7 +628,8 @@
       "uploadFirst": "ئەڭ ئاۋۋال كىتاب يوللاڭ.",
       "noResults": "ئىزدىگىنىڭىز تېپىلمىدى.",
       "tryDifferent": "باشقا ئاتالغۇ بىلەن قايتا ئىزدەپ باقسىڭىز.",
-      "refreshStats": "ستاتىستىكا يېڭىلاش"
+      "refreshStats": "ستاتىستىكا يېڭىلاش",
+      "reprocessStep": "قايتا ئىشلەش قەدەملىرى"
     },
     "categories": {
       "title": "تۈرلەر",
@@ -581,6 +662,7 @@
       "editors": "تەھرىرلەر",
       "readers": "ئوقۇرمەنلەر",
       "user": "ئابونت",
+      "provider": "كىرىش ئۇسۇلى",
       "role": "رولى",
       "status": "ھالىتى",
       "joinedDate": "قوشۇلغان ۋاقتى",
@@ -608,6 +690,14 @@
       "empty": "سەپلىمە تېپىلمىدى",
       "emptyDescription": "تۇنجى سەپلىمىڭىزنى قۇرۇڭ",
       "invalidJson": "JSON فورماتى خاتا: {{error}}",
+      "spotlightCategories": {
+        "autoFallback": "ئاپتوماتىك (ئالدىنقى 5 سەھىپە)",
+        "selectedCount": "{{count}} / {{max}} تاللاندى",
+        "clearAll": "ئاپتوماتىكقا قايتۇرۇش",
+        "searchPlaceholder": "سەھىپە ئىزدەش...",
+        "loading": "سەھىپىلەر يۈكلىنىۋاتىدۇ...",
+        "noMatch": "ماس كېلىدىغان سەھىپە تېپىلمىدى"
+      },
       "circuitBreaker": {
         "title": "LLM ئۇلانما ھالىتى",
         "overallStatus": "نۆۋەتتىكى ھالىتى",
@@ -628,7 +718,9 @@
           "open": "ئۈزۈلگەن",
           "half_open": "يېرىم ئۇلانغان"
         }
-      }
+      },
+      "descriptionPlaceholder": "بۇ سەپلىمىنىڭ رولىنى چۈشەندۈرۈڭ...",
+      "noDescription": "ئىزاھات يوق"
     },
     "autoCorrectRules": {
       "title": "ئاپتوماتىك تۈزىتىش قائىدىلىرى",
@@ -648,7 +740,8 @@
         "active": "ئاكتىپ قائىدىلەر",
         "applied": "ئىشلىتىلىشى",
         "pending": "كۈتۈۋاتىدۇ"
-      }
+      },
+      "error": "قائىدىلەرنى يۈكلەشتە خاتالىق كۆرۈلدى"
     },
     "words": {
       "title": "ئىملا لۇغىتى",
@@ -683,7 +776,7 @@
       "searchPlaceholder": "تارىخ لۇغىتىدىن ئىزدەڭ...",
       "totalEntries": "جەمئىي {{count}} ئاتالغۇ",
       "entryNotFound": "ماس كېلىدىغان ئاتالغۇ تېپىلمىدى.",
-      "transliteration": "Romanization",
+      "transliteration": "لاتىنچە يېزىلىشى",
       "confirmDelete": "«{{word}}» دېگەن ئاتالغۇنى لۇغەتتىن راستىنلا ئۆچۈرەمسىز؟",
       "deleteSuccess": "ئاتالغۇ لۇغەتتىن مۇۋەپپەقىيەتلىك ئۆچۈرۈلدى.",
       "deleteError": "ئاتالغۇنى لۇغەتتىن ئۆچۈرەلمىدى.",
@@ -815,7 +908,10 @@
         "emptyPage": "(بوش بەت)",
         "cleanedNoiseTag": "[تازىلاندى]"
       }
-    }
+    },
+    "systemConfigLabel": "سېستىما سەپلىمىسى",
+    "unauthorized": "كىرىش ھوقۇقى يوق",
+    "unauthorizedMessage": "بۇ بەتنى زىيارەت قىلىش ئۈچۈن باشقۇرغۇچى ھېساباتى بىلەن كىرىڭ."
   },
   "spellCheck": {
     "title": "كىتابىم كوررېكتورى",
@@ -831,7 +927,7 @@
     "noErrors": "{{page}}-بەتتە ئىملا خاتالىقى بايقالمىدى!",
     "noErrorsDetail": "بۇ بەتتىكى تېكىستلەردە ئىملا خاتالىقى بايقالمىدى.",
     "suggestion": "تەۋسىيە قىلىنغان يېزىلىشى",
-    "confidenceLabel": "Confidence: {{percent}}%",
+    "confidenceLabel": "ئىشەنچلىكلىكى: {{percent}}%",
     "ignore": "خاتا ئەمەس",
     "applied": "تۈزىتىلدى",
     "ignored": "ئۆزگەرمىدى",
@@ -896,7 +992,8 @@
     "reviewSamplePage": "مىسال كىتاب ۋە بەت",
     "readyTitle": "ئىملا تەكشۈرۈشنى باشلاش",
     "readyDetail": "سىستېما تېخى بىر تەرەپ قىلىنمىغان كىتابلارنى ئاپتوماتىك تاللاپ چىقىدۇ.",
-    "startAction": "باشلاش"
+    "startAction": "باشلاش",
+    "runCheck": "ئىملا تەكشۈرۈشنى باشلاش"
   },
   "suggestions": {
     "title": "تۈر",
@@ -1290,7 +1387,10 @@
       "reviewApproved": "تەستىقلاندى.",
       "reviewRejected": "رەت قىلىندى.",
       "reviewActionError": "قارارنى خاتىرىلىيەلمىدى."
-    }
+    },
+    "zoomIn": "چوڭايتىش",
+    "zoomOut": "كىچىكلىتىش",
+    "resetView": "ئەسلىگە قايتۇرۇش"
   },
   "quran": {
     "title": "قۇرئان كەرىم",

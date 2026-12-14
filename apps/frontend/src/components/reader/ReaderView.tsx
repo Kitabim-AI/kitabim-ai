@@ -52,6 +52,8 @@ export const ReaderView: React.FC = () => {
     bookActions,
     setModal,
     setIsReaderFullscreen,
+    readerInitialMobileTab = 'reader',
+    setReaderInitialMobileTab,
     fontSize,
     setFontSize,
     openChunkInspector,
@@ -65,9 +67,10 @@ export const ReaderView: React.FC = () => {
   const { bookmarks, create: createBookmark, rename: renameBookmark, remove: removeBookmark } = useBookmarks(selectedBook.id);
   const isGuest = !isAuthenticated;
   const isGuestOrReader = !isAuthenticated || (user?.role === 'reader');
-  const usesArabicReaderFont = (selectedBook.categories || []).some(
-    (category) => normalizeReaderCategory(category) === 'ئەرەبچە'
-  );
+  const usesArabicReaderFont = (selectedBook.categories || []).some((category) => {
+    const normalized = normalizeReaderCategory(category);
+    return normalized === 'قۇرئان ۋە تەپسىر' || normalized === 'ئەرەبچە';
+  });
   const readerContentFontFamily = usesArabicReaderFont ? '"Adobe Arabic", serif' : undefined;
   const readerContentFontClassName = usesArabicReaderFont ? 'reader-font-adobe' : undefined;
 
@@ -98,7 +101,7 @@ export const ReaderView: React.FC = () => {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMorePages, setHasMorePages] = useState(true);
   const [isFetchingContent, setIsFetchingContent] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'reader' | 'chat'>('reader');
+  const [mobileTab, setMobileTab] = useState<'reader' | 'chat'>(readerInitialMobileTab);
   const [showBookmarksDrawer, setShowBookmarksDrawer] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showFontSlider, setShowFontSlider] = useState(false);
@@ -147,7 +150,11 @@ export const ReaderView: React.FC = () => {
   }, [selectedBook.id, usesArabicReaderFont, setFontSize]);
 
   useEffect(() => {
-    setMobileTab('reader');
+    setMobileTab(readerInitialMobileTab);
+    if (readerInitialMobileTab === 'chat') {
+      setIsSidebarCollapsed(false);
+      setReaderInitialMobileTab?.('reader');
+    }
     document.querySelector('main')?.scrollTo({ top: 0, behavior: 'instant' });
   }, [selectedBook.id]);
 
@@ -519,9 +526,10 @@ export const ReaderView: React.FC = () => {
             <button
               onClick={() => setIsFullscreen(false)}
               className="absolute top-4 left-4 z-20 p-2.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm text-[#0369a1] dark:text-[#38bdf8] hover:bg-white dark:hover:bg-slate-800 rounded-2xl shadow-lg border border-[#0369a1]/10 dark:border-[#38bdf8]/10 transition-all"
-              title="Exit fullscreen"
+              aria-label={t('reader.exitFullscreen')}
+              title={t('reader.exitFullscreen')}
             >
-              <Minimize2 size={20} />
+              <Minimize2 size={20} aria-hidden="true" />
             </button>
           )}
           {/* Header Ribbon */}

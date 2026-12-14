@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import List, Optional
 from datetime import datetime, UTC
 
@@ -11,6 +12,12 @@ from app.db.models import RAGEvaluation
 from app.db.repositories.base_repository import BaseRepository
 
 MIN_SAMPLE_EVAL_SCORE = 0.8
+MIN_VERIFIED_CACHE_SCORE = 0.85
+
+_DEICTIC_PAGE_QUERY_RE = re.compile(
+    r"(?:بۇ\s*بەت|مۇشۇ\s*بەت|ھازىرقى\s*بەت|ئوقۇۋاتقان\s*بەت|\bthis\s+page\b|\bcurrent\s+page\b)",
+    re.IGNORECASE,
+)
 
 
 def is_qualifying_sample_answer(
@@ -305,6 +312,59 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         fallback_res = await self.session.execute(fallback_stmt)
         row = fallback_res.scalar_one_or_none()
         return row if is_qualifying_sample_answer(row, min_score=min_score) else None
+
+    async def get_qualifying_cached_evaluation(
+        self,
+        *,
+        question: str,
+        is_global: bool,
+        book_id: Optional[str] = None,
+        category_filter: Optional[List[str]] = None,
+        min_score: float = MIN_VERIFIED_CACHE_SCORE,
+    ) -> Optional[RAGEvaluation]:
+        """Look up a verified first-turn `RAGEvaluation` matching exact normalized
+        question + scope (`is_global`, `book_id`, `category_filter`) with all
+        judge scores >= `min_score` (default 85%) and no negative user feedback.
+
+        Never caches deictic current-page questions or turns that executed
+        `get_current_page`.
+        """
+        normalized_q = " ".join((question or "").strip().split())
+        if not normalized_q or _DEICTIC_PAGE_QUERY_RE.search(normalized_q):
+            return None
+
+        conditions = [
+            RAGEvaluation.is_first_turn.is_(True),
+            RAGEvaluation.eval_status == "completed",
+            RAGEvaluation.is_global.is_(bool(is_global)),
+            (RAGEvaluation.user_feedback.is_(None))
+            | (RAGEvaluation.user_feedback != "down"),
+            func.regexp_replace(func.trim(RAGEvaluation.question), r"\s+", " ", "g")
+            == normalized_q,
+        ]
+        if is_global:
+            conditions.append(RAGEvaluation.book_id.is_(None))
+        else:
+            if not book_id:
+                return None
+            conditions.append(RAGEvaluation.book_id == book_id)
+
+        stmt = (
+            select(RAGEvaluation)
+            .where(*conditions)
+            .order_by(RAGEvaluation.ts.desc())
+            .limit(5)
+        )
+        res = await self.session.execute(stmt)
+        target_cats = list(category_filter or [])
+        for row in res.scalars().all():
+            if "get_current_page" in (row.tools_called or []):
+                continue
+            if list(row.category_filter or []) != target_cats:
+                continue
+            if is_qualifying_sample_answer(row, min_score=min_score):
+                return row
+        return None
 
     async def resolve_sample_used_book_ids(self, eval_row: RAGEvaluation) -> List[str]:
         """Recover used_book_ids for a cached RAGEvaluation from its linked

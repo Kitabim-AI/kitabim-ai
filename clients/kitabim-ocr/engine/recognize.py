@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -36,12 +37,18 @@ from engine.config import (
     get_configured_max_retries,
     get_configured_page_timeout,
     get_configured_zoom_factor,
+    get_putuk_line_detector_mode,
+    get_putuk_tiebreak_model,
     is_bleed_through_suppression_enabled,
     is_dot_enhancement_enabled,
+    is_putuk_fusion_enabled,
+    is_putuk_llm_tiebreak_enabled,
+    is_putuk_paragraph_recovery_enabled,
 )
 from engine.line_ends import text_ends_with_hyphen
 from engine.text_cleanup import (
     add_word_spans,
+    clean_toc_pipe_row_leaders,
     clean_uyghur_text,
     extract_standalone_page_number,
     has_repeated_word_span,
@@ -50,12 +57,22 @@ from engine.text_cleanup import (
     is_hallucinated_arabic_block,
     is_hallucinated_ghost_text,
     is_isolated_page_number,
+    is_toc_page,
+    normalize_uyghur_chars,
     strip_page_numbers_with_capture,
 )
 
 logger = logging.getLogger("kitabim_ocr_client.engine.recognize")
 
 OCR_ENGINE_VERSION = "surya-2.5-v2"
+PUTUK_FUSION_OCR_VERSION = f"{OCR_ENGINE_VERSION}+putuk-2.1"
+
+
+def get_effective_ocr_version() -> str:
+    """Return the active OCR version string reflecting inline Pütük fusion state."""
+    if is_putuk_fusion_enabled():
+        return PUTUK_FUSION_OCR_VERSION
+    return OCR_ENGINE_VERSION
 
 
 @dataclass
@@ -66,7 +83,12 @@ class PageOcrResult:
 
 
 _LAST_SYNC_META: dict[int, tuple[int | None, int | None]] = {}
+_LAST_SYNC_REGIONS: dict[int, list[tuple[float, float, float, float]]] = {}
+_LAST_IMAGE_REGIONS: dict[int, list[tuple[float, float, float, float]]] = {}
 _LAST_PAGE_OCR_META: dict[int, PageOcrResult] = {}
+_PUTUK_ALIGNER_LOCK = threading.Lock()
+_PUTUK_ALIGNER_CACHE: tuple[int, int, Any] | None = None
+_PUTUK_SURYA_LINE_ADAPTER: Any = None
 
 
 def pop_last_page_ocr_meta(page: Any) -> PageOcrResult | None:
@@ -144,6 +166,7 @@ _toc_line_detector: Any = None
 _toc_detector_lock = threading.Lock()
 _executor: ThreadPoolExecutor | None = None
 _preprocess_executor: ThreadPoolExecutor | None = None
+_putuk_fusion_executor: ThreadPoolExecutor | None = None
 _llamacpp_restart_lock = threading.Lock()
 _last_llamacpp_restart_ts: float = 0.0
 _llamacpp_hook_installed: bool = False
@@ -330,6 +353,22 @@ def _get_preprocess_executor(max_workers: int | None = None) -> ThreadPoolExecut
             max_workers=target_workers, thread_name_prefix="ocr-prep"
         )
     return _preprocess_executor
+
+
+def _get_putuk_fusion_executor(max_workers: int = 4) -> ThreadPoolExecutor:
+    global _putuk_fusion_executor
+    cpu_budget = max(1, (os.cpu_count() or 2) // 2)
+    target_workers = max(1, min(max_workers, cpu_budget, MAX_SURYA_PARALLEL_PAGES))
+    if (
+        _putuk_fusion_executor is None
+        or getattr(_putuk_fusion_executor, "_max_workers", 0) != target_workers
+    ):
+        if _putuk_fusion_executor is not None:
+            _putuk_fusion_executor.shutdown(wait=False)
+        _putuk_fusion_executor = ThreadPoolExecutor(
+            max_workers=target_workers, thread_name_prefix="ocr-putuk"
+        )
+    return _putuk_fusion_executor
 
 
 _BLANK_PAGE_VARIANCE_THRESHOLD = 25.0
@@ -712,7 +751,7 @@ def _format_toc_lines_to_markdown(
 
         if _TOC_PIPE_ROW_RE.match(line):
             flush_pending()
-            table_rows.append(line)
+            table_rows.append(clean_toc_pipe_row_leaders(line))
             continue
 
         if _TOC_LINE_HAS_TARGET_RE.search(line):
@@ -1817,6 +1856,7 @@ def _process_page_from_result_sync(
     content_blocks = [b for b in valid_blocks if b.label not in FOOTNOTE_LABELS]
     if _is_unformatted_toc_page(content_blocks):
         toc_markdown: str | None = None
+        used_toc_line_reocr = False
         if _needs_toc_line_reocr(content_blocks):
             toc_markdown = _reocr_toc_page_lines(
                 image,
@@ -1825,8 +1865,10 @@ def _process_page_from_result_sync(
                 valid_blocks,
                 gray_arr,
             )
+            used_toc_line_reocr = bool(toc_markdown)
         if not toc_markdown:
             toc_markdown = _format_toc_blocks_to_markdown(content_blocks)
+        toc_fn_regions: list[tuple[float, float, float, float]] = []
         for block in valid_blocks:
             if block.label in FOOTNOTE_LABELS:
                 ft = _block_html_to_markdown(block.html, block.label)
@@ -1837,9 +1879,34 @@ def _process_page_from_result_sync(
                     and not is_hallucinated_ghost_text(ft)
                 ):
                     footnotes.append(ft)
+                    bb = _get_block_bbox(block)
+                    if bb is not None:
+                        toc_fn_regions.append((bb[0], bb[2], bb[1], bb[3]))
+        toc_content_regions: list[tuple[float, float, float, float]] = []
+        for cb in content_blocks:
+            bb = _get_block_bbox(cb)
+            if bb is not None:
+                toc_content_regions.append((bb[0], bb[2], bb[1], bb[3]))
+        if used_toc_line_reocr and toc_content_regions:
+            toc_regions = [
+                (
+                    min(r[0] for r in toc_content_regions),
+                    min(r[1] for r in toc_content_regions),
+                    max(r[2] for r in toc_content_regions),
+                    max(r[3] for r in toc_content_regions),
+                ),
+                *toc_fn_regions,
+            ]
+        else:
+            toc_regions = [*toc_content_regions, *toc_fn_regions]
         toc_parts = [p for p in (toc_markdown, *footnotes) if p and p.strip()]
         mean_confidence = sum(confidences) / len(confidences) if confidences else 0.0
-        _LAST_SYNC_META[threading.get_ident()] = (footer_page_num, header_page_num)
+        tid = threading.get_ident()
+        _LAST_SYNC_META[tid] = (footer_page_num, header_page_num)
+        _LAST_SYNC_REGIONS[tid] = toc_regions
+        if len(_LAST_IMAGE_REGIONS) > 128:
+            _LAST_IMAGE_REGIONS.clear()
+        _LAST_IMAGE_REGIONS[id(image)] = toc_regions
         return "\n\n".join(toc_parts), mean_confidence
 
     # Group vertically adjacent Text blocks that belong to the same poem stanza.
@@ -1849,6 +1916,16 @@ def _process_page_from_result_sync(
     # Prose paragraphs must never be grouped together.
     blocks: list[str] = []
     current_group: list[Any] = []
+    kept_content_bboxes: list[tuple[float, float, float, float]] = []
+    kept_footnote_bboxes: list[tuple[float, float, float, float]] = []
+
+    def _append_block_xyxy(
+        target: list[tuple[float, float, float, float]], blk: Any
+    ) -> None:
+        bb = _get_block_bbox(blk)
+        if bb is not None:
+            bx0, bx1, by0, by1 = bb
+            target.append((bx0, by0, bx1, by1))
 
     def flush_group() -> None:
         nonlocal current_group
@@ -1865,6 +1942,7 @@ def _process_page_from_result_sync(
                 and not is_hallucinated_ghost_text(txt)
             ):
                 blocks.append(txt)
+                _append_block_xyxy(kept_content_bboxes, b)
         else:
             lines: list[str] = []
             for b in current_group:
@@ -1894,8 +1972,61 @@ def _process_page_from_result_sync(
                     and not is_hallucinated_ghost_text(txt)
                 ):
                     blocks.append(txt)
+                    for b in current_group:
+                        _append_block_xyxy(kept_content_bboxes, b)
 
         current_group = []
+
+    text_entries: list[tuple[int, float, float]] = []
+    for blk in valid_blocks:
+        if getattr(blk, "label", "") != "Text":
+            continue
+        bb = _get_block_bbox(blk)
+        if bb is not None and bb[1] > bb[0] and bb[3] > bb[2]:
+            text_entries.append((id(blk), bb[0], bb[1]))
+
+    col_margins_by_id: dict[int, tuple[float, float]] = {}
+    if len(text_entries) >= 2:
+        col_clusters: list[tuple[float, float, list[tuple[int, float, float]]]] = [
+            (x0, x1, [(bid, x0, x1)]) for bid, x0, x1 in text_entries
+        ]
+        merged_cols = True
+        while merged_cols and len(col_clusters) > 1:
+            merged_cols = False
+            ci = 0
+            while ci < len(col_clusters):
+                ax0, ax1, a_list = col_clusters[ci]
+                aw = max(1.0, ax1 - ax0)
+                cj = ci + 1
+                while cj < len(col_clusters):
+                    bx0, bx1, b_list = col_clusters[cj]
+                    bw = max(1.0, bx1 - bx0)
+                    inter = min(ax1, bx1) - max(ax0, bx0)
+                    n_mid = 0.5 * (ax0 + ax1) if aw <= bw else 0.5 * (bx0 + bx1)
+                    w_x0, w_x1 = (bx0, bx1) if aw <= bw else (ax0, ax1)
+                    if inter >= 0.30 * min(aw, bw) or (w_x0 <= n_mid <= w_x1):
+                        ax0 = min(ax0, bx0)
+                        ax1 = max(ax1, bx1)
+                        aw = max(1.0, ax1 - ax0)
+                        a_list.extend(b_list)
+                        col_clusters[ci] = (ax0, ax1, a_list)
+                        col_clusters.pop(cj)
+                        merged_cols = True
+                    else:
+                        cj += 1
+                ci += 1
+        for _cx0, _cx1, items in col_clusters:
+            if len(items) >= 2:
+                c_left = float(np.percentile([it[1] for it in items], 10))
+                c_right = float(np.percentile([it[2] for it in items], 90))
+                for bid, _, _ in items:
+                    col_margins_by_id[bid] = (c_left, c_right)
+
+    _surya_dialogue_lead_re = re.compile(r"^\s*(?:[—–―\-]+|\u0640+)\s*")
+    _surya_sentence_end_re = re.compile(r"[.؟?!:：…»”\"\)\]][\s»”\"\)\]]*$")
+    _surya_attr_words = frozenset(
+        {"دەپ", "دېدى", "دىدى", "دەيدۇ", "دەپتۇ", "دەپتىكەن", "سورىدى", "سورايدۇ"}
+    )
 
     for block in valid_blocks:
         if block.label in FOOTNOTE_LABELS:
@@ -1908,6 +2039,7 @@ def _process_page_from_result_sync(
                 and not is_hallucinated_ghost_text(txt)
             ):
                 footnotes.append(txt)
+                _append_block_xyxy(kept_footnote_bboxes, block)
             continue
 
         if getattr(block, "label", "") != "Text":
@@ -1921,6 +2053,8 @@ def _process_page_from_result_sync(
                 and (is_table_like or not is_hallucinated_ghost_text(txt))
             ):
                 blocks.append(txt)
+                if not is_table_like:
+                    _append_block_xyxy(kept_content_bboxes, block)
             continue
 
         box = _get_block_bbox(block)
@@ -1955,11 +2089,54 @@ def _process_page_from_result_sync(
 
         gap = curr_y0 - prev_y1
 
-        # A vertical gap within [-0.5 * h, 0.45 * h] indicates lines in the same stanza
+        col_left, col_right = col_margins_by_id.get(
+            id(block), (min(prev_x0, curr_x0), max(prev_x1, curr_x1))
+        )
+        col_w = max(1.0, col_right - col_left)
+        indent_thresh = max(0.038 * col_w, 0.55 * est_line_h)
+        prev_right_indent = col_right - prev_x1
+        curr_right_indent = col_right - curr_x1
+        curr_left_gap = curr_x0 - col_left
+
+        curr_txt = _html_to_text(block.html or "")
+        prev_txt = _html_to_text(prev_block.html or "")
+        curr_starts_dialogue = False
+        if _surya_dialogue_lead_re.match(curr_txt):
+            after_d = _surya_dialogue_lead_re.sub("", curr_txt).split()
+            first_w = (
+                normalize_uyghur_chars(after_d[0]).strip(".,،؛:!؟?«»\"'()")
+                if after_d
+                else ""
+            )
+            curr_starts_dialogue = first_w not in _surya_attr_words
+        prev_ended_sentence = bool(_surya_sentence_end_re.search(prev_txt))
+
+        is_centered_verse = (
+            (curr_x1 - curr_x0) < 0.72 * col_w
+            and curr_right_indent >= 0.10 * col_w
+            and curr_left_gap >= 0.10 * col_w
+            and abs(curr_right_indent - curr_left_gap)
+            <= max(0.06 * col_w, 0.85 * est_line_h)
+            and not curr_starts_dialogue
+        )
+
+        starts_new_rtl_para = False
+        if indent_thresh <= curr_right_indent <= 0.45 * col_w:
+            if prev_right_indent < indent_thresh:
+                if not (is_centered_verse and not prev_ended_sentence):
+                    starts_new_rtl_para = True
+            elif curr_starts_dialogue or (
+                prev_ended_sentence and not is_centered_verse
+            ):
+                starts_new_rtl_para = True
+
+        # A vertical gap within [-0.5 * h, 0.45 * h] without an RTL paragraph indent
+        # indicates lines in the same stanza or wrapped prose paragraph
         if (
             has_h_overlap
             and curr_y0 >= prev_y0
             and (-0.5 * est_line_h <= gap <= 0.45 * est_line_h)
+            and not starts_new_rtl_para
         ):
             current_group.append(block)
         else:
@@ -1970,7 +2147,13 @@ def _process_page_from_result_sync(
     blocks.extend(footnotes)
     markdown = "\n\n".join(blocks)
     mean_confidence = sum(confidences) / len(confidences) if confidences else 0.0
-    _LAST_SYNC_META[threading.get_ident()] = (footer_page_num, header_page_num)
+    tid = threading.get_ident()
+    _LAST_SYNC_META[tid] = (footer_page_num, header_page_num)
+    ordered_regions = [*kept_content_bboxes, *kept_footnote_bboxes]
+    _LAST_SYNC_REGIONS[tid] = ordered_regions
+    if len(_LAST_IMAGE_REGIONS) > 128:
+        _LAST_IMAGE_REGIONS.clear()
+    _LAST_IMAGE_REGIONS[id(image)] = ordered_regions
     return markdown, mean_confidence
 
 
@@ -2065,6 +2248,260 @@ class PreparedPageWaveItem:
     image: Image.Image | None
     adaptive_zoom: float
     render_error: Exception | None = None
+    raw_image: Image.Image | None = None
+
+
+def _is_real_surya_predictor(predictor: Any) -> bool:
+    mod = getattr(type(predictor), "__module__", "") or ""
+    return mod.startswith("surya")
+
+
+def _should_run_putuk_fusion(
+    recognition_predictor: Any,
+    explicit: bool | None = None,
+) -> bool:
+    if explicit is not None:
+        return bool(explicit)
+    if "KITABIM_OCR_PUTUK_FUSION" in os.environ or "OCR_PUTUK_FUSION" in os.environ:
+        return is_putuk_fusion_enabled()
+    return is_putuk_fusion_enabled() and _is_real_surya_predictor(recognition_predictor)
+
+
+def _get_putuk_fusion_aligner(valid_words: set[str] | None = None) -> Any | None:
+    global _PUTUK_ALIGNER_CACHE
+
+    words_src = valid_words
+    if words_src is None:
+        from engine.dictionary import get_valid_words
+
+        words_src = get_valid_words()
+    if not words_src:
+        return None
+
+    cache_key = (id(words_src), len(words_src))
+    with _PUTUK_ALIGNER_LOCK:
+        if (
+            _PUTUK_ALIGNER_CACHE is not None
+            and (_PUTUK_ALIGNER_CACHE[0], _PUTUK_ALIGNER_CACHE[1]) == cache_key
+        ):
+            return _PUTUK_ALIGNER_CACHE[2]
+
+        from engine.dictionary import load_cached_protected_words
+        from engine.putuk_onnx import OpticalWitnessAligner
+
+        norm_words = {
+            normalize_uyghur_chars(w.strip()) for w in words_src if w and w.strip()
+        }
+        protected_raw = load_cached_protected_words()
+        norm_protected = {
+            normalize_uyghur_chars(p.strip()) for p in protected_raw if p and p.strip()
+        }
+        aligner = OpticalWitnessAligner(
+            norm_words,
+            protected_words=norm_protected,
+            allow_visual_swaps=False,
+        )
+        _PUTUK_ALIGNER_CACHE = (cache_key[0], cache_key[1], aligner)
+        return aligner
+
+
+def _fuse_page_putuk_tier1_sync(
+    page_number: int,
+    page_text: str,
+    raw_image: Image.Image,
+    region_bboxes: list[tuple[float, float, float, float]],
+    aligner: Any,
+    defer_unverified_oov_to_disputes: bool = False,
+) -> tuple[str, list[Any], list[Any]]:
+    """Run block-scoped Pütük ONNX line recognition + Tier-1 optical alignment on one page."""
+    global _PUTUK_SURYA_LINE_ADAPTER
+
+    if not page_text or not page_text.strip():
+        return page_text, [], []
+
+    from engine.putuk_onnx import (
+        SuryaLineDetector,
+        assign_lines_to_regions,
+        get_putuk_recognizer,
+        get_rfdetr_detector,
+    )
+
+    det_mode = get_putuk_line_detector_mode()
+    if det_mode == "surya":
+        if _PUTUK_SURYA_LINE_ADAPTER is None:
+            _PUTUK_SURYA_LINE_ADAPTER = SuryaLineDetector(
+                detector=_get_toc_line_detector()
+            )
+        raw_boxes = _PUTUK_SURYA_LINE_ADAPTER.detect(raw_image)
+    else:
+        raw_boxes = get_rfdetr_detector().detect(raw_image)
+
+    if not raw_boxes:
+        return page_text, [], []
+
+    target_boxes: list[Any]
+    if region_bboxes:
+        scoped = assign_lines_to_regions(raw_boxes, region_bboxes)
+        target_boxes = scoped if scoped else raw_boxes
+    else:
+        target_boxes = raw_boxes
+
+    putuk_lines = get_putuk_recognizer().recognize_boxes(raw_image, target_boxes)
+    if not putuk_lines:
+        return page_text, [], []
+
+    return aligner.align_and_heal_page_with_disputes(
+        page_text,
+        putuk_lines,
+        page_number=page_number,
+        next_slot_id=1,
+        is_toc=is_toc_page(page_text),
+        defer_unverified_oov_to_disputes=defer_unverified_oov_to_disputes,
+        recover_paragraphs=is_putuk_paragraph_recovery_enabled(),
+    )
+
+
+async def _apply_putuk_fusion_batch_async(
+    settled_pages: list[
+        tuple[int, PageOcrResult, Image.Image, list[tuple[float, float, float, float]]]
+    ],
+    executor: ThreadPoolExecutor,
+    *,
+    valid_words: set[str] | None = None,
+) -> None:
+    """Apply block-scoped Tier-1 Pütük optical fusion + optional batched Tier-3 tie-break."""
+    candidates = [
+        (pno, res, raw_img, regs)
+        for pno, res, raw_img, regs in settled_pages
+        if res.text and res.text.strip()
+    ]
+    if not candidates:
+        return
+
+    loop = asyncio.get_running_loop()
+    try:
+        aligner = await loop.run_in_executor(
+            executor, _get_putuk_fusion_aligner, valid_words
+        )
+    except Exception as exc:
+        logger.warning("Skipping Pütük optical fusion (lexicon init failed): %s", exc)
+        return
+    if aligner is None:
+        return
+
+    from dataclasses import replace as dc_replace
+    from engine.putuk_onnx import (
+        GeminiSlotTieBreaker,
+        resolve_gemini_api_key,
+        verify_markdown_invariants_preserved,
+    )
+
+    use_tiebreak = is_putuk_llm_tiebreak_enabled(default=bool(resolve_gemini_api_key()))
+
+    async def _run_t1(
+        pno: int,
+        res: PageOcrResult,
+        raw_img: Image.Image,
+        regs: list[tuple[float, float, float, float]],
+    ) -> tuple[int, PageOcrResult, str, list[Any], list[Any]]:
+        try:
+            t1_text, t1_recs, p_disputes = await loop.run_in_executor(
+                executor,
+                _fuse_page_putuk_tier1_sync,
+                pno,
+                res.text,
+                raw_img,
+                regs,
+                aligner,
+                use_tiebreak,
+            )
+            return pno, res, t1_text, t1_recs, p_disputes
+        except Exception as exc:
+            logger.warning(
+                "Pütük Tier-1 optical fusion skipped on page=%s: %s", pno, exc
+            )
+            return pno, res, res.text, [], []
+
+    t1_outcomes = await asyncio.gather(*(_run_t1(*c) for c in candidates))
+
+    # Re-index disputed slots across the wave for a single batched Gemini tie-break call
+    wave_disputes: list[Any] = []
+    reindexed_by_page: dict[int, list[Any]] = {}
+    next_id = 1
+    for pno, _res, _t1_txt, _t1_recs, p_disputes in t1_outcomes:
+        if not p_disputes:
+            continue
+        page_reindexed = []
+        for slot in p_disputes:
+            re_slot = dc_replace(slot, slot_id=next_id)
+            page_reindexed.append(re_slot)
+            wave_disputes.append(re_slot)
+            next_id += 1
+        reindexed_by_page[pno] = page_reindexed
+
+    llm_decisions: dict[int, str] = {}
+    if wave_disputes and use_tiebreak:
+        try:
+
+            def _resolve_sync() -> dict[int, str]:
+                tb = GeminiSlotTieBreaker(model_name=get_putuk_tiebreak_model())
+                return tb.resolve_slots(wave_disputes)
+
+            llm_decisions = await loop.run_in_executor(executor, _resolve_sync)
+        except Exception as llm_exc:
+            logger.warning(
+                "Pütük Tier-3 Gemini tie-breaker skipped (%d slot(s), keeping Tier-1 text): %s",
+                len(wave_disputes),
+                llm_exc,
+            )
+
+    for pno, res, t1_text, t1_recs, _orig_disputes in t1_outcomes:
+        p_reindexed = reindexed_by_page.get(pno, [])
+        if p_reindexed and llm_decisions:
+            final_text, t3_recs = aligner.apply_resolved_disputes(
+                t1_text, p_reindexed, llm_decisions
+            )
+            total_heals = len(t1_recs) + len(t3_recs)
+        else:
+            final_text = t1_text
+            total_heals = len(t1_recs)
+
+        if final_text != res.text:
+            if len(final_text.split("\n")) == len(
+                t1_text.split("\n")
+            ) and verify_markdown_invariants_preserved(res.text, final_text):
+                orig_paras = len(
+                    [b for b in re.split(r"\n\s*\n", res.text) if b.strip()]
+                )
+                new_paras = len(
+                    [b for b in re.split(r"\n\s*\n", final_text) if b.strip()]
+                )
+                para_delta = max(0, new_paras - orig_paras)
+                res.text = final_text
+                res.ended_with_hyphen = text_ends_with_hyphen(final_text)
+                logger.info(
+                    "Pütük optical fusion healed %d word(s) and %d paragraph break(s) on page=%s",
+                    total_heals,
+                    para_delta,
+                    pno,
+                )
+
+
+async def apply_putuk_fusion_wave_async(
+    fusion_targets: list[
+        tuple[int, PageOcrResult, Image.Image, list[tuple[float, float, float, float]]]
+    ],
+    *,
+    valid_words: set[str] | None = None,
+    max_workers: int = 4,
+) -> None:
+    """Run Pütük ONNX + batched Gemini tie-breaking on a wave using a dedicated thread pool."""
+    if not fusion_targets:
+        return
+    fusion_exec = _get_putuk_fusion_executor(max_workers)
+    await _apply_putuk_fusion_batch_async(
+        fusion_targets, fusion_exec, valid_words=valid_words
+    )
 
 
 def _rasterize_wave_raw_sync(
@@ -2172,7 +2609,11 @@ async def prepare_page_wave_async(
                 render_error=prep_exc,
             )
         return PreparedPageWaveItem(
-            page_number=pno, is_blank=False, image=proc_img, adaptive_zoom=azoom
+            page_number=pno,
+            is_blank=False,
+            image=proc_img,
+            adaptive_zoom=azoom,
+            raw_image=raw_img,
         )
 
     return list(await asyncio.gather(*(_prep_one(*item) for item in raw_items)))
@@ -2191,7 +2632,8 @@ async def _retry_single_page_from_doc_async(
     workers: int,
     min_confidence: float,
     prepared_image: Image.Image | None = None,
-) -> PageOcrResult:
+    prepared_raw_image: Image.Image | None = None,
+) -> tuple[PageOcrResult, Image.Image | None, list[tuple[float, float, float, float]]]:
     """Retry a single failed page from a wave starting at ``start_attempt``."""
     loop = asyncio.get_running_loop()
     last_exc: Exception | None = None
@@ -2218,14 +2660,24 @@ async def _retry_single_page_from_doc_async(
         try:
             if attempt == 0 and prepared_image is not None:
                 image = prepared_image
+                raw_img_used = (
+                    prepared_raw_image
+                    if prepared_raw_image is not None
+                    else prepared_image
+                )
             else:
                 blank, raw_img = await loop.run_in_executor(
                     executor, _render_at_zoom, zoom
                 )
                 if blank or raw_img is None:
-                    return PageOcrResult(
-                        text="", detected_page_number=None, ended_with_hyphen=False
+                    return (
+                        PageOcrResult(
+                            text="", detected_page_number=None, ended_with_hyphen=False
+                        ),
+                        None,
+                        [],
                     )
+                raw_img_used = raw_img
                 image = await loop.run_in_executor(
                     executor, _preprocess_rendered_image, raw_img
                 )
@@ -2239,12 +2691,14 @@ async def _retry_single_page_from_doc_async(
                     else coro
                 )
             except (TimeoutError, asyncio.TimeoutError) as err:
+                _LAST_IMAGE_REGIONS.pop(id(image), None)
                 _reset_executor(workers)
                 raise TimeoutError(
                     f"OCR timed out after {effective_timeout:.0f}s (attempt {attempt + 1})"
                 ) from err
 
-            return await loop.run_in_executor(
+            regions = _LAST_IMAGE_REGIONS.pop(id(image), [])
+            res = await loop.run_in_executor(
                 executor,
                 partial(
                     _validate_and_build_page_result_sync,
@@ -2257,6 +2711,7 @@ async def _retry_single_page_from_doc_async(
                     attempt=attempt,
                 ),
             )
+            return res, raw_img_used, regions
         except Exception as exc:
             last_exc = exc
             if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
@@ -2286,6 +2741,12 @@ async def ocr_prepared_wave_with_meta(
     max_parallel_pages: int = DEFAULT_MAX_PARALLEL_PAGES,
     min_confidence: float = 0.3,
     max_retries: int | None = None,
+    valid_words: set[str] | None = None,
+    putuk_fusion: bool | None = None,
+    defer_putuk_fusion_out: list[
+        tuple[int, PageOcrResult, Image.Image, list[tuple[float, float, float, float]]]
+    ]
+    | None = None,
 ) -> dict[int, PageOcrResult | Exception]:
     """Run synchronized full-page VLM batch inference on a pre-rendered wave of pages."""
     results: dict[int, PageOcrResult | Exception] = {}
@@ -2343,7 +2804,12 @@ async def ocr_prepared_wave_with_meta(
 
     async def _postprocess_or_retry(
         idx: int, item: PreparedPageWaveItem
-    ) -> tuple[int, PageOcrResult | Exception]:
+    ) -> tuple[
+        int,
+        PageOcrResult | Exception,
+        Image.Image | None,
+        list[tuple[float, float, float, float]],
+    ]:
         assert item.image is not None
         first_exc: Exception | None = batch_exc
         if raw_batch_results is not None and idx < len(raw_batch_results):
@@ -2360,6 +2826,7 @@ async def ocr_prepared_wave_with_meta(
                     footer_num,
                     header_num,
                 ) = await loop.run_in_executor(executor, post_fn)
+                regions = _LAST_IMAGE_REGIONS.pop(id(item.image), [])
                 res = await loop.run_in_executor(
                     executor,
                     partial(
@@ -2373,8 +2840,14 @@ async def ocr_prepared_wave_with_meta(
                         attempt=0,
                     ),
                 )
-                return item.page_number, res
+                return (
+                    item.page_number,
+                    res,
+                    item.raw_image if item.raw_image is not None else item.image,
+                    regions,
+                )
             except Exception as exc:
+                _LAST_IMAGE_REGIONS.pop(id(item.image), None)
                 first_exc = exc
                 if total_attempts > 1:
                     logger.warning(
@@ -2390,7 +2863,11 @@ async def ocr_prepared_wave_with_meta(
         ):
             try:
                 async with retry_sem:
-                    retried = await _retry_single_page_from_doc_async(
+                    (
+                        retried,
+                        retried_raw,
+                        retried_regs,
+                    ) = await _retry_single_page_from_doc_async(
                         doc,
                         item.page_number,
                         item.adaptive_zoom,
@@ -2402,20 +2879,35 @@ async def ocr_prepared_wave_with_meta(
                         workers=workers,
                         min_confidence=min_confidence,
                         prepared_image=item.image,
+                        prepared_raw_image=item.raw_image,
                     )
-                return item.page_number, retried
+                return item.page_number, retried, retried_raw, retried_regs
             except Exception as retry_exc:
-                return item.page_number, retry_exc
+                return item.page_number, retry_exc, None, []
 
-        return item.page_number, (
-            first_exc if first_exc is not None else RuntimeError("Wave OCR failed")
+        return (
+            item.page_number,
+            first_exc if first_exc is not None else RuntimeError("Wave OCR failed"),
+            None,
+            [],
         )
 
     settled = await asyncio.gather(
         *(_postprocess_or_retry(i, it) for i, it in enumerate(active_items))
     )
-    for pno, outcome in settled:
+    fusion_targets: list[
+        tuple[int, PageOcrResult, Image.Image, list[tuple[float, float, float, float]]]
+    ] = []
+    for pno, outcome, raw_img_used, regs in settled:
         results[pno] = outcome
+        if isinstance(outcome, PageOcrResult) and raw_img_used is not None:
+            fusion_targets.append((pno, outcome, raw_img_used, regs))
+
+    if fusion_targets and _should_run_putuk_fusion(recognition_predictor, putuk_fusion):
+        if defer_putuk_fusion_out is not None:
+            defer_putuk_fusion_out.extend(fusion_targets)
+        else:
+            await apply_putuk_fusion_wave_async(fusion_targets, valid_words=valid_words)
     return results
 
 
@@ -2428,6 +2920,7 @@ async def ocr_page_with_meta(
     min_confidence: float = 0.3,
     max_retries: int | None = None,
     valid_words: set[str] | None = None,
+    putuk_fusion: bool | None = None,
 ) -> PageOcrResult:
     workers = min(max(1, max_parallel_pages), MAX_SURYA_PARALLEL_PAGES)
     executor = _get_executor(workers)
@@ -2483,6 +2976,7 @@ async def ocr_page_with_meta(
                     else coro
                 )
             except (TimeoutError, asyncio.TimeoutError) as err:
+                _LAST_IMAGE_REGIONS.pop(id(image), None)
                 logger.warning(
                     "OCR attempt timed out after %ss (attempt %s/%s)",
                     effective_timeout,
@@ -2493,7 +2987,8 @@ async def ocr_page_with_meta(
                     f"OCR timed out after {effective_timeout:.0f}s (attempt {attempt + 1})"
                 ) from err
 
-            return await loop.run_in_executor(
+            regions = _LAST_IMAGE_REGIONS.pop(id(image), [])
+            res = await loop.run_in_executor(
                 executor,
                 partial(
                     _validate_and_build_page_result_sync,
@@ -2506,6 +3001,18 @@ async def ocr_page_with_meta(
                     attempt=attempt,
                 ),
             )
+            if _should_run_putuk_fusion(recognition_predictor, putuk_fusion):
+                pno = (
+                    (int(getattr(page, "number", 0)) + 1)
+                    if hasattr(page, "number")
+                    else 1
+                )
+                await _apply_putuk_fusion_batch_async(
+                    [(pno, res, raw_image, regions)],
+                    executor,
+                    valid_words=valid_words,
+                )
+            return res
 
         except Exception as exc:
             last_exc = exc

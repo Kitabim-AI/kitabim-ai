@@ -4216,6 +4216,8 @@ export interface components {
             /** Avatar Url */
             avatar_url?: string | null;
             role: components["schemas"]["UserRole"];
+            /** Provider */
+            provider?: string | null;
             /**
              * Is Active
              * @default true

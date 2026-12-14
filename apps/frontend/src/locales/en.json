@@ -76,7 +76,13 @@
     "retryStartedSuccess": "{{count}} page(s) retry started.",
     "reprocessStarted": "Reprocessing started.",
     "autoCorrectStarted": "Book auto-correction started.",
-    "enterContent": "Enter content..."
+    "enterContent": "Enter content...",
+    "ok": "OK",
+    "clearFilter": "Clear search",
+    "noResults": "No results found",
+    "retryFailedError": "Failed to retry failed pages.",
+    "suspended": "Suspended",
+    "untitled": "Untitled Book"
   },
   "book": {
     "volume": "Volume {{volume}}",
@@ -176,7 +182,8 @@
       "known": "\"{{word}}\" is spelled correctly.",
       "unknown": "\"{{word}}\" was not found in the spelling word list.",
       "suggestions": "Similar spellings"
-    }
+    },
+    "backspaceKey": "Backspace"
   },
   "library": {
     "title": "Public Library",
@@ -194,9 +201,78 @@
     "loadingMore": "Loading more books...",
     "searchPlaceholder": "Search books...",
     "tabs": {
+      "discover": "Discover",
       "allBooks": "All Books",
       "reading": "Reading History",
       "bookmarks": "Bookmarks"
+    },
+    "showcase": {
+      "featuredBadge": "Featured Masterpiece",
+      "topRankBadge": "#{{rank}} in Most Viewed",
+      "readNow": "Read Now",
+      "askAi": "Ask Zérekchaq AI",
+      "moreInfo": "AI Summary",
+      "pauseCarousel": "Pause spotlight",
+      "playCarousel": "Play spotlight",
+      "addBookmark": "Save Bookmark",
+      "bookmarked": "Bookmarked",
+      "newBadge": "NEW",
+      "addedToday": "Today",
+      "addedYesterday": "Yesterday",
+      "addedDaysAgo": "{{days}}d ago",
+      "readTimeHours": "~{{hours}} hr read",
+      "viewsCount": "{{count}} views",
+      "seeAll": "See All",
+      "backToDiscover": "Back to Discover",
+      "filterByCategory": "Categories",
+      "browseCategories": "Browse All Categories",
+      "searchCategoriesPlaceholder": "Search categories...",
+      "sortCategoriesCount": "Most Books",
+      "sortCategoriesAlpha": "A–Z",
+      "noCategoriesFound": "No matching categories found",
+      "allCategories": "All",
+      "searchInLibrary": "Filter library by title or author...",
+      "sortBy": "Sort:",
+      "sortNewest": "Recently Added",
+      "sortMostViewed": "Most Viewed",
+      "sortShortest": "Shortest First",
+      "sortTitle": "Title (A–Z)",
+      "previousSlide": "Previous",
+      "nextSlide": "Next",
+      "slidePosition": "{{current}} of {{total}}",
+      "continueReadingTitle": "Continue Reading",
+      "continueReadingSub": "Pick up right on the exact page where you left off",
+      "resumeAtPage": "Resume p. {{page}}",
+      "pageProgress": "Page {{current}} of {{total}} ({{pct}}%)",
+      "mostViewedTitle": "Top 10 Most Viewed",
+      "mostViewedSub": "The most-read classics and historical works in Kitabim.AI",
+      "recentlyAddedTitle": "Recently Added",
+      "recentlyAddedSub": "Freshly digitized, spell-checked, and AI-indexed arrivals",
+      "aiTrendingTitle": "Trending in Zérekchaq AI",
+      "aiTrendingSub": "Books sparking the most reader questions and grounded citations",
+      "aiQuestionsCount": "{{count}} questions",
+      "askThisQuestion": "Ask Zérekchaq",
+      "collectionsTitle": "Multi-Volume Series & Author Collections",
+      "collectionsSub": "Complete multi-volume sets and prolific author anthologies",
+      "seriesBadge": "{{count}}-Volume Series",
+      "authorCollectionBadge": "{{count}} Works",
+      "exploreCollection": "View Collection",
+      "categoryRowSub": "Most popular titles in {{category}} ({{count}} books)",
+      "quickReadsTitle": "Short Weekend Reads",
+      "quickReadsSub": "Concise works under 200 pages you can finish in one or two sittings",
+      "modalSummaryTab": "AI Summary",
+      "modalAskTab": "Ask Zérekchaq",
+      "modalGraphTab": "Knowledge Graph & Similar",
+      "modalAskHint": "Ask Zérekchaq AI a question grounded directly in this book:",
+      "modalAskPlaceholder": "e.g., What are the main arguments and historical context?",
+      "modalOpenBookChat": "Open in Reader & Ask",
+      "modalSamplePrompts": "Suggested questions:",
+      "modalSampleQ1": "What is the main theme and structure of this book?",
+      "modalSampleQ2": "What are the most important historical or scholarly takeaways?",
+      "modalSampleQ3": "Summarize the author's core perspective.",
+      "modalGraphEntities": "Connected Entities in Kitabim Knowledge Graph",
+      "modalNoGraphEntities": "No knowledge graph entities extracted for this book yet.",
+      "modalSimilarBooks": "More Like This"
     },
     "readingHistory": {
       "searchPlaceholder": "Search reading history...",
@@ -374,7 +450,8 @@
     },
     "guestLimitTitle": "Sign in or register to keep reading",
     "guestLimitDesc": "Guest users can only read the first 20 pages. Sign in or create a free account to read all pages and enjoy full features.",
-    "guestLimitNotification": "Guest users can only read the first 20 pages. Please sign in or register."
+    "guestLimitNotification": "Guest users can only read the first 20 pages. Please sign in or register.",
+    "exitFullscreen": "Exit fullscreen"
   },
   "admin": {
     "title": "Administration",
@@ -410,7 +487,9 @@
       "avgAnswerRelevanceNoData": "Avg Answer Relevance — no data yet",
       "avgContextPrecision": "Avg Context Precision",
       "avgContextPrecisionNoData": "Avg Context Precision — no data yet",
-      "ragStatsUnavailable": "RAG stats unavailable ({{status}})"
+      "ragStatsUnavailable": "RAG stats unavailable ({{status}})",
+      "subtitle": "Drop by drop becomes a lake",
+      "loadError": "Failed to load statistics"
     },
     "contacts": {
       "title": "Contact Submissions",
@@ -483,7 +562,9 @@
       "noAnswer": "No answer recorded yet.",
       "copyAnswer": "Copy Answer",
       "copied": "Copied",
-      "viewDetails": "View Details"
+      "viewDetails": "View Details",
+      "feedbackPositive": "Positive",
+      "feedbackNegative": "Negative"
     },
     "pipeline": {
       "ocr": "OCR",
@@ -546,7 +627,8 @@
       "noBooks": "No books yet.",
       "uploadFirst": "Upload your first book to get started.",
       "noResults": "No books found.",
-      "tryDifferent": "Try searching with different keywords."
+      "tryDifferent": "Try searching with different keywords.",
+      "refreshStats": "Refresh Stats"
     },
     "categories": {
       "title": "Categories",
@@ -578,6 +660,7 @@
       "editors": "Editors",
       "readers": "Readers",
       "user": "User",
+      "provider": "Provider",
       "role": "Role",
       "status": "Status",
       "joinedDate": "Joined Date",
@@ -591,7 +674,8 @@
       "searchPlaceholder": "Search users (name or email)...",
       "disable": "Disable User",
       "enable": "Enable User",
-      "cannotEditSelf": "Cannot edit your own account"
+      "cannotEditSelf": "Cannot edit your own account",
+      "subtitle": "Strength in unity"
     },
     "systemConfig": {
       "title": "System Configuration",
@@ -605,6 +689,14 @@
       "empty": "No configurations found",
       "emptyDescription": "Create your first system configuration to get started",
       "invalidJson": "Invalid JSON format: {{error}}",
+      "spotlightCategories": {
+        "autoFallback": "Auto (top 5 categories)",
+        "selectedCount": "{{count}} / {{max}} selected",
+        "clearAll": "Reset to Auto",
+        "searchPlaceholder": "Filter categories...",
+        "loading": "Loading categories...",
+        "noMatch": "No matching categories"
+      },
       "circuitBreaker": {
         "title": "Circuit Breaker Status",
         "overallStatus": "Overall Status",
@@ -625,7 +717,9 @@
           "open": "Open",
           "half_open": "Half-Open"
         }
-      }
+      },
+      "descriptionPlaceholder": "Describe the purpose of this configuration...",
+      "noDescription": "No description"
     },
     "autoCorrectRules": {
       "title": "Auto-Correction Rules",
@@ -645,7 +739,8 @@
         "active": "Active Rules",
         "applied": "Total Corrected",
         "pending": "Pending Issues"
-      }
+      },
+      "error": "Failed to load auto-correction rules"
     },
     "words": {
       "title": "Spell-Check Words",
@@ -812,7 +907,9 @@
         "emptyPage": "(Empty page)",
         "cleanedNoiseTag": "[Cleaned]"
       }
-    }
+    },
+    "unauthorized": "Unauthorized Access",
+    "unauthorizedMessage": "Please sign in with an administrator account to access this page."
   },
   "spellCheck": {
     "title": "Spell Check",
@@ -877,7 +974,24 @@
     "autoCorrectApplied": "Auto-correction rule added",
     "readyTitle": "Ready to Start Spell Check",
     "readyDetail": "The system will automatically select books with pending issues for you to review.",
-    "startAction": "Start Now"
+    "startAction": "Start Now",
+    "acceptOriginal": "Valid Word",
+    "acceptOriginalTooltip": "This word is correct and will not be changed.",
+    "addToDictionary": "Add to Dictionary",
+    "addedToDictionary": "Word added to dictionary",
+    "addedToQueue": "Added to queue",
+    "eventualConsistencyNote": "Note: Newly added dictionary words or auto-correction rules may take up to 24 hours to take effect across spell-checking.",
+    "removeFromQueueLabel": "Remove",
+    "reviewCategoryAuto": "Auto-corrected across all books",
+    "reviewCategoryAutoLabel": "Auto-Correct",
+    "reviewCategoryCorrection": "Correction",
+    "reviewCategoryDictionary": "Will be added to dictionary",
+    "reviewCategoryDictionaryLabel": "Add to Dictionary",
+    "reviewCategoryIgnore": "Valid Word",
+    "reviewCategorySkip": "Skip for Later",
+    "reviewGlobalRules": "Global Auto-Corrections",
+    "reviewLocalRules": "Page-Specific Corrections",
+    "reviewSamplePage": "Sample Book & Page"
   },
   "suggestions": {
     "title": "Category",
@@ -1061,7 +1175,8 @@
       "email_not_verified": "Your email address is not verified with the sign-in provider.",
       "email_already_exists": "An account with this email already exists. Please sign in with your original provider.",
       "account_disabled": "Your account has been disabled."
-    }
+    },
+    "signInToUseChat": "Sign in to chat with Zerekchaq..."
   },
   "joinUs": {
     "hero": {
@@ -1270,7 +1385,10 @@
       "reviewApproved": "Review approved.",
       "reviewRejected": "Review rejected.",
       "reviewActionError": "Failed to record review decision."
-    }
+    },
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "resetView": "Reset View"
   },
   "quran": {
     "title": "Holy Quran",

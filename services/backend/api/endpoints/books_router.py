@@ -57,6 +57,11 @@ from app.models.schemas import (
     BackfillCandidateOut,
     BackfillCandidatesResponse,
     Book,
+    BookLeaseRequest,
+    BookLeaseResponse,
+    BookStoredAnswerResponse,
+    ChatCostInfo,
+    LibraryShowcaseResponse,
     PaginatedBooks,
     ContentSearchHit,
     PaginatedContentHits,
@@ -302,7 +307,8 @@ async def get_books(
     q: Optional[str] = Query(None, max_length=500),
     category: Optional[str] = Query(None, max_length=100),
     sortBy: str = Query(
-        "title", pattern="^(title|author|date|uploadDate|created_at|updated_at)$"
+        "title",
+        pattern="^(title|author|date|uploadDate|created_at|updated_at|lastUpdated|readCount|totalPages)$",
     ),
     order: int = Query(1),
     groupByWork: bool = False,
@@ -592,9 +598,21 @@ async def get_books(
                 "title": BookDB.title,
                 "author": BookDB.author,
                 "lastUpdated": BookDB.last_updated,
+                "updated_at": BookDB.last_updated,
+                "created_at": BookDB.upload_date,
+                "date": BookDB.upload_date,
+                "readCount": BookDB.read_count,
+                "totalPages": BookDB.total_pages,
             }
             sort_col = sort_map.get(sortBy, BookDB.upload_date)
-            stmt = stmt.order_by(sort_col.desc() if order == -1 else sort_col.asc())
+            primary_order = (
+                sort_col.desc().nulls_last()
+                if order == -1
+                else sort_col.asc().nulls_last()
+            )
+            stmt = stmt.order_by(
+                primary_order, BookDB.upload_date.desc(), BookDB.id.asc()
+            )
 
         stmt = stmt.offset(skip).limit(pageSize)
         result = await session.execute(stmt)
@@ -1324,6 +1342,106 @@ async def rename_graph_entity(
     }
 
 
+def _ocr_lease_redis_key(book_id: str) -> str:
+    return f"{settings.redis_cache_key_prefix}ocr_lease:{book_id}"
+
+
+_RELEASE_OWNED_LEASE_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+    return 1
+end
+if ARGV[1] == '' then
+    redis.call('DEL', KEYS[1])
+    return 1
+end
+local ok, parsed = pcall(cjson.decode, raw)
+if ok and parsed and parsed['worker_id'] == ARGV[1] then
+    redis.call('DEL', KEYS[1])
+    return 1
+end
+return 0
+"""
+
+
+@router.post("/{book_id}/lease", response_model=BookLeaseResponse)
+async def acquire_book_ocr_lease(
+    book_id: str,
+    req: BookLeaseRequest,
+    current_user: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> BookLeaseResponse:
+    """Acquire or renew an exclusive Redis book lease for parallel local OCR/heal workers."""
+    from app.utils.circuit_breaker import get_redis
+
+    books_repo = BooksRepository(session)
+    book = await books_repo.get(book_id)
+    if not book:
+        raise HTTPException(status_code=404, detail=t("errors.book_not_found"))
+
+    worker_id = req.worker_id.strip()
+    if not worker_id:
+        raise HTTPException(status_code=400, detail="workerId must not be empty")
+
+    ttl = max(60, min(14400, int(req.ttl_seconds or settings.ocr_lease_ttl_seconds)))
+    lease_key = _ocr_lease_redis_key(book_id)
+    lease_doc = json.dumps(
+        {
+            "worker_id": worker_id,
+            "purpose": req.purpose or "ocr",
+            "user_id": current_user.id,
+            "acquired_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+
+    redis = get_redis()
+    acquired = await redis.set(lease_key, lease_doc, nx=True, ex=ttl)
+    if not acquired:
+        existing_raw = await redis.get(lease_key)
+        existing_owner = None
+        if existing_raw:
+            try:
+                existing_owner = json.loads(existing_raw).get("worker_id")
+            except Exception:
+                existing_owner = str(existing_raw)
+        if existing_owner != worker_id:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Book {book_id} is currently leased by worker '{existing_owner}'",
+            )
+        await redis.set(lease_key, lease_doc, xx=True, ex=ttl)
+
+    return BookLeaseResponse(
+        status="leased",
+        book_id=book_id,
+        worker_id=worker_id,
+        purpose=req.purpose or "ocr",
+        expires_in=ttl,
+    )
+
+
+@router.delete("/{book_id}/lease")
+async def release_book_ocr_lease(
+    book_id: str,
+    worker_id: Optional[str] = Query(None, alias="workerId"),
+    current_user: User = Depends(require_admin),
+):
+    """Release an active Redis book lease when owned by worker_id (or unconditionally if omitted)."""
+    from app.utils.circuit_breaker import get_redis
+
+    lease_key = _ocr_lease_redis_key(book_id)
+    redis = get_redis()
+    released = await redis.eval(
+        _RELEASE_OWNED_LEASE_LUA, 1, lease_key, (worker_id or "").strip()
+    )
+    if not released:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Book {book_id} lease is owned by a different worker",
+        )
+    return {"status": "released", "bookId": book_id}
+
+
 @router.get("/backfill-candidates", response_model=BackfillCandidatesResponse)
 async def get_backfill_candidates(
     ocr_version: str = Query(
@@ -1346,6 +1464,21 @@ async def get_backfill_candidates(
     books = await repo.list_backfill_candidates(
         target_ocr_version=ocr_version, limit=limit
     )
+
+    leased_ids: set[str] = set()
+    if books:
+        try:
+            from app.utils.circuit_breaker import get_redis
+
+            redis = get_redis()
+            lease_keys = [_ocr_lease_redis_key(str(b.id)) for b in books]
+            lease_vals = await redis.mget(lease_keys)
+            for b, val in zip(books, lease_vals):
+                if val is not None:
+                    leased_ids.add(str(b.id))
+        except Exception as exc:
+            logger.debug(f"Skipping Redis lease filter in backfill-candidates: {exc}")
+
     candidates = [
         BackfillCandidateOut(
             id=str(b.id),
@@ -1358,11 +1491,98 @@ async def get_backfill_candidates(
             upload_date=b.upload_date.isoformat() if b.upload_date else None,
         )
         for b in books
+        if str(b.id) not in leased_ids
     ]
     return BackfillCandidatesResponse(
         pending_index_books=pending_index_books,
         candidates=candidates,
     )
+
+
+@router.get("/library-showcase", response_model=LibraryShowcaseResponse)
+async def get_library_showcase(
+    response: Response,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return aggregated Netflix-style shelves for the Library Discover view.
+
+    Caches the heavy shelves + per-category spotlight pools in Redis, then
+    randomly samples one spotlight book per selected category on every request
+    so each page load shows fresh featured books with zero extra DB load.
+    """
+    from app.db.repositories.system_configs_repository import SystemConfigsRepository
+    from app.models.schemas import FeaturedBookSpotlight
+    from app.services.library_showcase_service import (
+        build_library_showcase_with_pools,
+        parse_spotlight_categories,
+        sample_featured_from_pools,
+    )
+
+    response.headers["Cache-Control"] = "no-store"
+
+    is_staff = _can_staff_access_book(current_user)
+    scope = STAFF_BOOK_CACHE_SCOPE if is_staff else PUBLIC_BOOK_CACHE_SCOPE
+    skip_cache = (
+        settings.cache_skip_for_admins and current_user and current_user.role == "admin"
+    )
+
+    version = await cache_service.get_namespace_version("books:list")
+    cache_key = cache_config.KEY_BOOKS_LIST.format(
+        hash=f"{version}:showcase_v2:{scope}"
+    )
+
+    if not skip_cache:
+        cached = await cache_service.get(cache_key)
+        if cached:
+            if isinstance(cached, dict) and "showcase" in cached:
+                showcase = LibraryShowcaseResponse.model_validate(cached["showcase"])
+                pools = [
+                    [FeaturedBookSpotlight.model_validate(item) for item in pool]
+                    for pool in cached.get("featured_pools", [])
+                ]
+                fallback = [
+                    FeaturedBookSpotlight.model_validate(item)
+                    for item in cached.get("fallback_pool", [])
+                ]
+                if pools or fallback:
+                    showcase.featured = sample_featured_from_pools(
+                        pools, fallback_pool=fallback
+                    )
+                return showcase
+            return LibraryShowcaseResponse.model_validate(cached)
+
+    config_repo = SystemConfigsRepository(session)
+    raw_spotlight_cats = await config_repo.get_value(
+        "sys_library_spotlight_categories", "[]"
+    )
+    spotlight_categories = parse_spotlight_categories(raw_spotlight_cats)
+
+    showcase, featured_pools, fallback_pool = await build_library_showcase_with_pools(
+        session,
+        is_staff=is_staff,
+        spotlight_categories=spotlight_categories,
+    )
+
+    if not skip_cache:
+        cache_ttl = 900 if not is_staff else 300
+        await cache_service.set(
+            cache_key,
+            {
+                "showcase": showcase.model_dump(mode="json", by_alias=True),
+                "featured_pools": [
+                    [item.model_dump(mode="json", by_alias=True) for item in pool]
+                    for pool in featured_pools
+                ],
+                "fallback_pool": [
+                    item.model_dump(mode="json", by_alias=True)
+                    for item in fallback_pool
+                ],
+            },
+            ttl=cache_ttl,
+        )
+
+    return showcase
 
 
 @router.get("/{book_id}", response_model=Book)
@@ -2293,6 +2513,39 @@ async def replace_book_ocr(
     if not book:
         raise HTTPException(status_code=404, detail=t("errors.book_not_found"))
 
+    if req.expected_ocr_version is not None:
+        current_ver = getattr(book, "ocr_version", None) or ""
+        if current_ver != req.expected_ocr_version:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"OCR version conflict for book {book_id}: "
+                    f"expected '{req.expected_ocr_version}', current is '{current_ver}'"
+                ),
+            )
+
+    if not req.force_lease_override:
+        try:
+            from app.utils.circuit_breaker import get_redis
+
+            redis = get_redis()
+            lease_raw = await redis.get(_ocr_lease_redis_key(book_id))
+            if lease_raw is not None:
+                lease_owner = json.loads(lease_raw).get("worker_id")
+                caller_worker = (req.worker_id or "").strip()
+                if lease_owner and lease_owner != caller_worker:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Book {book_id} is leased by worker '{lease_owner}' "
+                            f"(got '{caller_worker or 'none'}')"
+                        ),
+                    )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.debug(f"Skipping Redis lease check in replace-ocr: {exc}")
+
     total_pages = int(book.total_pages or 0)
     expected_numbers = set(range(1, total_pages + 1))
     got_numbers = {p.page_number for p in req.pages}
@@ -2376,6 +2629,7 @@ async def replace_book_ocr(
             status=preserved_status,
             ocr_version=req.ocr_version or CURRENT_SURYA_OCR_VERSION,
             ocr_backfill_at=now,
+            summary_retry_count=0,
             gcs_ocr_backup_uri=backup_uri,
             ocr_milestone=BOOK_MILESTONE_COMPLETE,
             spell_check_milestone=next_spell_milestone,
@@ -2385,6 +2639,13 @@ async def replace_book_ocr(
         ),
     )
     await session.commit()
+
+    try:
+        from app.utils.circuit_breaker import get_redis
+
+        await get_redis().delete(_ocr_lease_redis_key(book_id))
+    except Exception:
+        pass
 
     await cache_service.delete(f"book:{book_id}")
     await cache_service.delete_pattern(f"book:{book_id}:*")
@@ -2821,11 +3082,12 @@ async def reprocess_summary(
     if not book:
         raise HTTPException(status_code=404, detail=t("errors.book_not_found"))
 
-    # Delete existing summary so the job writes a clean one
+    # Delete existing summary and reset summary_retry_count so a fresh one is generated
     summaries_repo = BookSummariesRepository(session)
     existing = await summaries_repo.get_by_book_id(book_id)
     if existing:
         await summaries_repo.delete_one(book_id)
+    await books_repo.update_one(book_id, summary_retry_count=0)
     await session.commit()
 
     # Invalidate summary search cache
@@ -2841,6 +3103,7 @@ async def reprocess_summary(
             await redis_pool.enqueue_job(
                 "summary_job",
                 book_id=book_id,
+                force=True,
                 _job_id=f"summary:{book_id}",
             )
         finally:
@@ -3851,7 +4114,63 @@ async def get_book_summary(
     summary = await summaries_repo.get_by_book_id(book_id)
     if not summary:
         raise HTTPException(status_code=404, detail=t("errors.book_summary_not_found"))
-    return {"summary": summary.summary, "generated_at": summary.generated_at}
+    from app.services.library_showcase_service import clean_book_summary
+
+    return {
+        "summary": clean_book_summary(summary.summary),
+        "generated_at": summary.generated_at,
+    }
+
+
+@router.get("/{book_id}/qa/{eval_id}", response_model=BookStoredAnswerResponse)
+async def get_book_stored_answer(
+    book_id: str,
+    eval_id: int,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return a stored RAG Q&A pair for a book's discovery question.
+
+    Allows guest access for public, ready books.
+    """
+    from app.db.models import RAGEvaluation
+    from app.utils.citation_fixer import fix_malformed_citations
+
+    books_repo = BooksRepository(session)
+    book_obj = await books_repo.get(book_id)
+    if not book_obj:
+        raise HTTPException(status_code=404, detail=t("errors.book_not_found"))
+
+    if not _can_staff_access_book(current_user):
+        book_status = getattr(book_obj, "status", None)
+        book_visibility = getattr(book_obj, "visibility", "public")
+        if book_status != "ready" or book_visibility not in ("public", None):
+            if not current_user:
+                raise HTTPException(
+                    status_code=401, detail=t("errors.authentication_required")
+                )
+            raise HTTPException(status_code=403, detail=t("errors.unauthorized_access"))
+
+    stmt = select(RAGEvaluation).where(
+        and_(
+            RAGEvaluation.id == eval_id,
+            RAGEvaluation.book_id == book_id,
+        )
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row is None or not row.answer or not row.answer.strip():
+        raise HTTPException(status_code=404, detail="Stored answer not found")
+
+    return BookStoredAnswerResponse(
+        eval_id=row.id,
+        question=row.question,
+        answer=fix_malformed_citations(row.answer),
+        cost=ChatCostInfo(
+            input_tokens=int(row.input_tokens or 0),
+            output_tokens=int(row.output_tokens or 0),
+            cost_usd=(float(row.cost_usd) if row.cost_usd is not None else 0.0),
+        ),
+    )
 
 
 @router.delete("/{book_id}")

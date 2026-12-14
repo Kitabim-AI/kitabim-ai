@@ -201,7 +201,7 @@ def select_balanced_chunks(
         return []
 
     def sim(c: dict) -> float:
-        return c.get("similarity", 0.0)
+        return c.get("similarity", c.get("bm25_score", 0.0))
 
     floor = min(3, max(1, top_k // len(books)))
     ranked = [sorted(r, key=sim, reverse=True) for r in books]
@@ -214,21 +214,101 @@ def select_balanced_chunks(
     return picked
 
 
+_RRF_DEFAULT_K = 60
+
+
+def bm25_to_equiv_similarity(bm25_score: float) -> float:
+    """Map a positive `pg_textsearch` BM25 magnitude into `[0.45, 0.85]` cosine-equivalent
+    scale so BM25-only hits (dialogue verbs or newly healed unembedded books) satisfy
+    downstream saturation (`0.58`) and context-switch (`0.55`) checks cleanly."""
+    if bm25_score <= 0.0:
+        return 0.0
+    return round(min(0.85, 0.45 + 0.40 * (bm25_score / (bm25_score + 12.0))), 4)
+
+
+def fuse_vector_and_bm25_rrf(
+    vector_chunks: List[dict],
+    bm25_chunks: List[dict],
+    top_k: int,
+    *,
+    rrf_k: int = _RRF_DEFAULT_K,
+) -> List[dict]:
+    """Fuse `pgvector` and `pg_textsearch` Morphology-BM25 chunk lists via Reciprocal Rank Fusion."""
+    if not bm25_chunks:
+        return list(vector_chunks)[:top_k]
+    if top_k <= 0:
+        return []
+
+    def _chunk_key(c: dict) -> tuple[str, int, int]:
+        page = (
+            c.get("page_number")
+            if c.get("page_number") is not None
+            else c.get("page", 0)
+        )
+        cidx = c.get("chunk_index") if c.get("chunk_index") is not None else -1
+        return (str(c.get("book_id") or ""), int(page or 0), int(cidx))
+
+    merged: dict[tuple[str, int, int], dict] = {}
+    rrf_scores: dict[tuple[str, int, int], float] = {}
+
+    for rank, vc in enumerate(vector_chunks, start=1):
+        key = _chunk_key(vc)
+        entry = dict(vc)
+        entry["similarity"] = float(vc.get("similarity", 0.0) or 0.0)
+        merged[key] = entry
+        rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (rrf_k + rank)
+
+    for rank, bc in enumerate(bm25_chunks, start=1):
+        key = _chunk_key(bc)
+        bm25_mag = float(bc.get("bm25_score", 0.0) or 0.0)
+        equiv_sim = bm25_to_equiv_similarity(bm25_mag)
+        if key in merged:
+            existing = merged[key]
+            existing["bm25_score"] = round(bm25_mag, 4)
+            existing["similarity"] = max(
+                float(existing.get("similarity", 0.0)), equiv_sim
+            )
+        else:
+            entry = dict(bc)
+            entry["bm25_score"] = round(bm25_mag, 4)
+            entry["similarity"] = equiv_sim
+            merged[key] = entry
+        rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (rrf_k + rank)
+
+    ordered_keys = sorted(
+        merged.keys(),
+        key=lambda k: (
+            rrf_scores[k],
+            float(merged[k].get("similarity", 0.0)),
+            float(merged[k].get("bm25_score", 0.0)),
+        ),
+        reverse=True,
+    )[:top_k]
+
+    fused: List[dict] = []
+    for k in ordered_keys:
+        item = merged[k]
+        item["rrf_score"] = round(rrf_scores[k], 6)
+        fused.append(item)
+    return fused
+
+
 async def vector_search(
     ctx: "QueryContext",
     book_ids: Optional[List[str]],
     query_vector: Optional[List[float]] = None,
     section_ids: Optional[List[int]] = None,
+    query_text: Optional[str] = None,
 ) -> List[dict]:
-    """Cached pgvector similarity search — vector-only.
+    """Cached pgvector similarity search with optional Morphology-BM25 Hybrid RRF.
 
     Uses *query_vector* when provided; falls back to ``ctx.query_vector``.
-    The keyword leg never blends with vector results (see
-    exact_phrase_chunk_search / keyword-search-rework-plan.md Phase 1) — it
-    runs standalone, only for exact-phrase-search intent.
+    When `rag_morphology_bm25_enabled` is true and `idx_chunks_bm25_text` is
+    present, fuses `pgvector` cosine candidates with `pg_textsearch` Morphology-BM25
+    candidates via Reciprocal Rank Fusion (`k=60`).
     Returns a list of dicts with keys: text, score, page, title, volume, author, book_id,
-    plus optional end_page_number, section_id, section_title, content_page_number,
-    end_content_page_number when present on the retrieved chunk.
+    plus optional rrf_score, bm25_score, end_page_number, section_id, section_title,
+    content_page_number, end_content_page_number when present on the retrieved chunk.
     """
     effective_vector = query_vector if query_vector is not None else ctx.query_vector
     if not effective_vector:
@@ -259,8 +339,58 @@ async def vector_search(
     except ValueError:
         rag_top_k = settings.rag_top_k
 
+    bm25_enabled_raw = await configs_repo.get_value(
+        "rag_morphology_bm25_enabled", "false"
+    )
+    bm25_enabled = str(bm25_enabled_raw).strip().lower() == "true"
+    bm25_top_k = rag_top_k
+    bm25_query = ""
+    if bm25_enabled:
+        bm25_top_k_str = await configs_repo.get_value(
+            "rag_morphology_bm25_top_k", str(rag_top_k)
+        )
+        try:
+            bm25_top_k = max(1, int(bm25_top_k_str))
+        except ValueError:
+            bm25_top_k = rag_top_k
+
+        active_q = getattr(ctx, "_active_search_query", None)
+        effective_q_text = (
+            query_text
+            or (active_q if isinstance(active_q, str) else None)
+            or (
+                ctx.enriched_question
+                if isinstance(getattr(ctx, "enriched_question", None), str)
+                else None
+            )
+            or (
+                ctx.question
+                if isinstance(getattr(ctx, "question", None), str)
+                else None
+            )
+            or ""
+        ).strip()
+        if effective_q_text:
+            from app.services.uyghur_bm25 import lemmatize_bm25_query_async
+
+            try:
+                bm25_query = await lemmatize_bm25_query_async(
+                    ctx.session, effective_q_text
+                )
+            except Exception as exc:
+                log_json(
+                    logger,
+                    logging.WARNING,
+                    "BM25 query lemmatization skipped",
+                    error=str(exc),
+                )
+                bm25_query = ""
+
+    bm25_cache_suffix = (
+        f":bm25={bm25_query}:bk={bm25_top_k}" if bm25_enabled and bm25_query else ""
+    )
     emb_hash = hashlib.md5(
-        f"{effective_vector}:k={rag_top_k}:th={settings.rag_score_threshold}".encode(),
+        f"{effective_vector}:k={rag_top_k}:th={settings.rag_score_threshold}{bm25_cache_suffix}".encode(),
         usedforsecurity=False,
     ).hexdigest()
     sorted_book_ids = sorted(book_ids) if book_ids else []
@@ -359,6 +489,101 @@ async def vector_search(
                         threshold=0.0,
                         **section_kwargs,
                     )
+
+            if bm25_enabled and bm25_query and hasattr(chunks_repo, "bm25_search"):
+                if len(sorted_book_ids) > 1:
+                    raw_bm25 = await chunks_repo.bm25_search(
+                        bm25_query=bm25_query,
+                        book_ids=sorted_book_ids,
+                        categories=ctx.character_categories or None,
+                        limit=bm25_top_k * len(sorted_book_ids),
+                        per_book_limit=bm25_top_k,
+                        is_staff=effective_is_staff,
+                        **section_kwargs,
+                    )
+                    bm25_by_book: dict[str, List[dict]] = {
+                        bid: [] for bid in sorted_book_ids
+                    }
+                    for row in raw_bm25:
+                        bid = str(row.get("book_id") or "")
+                        if bid in bm25_by_book:
+                            bm25_by_book[bid].append(row)
+                    bm25_chunks = select_balanced_chunks(
+                        [bm25_by_book[bid] for bid in sorted_book_ids], bm25_top_k
+                    )
+                else:
+                    bm25_chunks = await chunks_repo.bm25_search(
+                        bm25_query=bm25_query,
+                        book_ids=book_ids,
+                        categories=ctx.character_categories or None,
+                        limit=bm25_top_k,
+                        is_staff=effective_is_staff,
+                        **section_kwargs,
+                    )
+                vector_keys = {
+                    (
+                        str(c.get("book_id") or ""),
+                        int(
+                            (
+                                c.get("page_number")
+                                if c.get("page_number") is not None
+                                else c.get("page", 0)
+                            )
+                            or 0
+                        ),
+                        int(
+                            c.get("chunk_index")
+                            if c.get("chunk_index") is not None
+                            else -1
+                        ),
+                    )
+                    for c in similar_chunks
+                }
+                vector_hits = len(similar_chunks)
+                if bm25_chunks:
+                    similar_chunks = fuse_vector_and_bm25_rrf(
+                        similar_chunks,
+                        bm25_chunks,
+                        rag_top_k,
+                    )
+                bm25_in_top_k = sum(
+                    1 for c in similar_chunks if c.get("bm25_score") is not None
+                )
+                bm25_rescued = sum(
+                    1
+                    for c in similar_chunks
+                    if c.get("bm25_score") is not None
+                    and (
+                        str(c.get("book_id") or ""),
+                        int(
+                            (
+                                c.get("page_number")
+                                if c.get("page_number") is not None
+                                else c.get("page", 0)
+                            )
+                            or 0
+                        ),
+                        int(
+                            c.get("chunk_index")
+                            if c.get("chunk_index") is not None
+                            else -1
+                        ),
+                    )
+                    not in vector_keys
+                )
+                log_json(
+                    logger,
+                    logging.INFO,
+                    "BM25 hybrid retrieval",
+                    bm25_query=bm25_query[:80],
+                    vector_hits=vector_hits,
+                    bm25_hits=len(bm25_chunks),
+                    fused_hits=len(similar_chunks),
+                    bm25_in_top_k=bm25_in_top_k,
+                    bm25_rescued=bm25_rescued,
+                    book_count=len(sorted_book_ids),
+                )
+
             top_results = [
                 {
                     "text": chunk.get("text", ""),
@@ -373,6 +598,16 @@ async def vector_search(
                     "volume": chunk.get("volume"),
                     "author": chunk.get("author") or None,
                     "book_id": chunk.get("book_id"),
+                    **(
+                        {"rrf_score": chunk["rrf_score"]}
+                        if "rrf_score" in chunk
+                        else {}
+                    ),
+                    **(
+                        {"bm25_score": chunk["bm25_score"]}
+                        if "bm25_score" in chunk
+                        else {}
+                    ),
                     **(
                         {"chunk_index": chunk["chunk_index"]}
                         if "chunk_index" in chunk
@@ -561,9 +796,17 @@ async def vector_search(
                             }
                         )
 
-                # Merge, sort globally by score, and limit
+                has_rrf = any(x.get("rrf_score", 0.0) > 0.0 for x in top_results)
+                if has_rrf:
+                    for q_rank, qr in enumerate(quran_results, start=1):
+                        qr["rrf_score"] = round(1.0 / (_RRF_DEFAULT_K + q_rank), 6)
+
+                # Merge, sort globally by (rrf_score, score), and limit
                 top_results = top_results + quran_results
-                top_results.sort(key=lambda x: x["score"], reverse=True)
+                top_results.sort(
+                    key=lambda x: (x.get("rrf_score", 0.0), x["score"]),
+                    reverse=True,
+                )
                 top_results = top_results[:rag_top_k]
 
             # Never cache fuzzy-fallback results under the same key real vector
