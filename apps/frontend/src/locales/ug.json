@@ -662,6 +662,7 @@
       "editors": "تەھرىرلەر",
       "readers": "ئوقۇرمەنلەر",
       "user": "ئابونت",
+      "provider": "كىرىش ئۇسۇلى",
       "role": "رولى",
       "status": "ھالىتى",
       "joinedDate": "قوشۇلغان ۋاقتى",
@@ -689,6 +690,14 @@
       "empty": "سەپلىمە تېپىلمىدى",
       "emptyDescription": "تۇنجى سەپلىمىڭىزنى قۇرۇڭ",
       "invalidJson": "JSON فورماتى خاتا: {{error}}",
+      "spotlightCategories": {
+        "autoFallback": "ئاپتوماتىك (ئالدىنقى 5 سەھىپە)",
+        "selectedCount": "{{count}} / {{max}} تاللاندى",
+        "clearAll": "ئاپتوماتىكقا قايتۇرۇش",
+        "searchPlaceholder": "سەھىپە ئىزدەش...",
+        "loading": "سەھىپىلەر يۈكلىنىۋاتىدۇ...",
+        "noMatch": "ماس كېلىدىغان سەھىپە تېپىلمىدى"
+      },
       "circuitBreaker": {
         "title": "LLM ئۇلانما ھالىتى",
         "overallStatus": "نۆۋەتتىكى ھالىتى",

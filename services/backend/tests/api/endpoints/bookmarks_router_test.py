@@ -90,7 +90,15 @@ async def test_list_progress_endpoint():
         updated_at=datetime.now(timezone.utc),
     )
     row.book = Book(
-        id="book-1", title="My Book", content_hash="h", cover_url="covers/book-1.jpg"
+        id="book-1",
+        title="My Book",
+        author="يۈسۈپ ئىلياس",
+        volume=2,
+        total_pages=753,
+        categories=["تارىخىي رومان"],
+        read_count=3,
+        content_hash="h",
+        cover_url="covers/book-1.jpg",
     )
     # The real storage singleton may be the GCS provider, which needs Google
     # credentials just to build a URL; the test only cares that the cover path
@@ -108,6 +116,11 @@ async def test_list_progress_endpoint():
 
     assert response["items"][0]["bookId"] == "book-1"
     assert response["items"][0]["bookTitle"] == "My Book"
+    assert response["items"][0]["bookAuthor"] == "يۈسۈپ ئىلياس"
+    assert response["items"][0]["bookVolume"] == 2
+    assert response["items"][0]["bookTotalPages"] == 753
+    assert response["items"][0]["bookCategories"] == ["تارىخىي رومان"]
+    assert response["items"][0]["bookReadCount"] == 3
     assert response["items"][0]["bookCoverUrl"] is not None
     assert "covers/book-1.jpg" in response["items"][0]["bookCoverUrl"]
     assert response["items"][0]["pageNumber"] == 5

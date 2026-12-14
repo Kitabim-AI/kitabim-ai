@@ -3,15 +3,14 @@ Summary Job — generates and stores a deep structured Uyghur summary + embeddin
 
 Triggered by:
   - pipeline_driver when a book first reaches 'ready' status
-  - summary_scanner for backfill / retry of failed books
+  - summary_scanner for backfill / retry of failed books (when summary_batch_enabled == 'false')
   - POST /api/books/{book_id}/reprocess/summary (admin manual regeneration)
 
-Process:
-  1. Load all non-TOC page texts for the book (ordered by page_number)
-  2. Pass full text to LLM (SUMMARY_MAX_CHARS=3M chars is a safety ceiling for outlier books)
-  3. Call Gemini summary model (summary_gemini_model, falling back to rag_gemini_chat_model)
-  4. Sanitize formatting and embed the summary using GeminiEmbeddings
-  5. Upsert into book_summaries table
+Routing:
+  - When `summary_batch_enabled == 'true'`, submits a Gemini Batch API summary job
+    via `submit_batch_summary_job` (subsequently ingested by `batch_summary_poller_scanner`).
+  - When `summary_batch_enabled == 'false'`, executes online via Gemini `generate_content`
+    and `GeminiEmbeddings`, then upserts directly into `book_summaries`.
 
 Job failure does not affect book availability — get_book_summary falls back to reading
 introductory book pages when no precomputed summary row exists.
@@ -24,7 +23,6 @@ import logging
 from google.genai import types
 from sqlalchemy import func, select, update
 
-from app.core.config import settings
 from app.core.prompts import BOOK_SUMMARY_PROMPT
 from app.db import session as db_session
 from app.db.models import Book, BookSummary, Page
@@ -32,44 +30,72 @@ from app.db.repositories.book_summaries_repository import BookSummariesRepositor
 from app.db.repositories.system_configs_repository import SystemConfigsRepository
 from app.llm import build_text_chain
 from app.llm.models import GeminiEmbeddings, disabled_thinking_config
-from app.services.library_showcase_service import clean_book_summary
+from app.services.batch_summary_service import (
+    format_book_summary_title,
+    resolve_summary_max_chars,
+    sample_book_summary_text,
+    submit_batch_summary_job,
+)
+from app.services.cache_service import cache_service
+from app.services.library_showcase_service import (
+    clean_book_summary,
+    is_latest_book_summary_format,
+)
 from app.utils.observability import log_json
 
 logger = logging.getLogger("app.worker.summary_job")
 
-
-def _sample_text(pages_text: list[str], max_chars: int) -> str:
-    """
-    Concatenate page texts and sample if total exceeds max_chars.
-    Strategy: take first 40%, middle 20%, last 40% to get broad coverage.
-    """
-    full_text = "\n\n".join(t for t in pages_text if t)
-    if len(full_text) <= max_chars:
-        return full_text
-
-    log_json(
-        logger,
-        logging.WARNING,
-        "Truncating book text for summary LLM request",
-        original_length=len(full_text),
-        target_length=max_chars,
-    )
-
-    first = full_text[: int(max_chars * 0.4)]
-    mid_start = len(full_text) // 2 - int(max_chars * 0.1)
-    mid_end = mid_start + int(max_chars * 0.2)
-    middle = full_text[mid_start:mid_end]
-    last = full_text[-int(max_chars * 0.4) :]
-    return first + "\n\n...\n\n" + middle + "\n\n...\n\n" + last
+# Backwards-compatible alias
+_sample_text = sample_book_summary_text
 
 
-async def summary_job(ctx, book_id: str) -> None:
-    log_json(logger, logging.INFO, "summary job started", book_id=book_id)
+async def summary_job(ctx, book_id: str, force: bool = False) -> None:
+    log_json(logger, logging.INFO, "summary job started", book_id=book_id, force=force)
 
     try:
         async with db_session.async_session_factory() as session:
-            # Fetch models from system_configs (summary_gemini_model falls back to rag_gemini_chat_model)
+            if not force:
+                existing_res = await session.execute(
+                    select(BookSummary.summary).where(
+                        BookSummary.book_id == book_id,
+                        BookSummary.summary.isnot(None),
+                        BookSummary.embedding.isnot(None),
+                    )
+                )
+                existing_summary = existing_res.scalar_one_or_none()
+                if isinstance(existing_summary, str) and is_latest_book_summary_format(
+                    existing_summary
+                ):
+                    log_json(
+                        logger,
+                        logging.INFO,
+                        "summary job skipped: summary already in latest format",
+                        book_id=book_id,
+                    )
+                    return
+
             config_repo = SystemConfigsRepository(session)
+            batch_enabled_str = await config_repo.get_value(
+                "summary_batch_enabled", "false"
+            )
+            batch_enabled = str(batch_enabled_str or "").lower() in (
+                "true",
+                "1",
+                "yes",
+            )
+            if batch_enabled:
+                jobs = await submit_batch_summary_job(session, [book_id], force=force)
+                log_json(
+                    logger,
+                    logging.INFO,
+                    "summary job routed to Gemini Batch API",
+                    book_id=book_id,
+                    force=force,
+                    jobs_submitted=len(jobs),
+                )
+                return
+
+            # Online fallback path: fetch models from system_configs
             gemini_chat_model = await config_repo.get_value(
                 "summary_gemini_model"
             ) or await config_repo.get_value("rag_gemini_chat_model")
@@ -122,56 +148,10 @@ async def summary_job(ctx, book_id: str) -> None:
             )
             return
 
-        # Determine safety limit from system_configs (falling back to env SUMMARY_MAX_CHARS)
-        try:
-            max_chars = (
-                int(configured_max_chars)
-                if configured_max_chars is not None
-                and str(configured_max_chars).strip() != ""
-                else settings.summary_max_chars
-            )
-        except (TypeError, ValueError):
-            max_chars = settings.summary_max_chars
-        # If it's a 1.0 model or custom/smaller, restrict to a safe default (e.g., 100k chars)
-        # to prevent API errors. Most modern models (1.5, 2.0) support 1M+ tokens.
-        is_large_context_model = (
-            any(
-                m in gemini_chat_model.lower()
-                for m in [
-                    "1.5",
-                    "2.0",
-                    "gemini-3",
-                    "gemini-4",
-                    "hydrogen",
-                    "argon",
-                    "carbon",
-                    "flash",
-                    "pro",
-                    "ultra",
-                ]
-            )
-            and "1.0" not in gemini_chat_model.lower()
-        )
+        max_chars = resolve_summary_max_chars(configured_max_chars, gemini_chat_model)
+        sampled_text = sample_book_summary_text(pages_text, max_chars)
+        title_for_prompt = format_book_summary_title(book)
 
-        if not is_large_context_model:
-            max_chars = min(max_chars, 100_000)
-            log_json(
-                logger,
-                logging.INFO,
-                "Detected smaller model context window, limiting text sample size",
-                model=gemini_chat_model,
-                max_chars=max_chars,
-            )
-
-        sampled_text = _sample_text(pages_text, max_chars)
-
-        # Generate summary via configured Gemini summary model
-        book_volume = getattr(book, "volume", None)
-        title_for_prompt = (
-            f"{book.title or 'Unknown'} (Volume {book_volume})"
-            if isinstance(book_volume, int) and not isinstance(book_volume, bool)
-            else (book.title or "Unknown")
-        )
         summary_gen_config = types.GenerateContentConfig(
             thinking_config=types.ThinkingConfig(
                 **disabled_thinking_config(gemini_chat_model)
@@ -231,7 +211,15 @@ async def summary_job(ctx, book_id: str) -> None:
         async with db_session.async_session_factory() as session:
             repo = BookSummariesRepository(session)
             await repo.upsert(book_id=book_id, summary=summary, embedding=embedding)
+            await session.execute(
+                update(Book).where(Book.id == book_id).values(summary_retry_count=0)
+            )
             await session.commit()
+
+        try:
+            await cache_service.delete_pattern("rag:summary_search:*")
+        except Exception:
+            pass
 
         log_json(
             logger,
@@ -243,6 +231,16 @@ async def summary_job(ctx, book_id: str) -> None:
         )
 
     except Exception as exc:
+        try:
+            async with db_session.async_session_factory() as fail_session:
+                await fail_session.execute(
+                    update(Book)
+                    .where(Book.id == book_id)
+                    .values(summary_retry_count=Book.summary_retry_count + 1)
+                )
+                await fail_session.commit()
+        except Exception:
+            pass
         log_json(
             logger, logging.ERROR, "summary job failed", book_id=book_id, error=str(exc)
         )

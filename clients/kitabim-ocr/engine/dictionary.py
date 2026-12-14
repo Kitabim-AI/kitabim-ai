@@ -28,6 +28,12 @@ def get_default_words_cache_path() -> Path:
     cache_dir = os.environ.get("KITABIM_CACHE_DIR")
     if cache_dir:
         return Path(cache_dir).expanduser() / "words_dict.txt"
+    if not WORDS_CACHE_FILE.exists():
+        putuk_dir = os.environ.get("KITABIM_PUTUK_MODEL_DIR")
+        if putuk_dir:
+            cand = Path(putuk_dir).expanduser() / "words_dict.txt"
+            if cand.exists():
+                return cand
     return WORDS_CACHE_FILE
 
 
@@ -48,10 +54,34 @@ def fetch_and_cache_words(
         url = f"{raw_base}/api/dictionary/words-bundle"
 
     logger.info("Fetching words bundle from %s...", url)
-    headers = {}
+    headers: dict[str, str] = {}
+    cli_key = os.environ.get("KITABIM_CLI_KEY")
+    if cli_key:
+        headers["X-Kitabim-CLI-Key"] = cli_key.strip()
     app_id = os.environ.get("SECURITY_APP_ID")
     if app_id:
         headers["X-Kitabim-App-Id"] = app_id
+
+    if "X-Kitabim-CLI-Key" not in headers:
+        try:
+            from kitabim_client.auth import get_valid_token, read_valid_cached_token
+
+            raw_token_path = os.environ.get("KITABIM_TOKEN_PATH", "").strip()
+            token_cfg = (
+                Path(raw_token_path).expanduser()
+                if raw_token_path
+                else (Path.home() / ".config" / "kitabim-ocr-client" / "token.json")
+            )
+            api_base = url.rsplit("/dictionary/words-bundle", 1)[0]
+            tok = read_valid_cached_token(token_cfg)
+            if not tok and token_cfg.exists():
+                tok = get_valid_token(api_base, token_cfg, headless=True)
+            if tok:
+                headers["Authorization"] = f"Bearer {tok}"
+        except Exception as exc:
+            logger.debug(
+                "Proceeding without cached Bearer token for words-bundle: %s", exc
+            )
 
     response = httpx.get(url, headers=headers, timeout=timeout, follow_redirects=True)
     if response.status_code != 200:
@@ -149,11 +179,17 @@ def load_cached_protected_words(cache_path: Path | None = None) -> set[str]:
     dest = cache_path
     if dest is None:
         cache_dir = os.environ.get("KITABIM_CACHE_DIR")
-        dest = (
-            Path(cache_dir).expanduser() / "protected_words.txt"
-            if cache_dir
-            else PROTECTED_WORDS_CACHE_FILE
-        )
+        if cache_dir:
+            dest = Path(cache_dir).expanduser() / "protected_words.txt"
+        elif PROTECTED_WORDS_CACHE_FILE.is_file():
+            dest = PROTECTED_WORDS_CACHE_FILE
+        else:
+            putuk_dir = os.environ.get("KITABIM_PUTUK_MODEL_DIR")
+            dest = (
+                Path(putuk_dir).expanduser() / "protected_words.txt"
+                if putuk_dir
+                else PROTECTED_WORDS_CACHE_FILE
+            )
     if not dest.is_file():
         if cache_path is None:
             _MEMORY_PROTECTED_WORDS = set()

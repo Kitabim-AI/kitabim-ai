@@ -185,6 +185,11 @@ async def test_heal_single_book_submits_only_modified_pages_and_preserves_protec
     assert submitted_pages[2].text == (
         "## مۇندەرىجە\n\n| بىرىنچى باب: مۈرىسى | 5 |\n| ئىككىنچى باب | 20 |"
     )
+    assert heal_mod.clean_toc_pipe_row_leaders(
+        "# مۇندەرىجە\n\n|تۆتىنچى باب كۈچ سىنىشىشتىن كېيىن...... | 51 |\n|ئالتىنچى باب قۇياش... | 81 |"
+    ) == (
+        "# مۇندەرىجە\n\n| تۆتىنچى باب كۈچ سىنىشىشتىن كېيىن | 51 |\n| ئالتىنچى باب قۇياش | 81 |"
+    )
 
 
 @pytest.mark.asyncio

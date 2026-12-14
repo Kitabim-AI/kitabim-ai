@@ -110,8 +110,8 @@ _STEP_6_CONTENT = (
     "to identify the most relevant books, then call search_chunks with the returned book_ids for precise passage retrieval. "
     "If the query matches a character/person identity query (per the 'Character identity vs. detail questions' note above), "
     "call get_book_summary instead of search_chunks, passing at most 5 of the most relevant book IDs, and stop immediately.\n"
-    "   h. [Only applies to search_chunks calls. If you just called get_book_summary, or if any previous search_chunks call for this topic/sub-question has already returned 25 or more results, STOP immediately — the context is already full, do NOT retry or call search_chunks again.] "
-    "If search_chunks returns fewer than 4 results or if the query asks for specific facts, details, or passages, retry with a rephrased query or broaden by calling search_chunks with an empty book_ids list to search the entire library so a wrongly-scoped book summary set does not omit facts."
+    "   h. [Only applies to search_chunks calls. Note that search_chunks returns truncated snippet previews while forwarding the FULL 1,500-char passages to the downstream Reranker and Answer Agent. If you just called get_book_summary, STOP immediately. When search_chunks returns 8 or more results (or saturated=true), you may run AT MOST ONE additional search_chunks call ONLY if a proper noun in the user's question has a standard book-orthography variant (e.g. normalizing 'ئاتا بەگ' -> 'ئاتابېك'); after at most 2 search_chunks calls for the same topic, STOP immediately — NEVER run a 3rd or 4th search_chunks call.] "
+    "If the first search_chunks call returns fewer than 4 results, retry once with a rephrased query or broaden by calling search_chunks with an empty book_ids list to search the entire library."
 )
 
 _STEP_6B_KEYWORD_PHRASE = (
@@ -147,8 +147,7 @@ _HARD_LIMITS = (
     "CRITICAL: Do NOT call search_chunks with an empty book_ids list as your first action. "
     "Only use an empty book_ids list after a scoped search returned fewer than 4 results, "
     "or after find_books_by_title, get_books_by_author, or search_books_by_summary found no usable book IDs.\n"
-    "CRITICAL: Do NOT call search_chunks again for the same topic or sub-question if a previous search_chunks call for that topic already returned 25 or more results — "
-    "the context is already full and a rephrased or broadened retry adds no value.\n"
+    "CRITICAL: When search_chunks returns 8 or more results (or saturated=true), remember top_passages_preview only shows truncated snippets while the full passages are already captured downstream — issue at most ONE orthography-normalizing retry if needed, and NEVER call search_chunks more than 2 times for the same single-topic question.\n"
     "When done retrieving, output ONLY the single word DONE (with no tool calls). NEVER summarize the retrieved passages or write an answer in Uyghur or English."
 )
 
@@ -203,8 +202,8 @@ _STEP_6_CONTENT_DIRECT = (
     "   f. In all other cases (general topics, people, events, no prior context), call search_chunks with no book_ids "
     "to search the whole library. Do NOT try to pre-select books — vector ranking across all books already surfaces "
     "the books that contain the most relevant passages.\n"
-    "   g. [Only applies to search_chunks calls. If you just called get_book_summary, or if any previous search_chunks call for this topic/sub-question has already returned 25 or more results, STOP immediately — the context is already full, do NOT retry or call search_chunks again.] "
-    "If search_chunks returns fewer than 4 results, retry once with a rephrased query (still with no book_ids)."
+    "   g. [Only applies to search_chunks calls. Note that search_chunks returns truncated snippet previews while forwarding the FULL 1,500-char passages to the downstream Reranker and Answer Agent. If you just called get_book_summary, STOP immediately. When search_chunks returns 8 or more results (or saturated=true), you may run AT MOST ONE additional search_chunks call ONLY if a proper noun in the user's question has a standard book-orthography variant (e.g. normalizing 'ئاتا بەگ' -> 'ئاتابېك'); after at most 2 search_chunks calls for the same topic, STOP immediately — NEVER run a 3rd or 4th search_chunks call.] "
+    "If the first search_chunks call returns fewer than 4 results, retry once with a rephrased query (still with no book_ids)."
 )
 
 _STEP_8_MULTI_QUESTION_DIRECT = (
@@ -222,8 +221,7 @@ _HARD_LIMITS_DIRECT = (
     "Hard limits: at most 6 tool calls total (for turns with [Sub-questions], the limit is raised to 10 tool calls total). Do not repeat the same query or phrase twice — this includes retrying a search, phrase, or dictionary term under an alternate spelling; treat the first result (including a zero-result miss) as final.\n"
     "Searching the whole library (search_chunks with no book_ids) is the default for content questions that "
     "name no book, no author, and have no current book_id or relevant previous response books.\n"
-    "CRITICAL: Do NOT call search_chunks again for the same topic or sub-question if a previous search_chunks call for that topic already returned 25 or more results — "
-    "the context is already full and a rephrased or broadened retry adds no value.\n"
+    "CRITICAL: When search_chunks returns 8 or more results (or saturated=true), remember top_passages_preview only shows truncated snippets while the full passages are already captured downstream — issue at most ONE orthography-normalizing retry if needed, and NEVER call search_chunks more than 2 times for the same single-topic question.\n"
     "When done retrieving, output ONLY the single word DONE (with no tool calls). NEVER summarize the retrieved passages or write an answer in Uyghur or English."
 )
 

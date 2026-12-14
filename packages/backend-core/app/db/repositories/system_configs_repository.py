@@ -65,6 +65,9 @@ class SystemConfigsRepository(BaseRepository[SystemConfig]):
             level = getattr(logging, value.upper(), logging.INFO)
             logging.getLogger().setLevel(level)
 
+        if key == "sys_library_spotlight_categories":
+            await cache_service.bump_namespace_version("books:list")
+
         return config
 
 

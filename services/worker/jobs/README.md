@@ -16,7 +16,7 @@ Asynchronous ARQ task handlers executing Kitabim.AI's document processing and en
 - `[ocr_job.py:ocr_job]`: `async def ocr_job(ctx, book_id: str, page_ids: List[int]) -> None`
 - `[rag_eval_job.py:rag_eval_job]`: `async def rag_eval_job(ctx: dict, eval_id: int) -> None`
 - `[spell_check_job.py:spell_check_job]`: `async def spell_check_job(ctx, page_ids: List[int]) -> None`
-- `[summary_job.py:summary_job]`: `async def summary_job(ctx, book_id: str) -> None`
+- `[summary_job.py:summary_job]`: `async def summary_job(ctx, book_id: str, force: bool = False) -> None`
 
 ## Invariants
 - **Distributed Page Locking**: `ocr_job`, `chunking_job`, `embedding_job`, and `spell_check_job` acquire per-page Redis locks via `MultiPageLock` (`prefix='ocr'`, `'chunking'`, `'embedding'`, `'spell_check'`) and always release them in a `finally` block, exiting early if no page locks are acquired (`[ocr_job.py:ocr_job]`, `[chunking_job.py:chunking_job]`, `[embedding_job.py:embedding_job]`, `[spell_check_job.py:spell_check_job]`).
@@ -30,7 +30,7 @@ Asynchronous ARQ task handlers executing Kitabim.AI's document processing and en
   - `knowledge_graph_job` scopes entity `book_id` to `str(book_id)` only when `scope == 'fiction'` (`None` for `'nonfiction'`) and only enqueues entities to `GraphResolutionQueueRepository` when `save_errors == 0` (`[knowledge_graph_job.py:knowledge_graph_job]`).
   - `graph_resolution_job` processes each `entity_id` sequentially in an isolated PostgreSQL session, marking failed entities as `'failed'` in `GraphResolutionQueueRepository` without aborting remaining entities (`[graph_resolution_job.py:graph_resolution_job]`).
 - **Summaries & RAG Evaluation**:
-  - `summary_job` requires `rag_gemini_chat_model` and `embed_gemini_model`, excludes TOC and empty pages, and caps input text via `_sample_text` (40% head, 20% middle, 40% tail) (`[summary_job.py:summary_job]`, `[summary_job.py:_sample_text]`).
+  - `summary_job` skips execution when `force=False` and the book already has an embedded summary in the latest format (`is_latest_book_summary_format`); otherwise it routes to `submit_batch_summary_job` when `summary_batch_enabled == 'true'` (passing `force` to supersede in-flight jobs on manual reprocess), or executes online via `summary_gemini_model` / `rag_gemini_chat_model` and `embed_gemini_model` excluding TOC and empty pages and capping input text via `_sample_text` (40% head, 20% middle, 40% tail) (`[summary_job.py:summary_job]`, `[summary_job.py:_sample_text]`).
   - `rag_eval_job` is single-attempt best-effort: it catches exceptions, marks `eval_status = 'failed'`, and does not re-raise so ARQ does not retry (`[rag_eval_job.py:rag_eval_job]`).
 
 ## Side Effects

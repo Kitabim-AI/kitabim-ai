@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import logging
 import secrets
+import time
 import uuid
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +16,7 @@ from slowapi.errors import RateLimitExceeded
 
 from api.endpoints import (
     ai_router,
+    attest_router,
     auth_router,
     bookmarks_router,
     books_router,
@@ -49,7 +51,13 @@ from app.core.i18n import I18n, set_current_lang, t
 
 from app.utils.observability import configure_logging, log_json, request_id_var
 from auth.email_domain_guard import probe_usercheck_status, validate_usercheck_config
-from auth.jwt_handler import validate_jwt_secret
+from auth.dependencies import is_staff_or_cli_request, match_cli_api_key
+from auth.jwt_handler import (
+    TokenExpiredError,
+    TokenInvalidError,
+    decode_jwt,
+    validate_jwt_secret,
+)
 
 from app.services.storage_service import storage
 from fastapi.responses import RedirectResponse, FileResponse, JSONResponse
@@ -300,8 +308,16 @@ async def global_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": detail})
 
 
+def _rate_limit_key(request: Request) -> str:
+    """Key rate limits by worker ID for trusted CLI/staff calls so shared-NAT workers don't collide."""
+    if is_staff_or_cli_request(request):
+        worker_name = match_cli_api_key(request.headers.get("X-Kitabim-CLI-Key"))
+        return f"staff:{worker_name or request.headers.get('Authorization', '')[-16:]}"
+    return get_remote_address(request)
+
+
 # Initialize rate limiter
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=_rate_limit_key)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -345,13 +361,13 @@ async def add_security_headers(request: Request, call_next):
     if request.url.path not in ("/docs", "/redoc", "/openapi.json"):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://accounts.google.com; "
+            "script-src 'self' 'unsafe-inline' https://accounts.google.com https://challenges.cloudflare.com; "
             "style-src 'self' 'unsafe-inline' https:; "
             "img-src 'self' data: https:; "
             "font-src 'self' data: https:; "
             "media-src 'self' blob:; "
-            "connect-src 'self' https://accounts.google.com https://graph.facebook.com; "
-            "frame-src 'self' https://accounts.google.com; "
+            "connect-src 'self' https://accounts.google.com https://graph.facebook.com https://challenges.cloudflare.com; "
+            "frame-src 'self' https://accounts.google.com https://challenges.cloudflare.com; "
             "object-src 'none';"
         )
     return response
@@ -448,64 +464,183 @@ async def block_noisy_requests(request: Request, call_next):
     return await call_next(request)
 
 
-# Enforce App Client ID for non-GET requests to ensure they come from our app
-@app.middleware("http")
-async def enforce_app_id(request: Request, call_next):
-    """
-    Enforces a shared secret header (X-Kitabim-App-Id) for all non-GET/OPTIONS API requests.
-    This identifies the request as coming from our authorized application client.
-    """
-    # Only enforce for /api/ paths
-    if not request.url.path.startswith("/api/"):
-        return await call_next(request)
-
-    # Exclude safe methods to allow browser image loading and CORS preflights
-    if request.method in ("GET", "OPTIONS", "HEAD"):
-        return await call_next(request)
-
-    # Exempt auth bootstrap endpoints — they are protected by their own mechanisms
-    # (refresh cookie, OAuth state) and must work before the client knows the app ID.
-    exempt_paths = (
-        "/api/auth/refresh",
-        "/api/auth/google/",
-        "/api/auth/facebook/",
-        "/api/auth/twitter/",
-    )
-    if any(request.url.path.startswith(p) for p in exempt_paths):
-        return await call_next(request)
-
-    # Check for the Application ID header using constant-time comparison
-    app_id = request.headers.get("X-Kitabim-App-Id")
-    expected_app_id = settings.security_app_id
-
-    if (
-        not app_id
-        or not expected_app_id
-        or not secrets.compare_digest(app_id, expected_app_id)
-    ):
-        logger = logging.getLogger("app.security")
-        log_json(
-            logger,
-            logging.WARNING,
-            "Unauthorized client: Missing or invalid App ID",
-            method=request.method,
-            path=request.url.path,
-            ip=request.client.host if request.client else "unknown",
-        )
-        return JSONResponse(
-            status_code=403,
-            content={
-                "detail": "Unauthorized: Request must originate from the authorized application"
-            },
-        )
-
-    return await call_next(request)
-
-
 # CORS Configuration - Allow only specific origins
 allowed_origins = [
     origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()
 ]
+_allowed_origins_set = frozenset(allowed_origins)
+
+_SECURITY_FLAGS_CACHE: tuple[float, bool, bool] = (0.0, False, False)
+_SECURITY_FLAGS_TTL_SEC = 15.0
+
+
+async def _get_runtime_security_flags() -> tuple[bool, bool]:
+    """Return cached (turnstile_enabled, enforce_get_attestation) from system_configs."""
+    global _SECURITY_FLAGS_CACHE
+    now_mono = time.monotonic()
+    cached_ts, cached_turnstile, cached_enforce_get = _SECURITY_FLAGS_CACHE
+    if now_mono - cached_ts < _SECURITY_FLAGS_TTL_SEC:
+        return cached_turnstile, cached_enforce_get
+
+    turnstile_enabled = False
+    enforce_get = False
+    try:
+        from app.db import session as db_session
+        from app.db.repositories.system_configs_repository import (
+            SystemConfigsRepository,
+        )
+
+        if db_session.async_session_factory is not None:
+            async with db_session.async_session_factory() as session:
+                repo = SystemConfigsRepository(session)
+                t_raw = await repo.get_value("security_turnstile_enabled", "false")
+                g_raw = await repo.get_value(
+                    "security_enforce_get_attestation", "false"
+                )
+                turnstile_enabled = str(t_raw or "false").strip().lower() in (
+                    "true",
+                    "1",
+                    "yes",
+                )
+                enforce_get = str(g_raw or "false").strip().lower() in (
+                    "true",
+                    "1",
+                    "yes",
+                )
+    except Exception:
+        pass
+
+    _SECURITY_FLAGS_CACHE = (now_mono, turnstile_enabled, enforce_get)
+    return turnstile_enabled, enforce_get
+
+
+def _is_valid_web_clearance(request: Request) -> bool:
+    raw = request.cookies.get("kitabim_web_clearance") or request.headers.get(
+        "X-Kitabim-Web-Clearance"
+    )
+    if not raw:
+        return False
+    try:
+        decode_jwt(raw, expected_type="web_clearance")
+        return True
+    except (TokenExpiredError, TokenInvalidError):
+        return False
+
+
+# Unified Multi-Client Verification Gate (iOS App Attest, Web Browser, Staff CLI)
+@app.middleware("http")
+async def enforce_app_id(request: Request, call_next):
+    """
+    Verifies that /api/* requests originate from an authorized client channel:
+      1. iOS App: valid X-Kitabim-Client-Token (App Attest JWT) or non-prod debug token
+      2. Staff / kitabim-ocr CLI: valid admin/editor Bearer JWT or named X-Kitabim-CLI-Key
+      3. Web Browser: X-Kitabim-Client: web + Origin/Sec-Fetch-Site (+ Turnstile cookie when enabled)
+      4. Legacy transition fallback: X-Kitabim-App-Id == settings.security_app_id
+    """
+    path = request.url.path
+    if not path.startswith("/api/"):
+        return await call_next(request)
+
+    if request.method in ("OPTIONS", "HEAD"):
+        return await call_next(request)
+
+    exempt_prefixes = (
+        "/api/covers/",
+        "/api/share/",
+        "/api/attest/",
+        "/api/auth/refresh",
+        "/api/auth/google/",
+        "/api/auth/facebook/",
+        "/api/auth/twitter/",
+        "/api/auth/instagram/",
+        "/api/auth/apple/",
+    )
+    if any(path.startswith(p) for p in exempt_prefixes):
+        return await call_next(request)
+
+    if request.method == "GET":
+        if path in ("/api/config", "/api/auth/health") or (
+            path.startswith("/api/books/") and path.endswith("/download")
+        ):
+            return await call_next(request)
+
+        _, enforce_get = await _get_runtime_security_flags()
+        if not enforce_get:
+            return await call_next(request)
+
+    # Channel 1: iOS App Attest JWT (or non-production Simulator debug token)
+    ios_token = request.headers.get("X-Kitabim-Client-Token")
+    if ios_token:
+        try:
+            payload = decode_jwt(ios_token.strip(), expected_type="client_attest")
+            if payload.get("client") == "ios":
+                return await call_next(request)
+        except (TokenExpiredError, TokenInvalidError):
+            pass
+
+    if settings.environment != "production" and settings.ios_attest_debug_token:
+        debug_tok = request.headers.get("X-Kitabim-Debug-Token")
+        if debug_tok and secrets.compare_digest(
+            debug_tok.strip(), settings.ios_attest_debug_token
+        ):
+            return await call_next(request)
+
+    # Channel 2: Staff / Local kitabim-ocr CLI (Admin/Editor Bearer JWT or named CLI API key)
+    if is_staff_or_cli_request(request):
+        worker_name = match_cli_api_key(request.headers.get("X-Kitabim-CLI-Key"))
+        if worker_name:
+            request.state.cli_worker_id = worker_name
+        return await call_next(request)
+
+    # Operator cache invalidation token exemption
+    if path.startswith("/api/cache/") and settings.operator_token:
+        op_tok = request.headers.get("X-Operator-Token")
+        if op_tok and secrets.compare_digest(op_tok, settings.operator_token):
+            return await call_next(request)
+
+    # Channel 3: Web Browser SPA (X-Kitabim-Client: web + Origin / Sec-Fetch-Site)
+    if request.headers.get("X-Kitabim-Client") == "web":
+        origin = request.headers.get("Origin")
+        sec_fetch_site = request.headers.get("Sec-Fetch-Site")
+        origin_ok = (bool(origin) and origin in _allowed_origins_set) or (
+            not origin and sec_fetch_site == "same-origin"
+        )
+        if origin_ok:
+            if settings.turnstile_secret_key:
+                turnstile_enabled, _ = await _get_runtime_security_flags()
+                if turnstile_enabled and not _is_valid_web_clearance(request):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Unauthorized: Web bot clearance required"},
+                    )
+            return await call_next(request)
+
+    # Legacy transition fallback (when SECURITY_APP_ID is configured)
+    app_id = request.headers.get("X-Kitabim-App-Id")
+    expected_app_id = settings.security_app_id
+    if app_id and expected_app_id and secrets.compare_digest(app_id, expected_app_id):
+        return await call_next(request)
+
+    logger = logging.getLogger("app.security")
+    log_json(
+        logger,
+        logging.WARNING,
+        "Unauthorized client: Failed multi-client verification",
+        method=request.method,
+        path=path,
+        ip=request.client.host if request.client else "unknown",
+    )
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": "Unauthorized: Request must originate from an authorized client"
+        },
+    )
+
+
+verify_client = enforce_app_id
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
@@ -517,6 +652,11 @@ app.add_middleware(
         "Accept-Language",
         "X-Request-ID",
         "X-Kitabim-App-Id",
+        "X-Kitabim-Client",
+        "X-Kitabim-Client-Token",
+        "X-Kitabim-Debug-Token",
+        "X-Kitabim-CLI-Key",
+        "X-Kitabim-Web-Clearance",
     ],
     expose_headers=[
         "X-Request-ID",
@@ -562,6 +702,7 @@ async def get_cover(book_id: str, request: Request):
 app.mount("/api/covers", StaticFiles(directory=str(settings.covers_dir)), name="covers")
 
 app.include_router(auth_router.router, prefix="/api/auth", tags=["auth"])
+app.include_router(attest_router.router, prefix="/api/attest", tags=["attest"])
 app.include_router(users_router.router, prefix="/api/users", tags=["users"])
 app.include_router(books_router.router, prefix="/api/books", tags=["books"])
 app.include_router(bookmarks_router.router, prefix="/api/bookmarks", tags=["bookmarks"])
@@ -629,11 +770,18 @@ async def get_public_config(session: AsyncSession = Depends(get_session)):
     except (ValueError, TypeError):
         max_upload_mb = settings.max_book_upload_bytes // (1024 * 1024)
 
+    turnstile_enabled_str = await repo.get_value("security_turnstile_enabled", "false")
+    turnstile_enabled = bool(settings.turnstile_site_key) and (
+        str(turnstile_enabled_str or "false").strip().lower() in ("true", "1", "yes")
+    )
+
     return {
         "collectionPageSize": collection_page_size,
         "showChatCost": show_chat_cost,
         "ttsEnabled": tts_enabled,
         "maxUploadMb": max_upload_mb,
+        "turnstileEnabled": turnstile_enabled,
+        "turnstileSiteKey": settings.turnstile_site_key if turnstile_enabled else "",
     }
 
 

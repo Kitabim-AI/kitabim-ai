@@ -16,7 +16,6 @@ import {
   Pause,
   Play,
   Sparkles,
-  Star,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
@@ -110,6 +109,10 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
           for (const b of sc.mostViewed) map.set(b.id, b);
           for (const b of sc.recentlyAdded) map.set(b.id, b);
           for (const b of sc.quickReads) map.set(b.id, b);
+          for (const item of sc.trendingInAi) map.set(item.book.id, item.book);
+          for (const col of sc.collections) {
+            for (const b of col.previewBooks) map.set(b.id, b);
+          }
           for (const row of sc.categoryRows) {
             for (const b of row.books) map.set(b.id, b);
           }
@@ -132,6 +135,10 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
     for (const b of showcase.mostViewed) map.set(b.id, b);
     for (const b of showcase.recentlyAdded) map.set(b.id, b);
     for (const b of showcase.quickReads) map.set(b.id, b);
+    for (const item of showcase.trendingInAi) map.set(item.book.id, item.book);
+    for (const col of showcase.collections) {
+      for (const b of col.previewBooks) map.set(b.id, b);
+    }
     for (const row of showcase.categoryRows) {
       for (const b of row.books) map.set(b.id, b);
     }
@@ -359,18 +366,14 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-2 lg:space-y-3">
-                  {/* Spotlight Badges */}
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold text-white bg-gradient-to-r from-amber-500 to-orange-600 shadow-sm uyghur-text">
-                      <Star size={11} className="fill-current shrink-0" />
-                      {t('library.showcase.featuredBadge')}
-                    </span>
-                    {heroRank > 0 && (
+                  {/* Spotlight Rank Badge (only when book is in Top 10 Most Viewed) */}
+                  {heroRank > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                       <span className="inline-flex items-center px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-white/15 text-amber-200 border border-white/15 uyghur-text">
                         {t('library.showcase.topRankBadge', { rank: heroRank })}
                       </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Title */}
                   <h1 className="text-xl sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 uyghur-text">
@@ -570,7 +573,12 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
         >
           {progressItems.slice(0, 12).map((prog, idx) => {
             const matchedBook = booksLookup.get(prog.bookId);
-            const totalPages = matchedBook?.totalPages || 0;
+            const totalPages = matchedBook?.totalPages || prog.bookTotalPages || 0;
+            const bookVolume = matchedBook?.volume ?? prog.bookVolume ?? null;
+            const titleWithVolume =
+              bookVolume !== null && bookVolume !== undefined && prog.bookTitle
+                ? `${prog.bookTitle} (${t('book.volume', { volume: bookVolume })})`
+                : prog.bookTitle || matchedBook?.title || '';
             const pct =
               totalPages > 0
                 ? Math.min(100, Math.max(2, Math.round((prog.pageNumber / totalPages) * 100)))
@@ -578,11 +586,12 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
             const syntheticBook: Book = matchedBook || ({
               id: prog.bookId,
               title: prog.bookTitle || '',
-              author: '',
-              volume: null,
+              author: prog.bookAuthor || '',
+              volume: bookVolume,
               coverUrl: prog.bookCoverUrl,
-              categories: [],
-              totalPages: 0,
+              categories: prog.bookCategories || [],
+              totalPages,
+              readCount: prog.bookReadCount ?? 0,
               pages: [],
               status: 'ready',
               uploadDate: new Date(),
@@ -614,7 +623,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                   </LibraryBookCover>
 
                   <h3 className="font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug uyghur-text">
-                    {prog.bookTitle}
+                    {titleWithVolume}
                   </h3>
                 </div>
 
@@ -722,58 +731,119 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
           subtitle={t('library.showcase.aiTrendingSub')}
           itemCount={showcase.trendingInAi.length}
         >
-          {showcase.trendingInAi.map((item, idx) => (
-            <article
-              key={item.book.id}
-              role="group"
-              aria-roledescription="slide"
-              aria-label={t('library.showcase.slidePosition', {
-                current: idx + 1,
-                total: showcase.trendingInAi.length,
-              })}
-              onClick={() => onOpenPreview(item.book)}
-              className="group shrink-0 w-[calc((100%-12px)/2)] max-w-[232px] sm:max-w-none sm:w-[222px] lg:w-[236px] bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl sm:rounded-[24px] p-2.5 sm:p-4 border border-[#0369a1]/10 dark:border-[#38bdf8]/12 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/45 flex flex-col justify-between gap-2.5 cursor-pointer transition-all duration-300 hover:-translate-y-1.5 shadow-md"
-              style={{ scrollSnapAlign: 'start' }}
-            >
-              <div>
-                <LibraryBookCover
-                  book={item.book}
-                  className="w-full aspect-[5/7] mb-2.5 sm:mb-3.5 rounded-lg sm:rounded-xl group-hover:scale-[1.03] group-hover:shadow-xl transition-all duration-300"
-                >
-                  <div className="absolute top-2 end-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-950/80 text-amber-300 border border-amber-400/30 backdrop-blur-md uyghur-text">
-                    <Sparkles size={10} />
-                    <span>
-                      {t('library.showcase.aiQuestionsCount', {
-                        count: item.questionCount,
-                      })}
-                    </span>
-                  </div>
-                </LibraryBookCover>
-
-                <h3 className="font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-1 uyghur-text">
-                  {item.book.title}
-                </h3>
-              </div>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAskBook(item.book, item.question, item.evalId);
-                }}
-                className="w-full text-start space-y-2 cursor-pointer group/ask"
+          {showcase.trendingInAi.map((item, idx) => {
+            const isItemSaved = bookmarkedIds.has(item.book.id);
+            return (
+              <article
+                key={item.book.id}
+                role="group"
+                aria-roledescription="slide"
+                aria-label={t('library.showcase.slidePosition', {
+                  current: idx + 1,
+                  total: showcase.trendingInAi.length,
+                })}
+                onClick={() => onOpenPreview(item.book)}
+                className="group shrink-0 w-[calc((100%-12px)/2)] max-w-[232px] sm:max-w-none sm:w-[222px] lg:w-[236px] bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl sm:rounded-[24px] p-2.5 sm:p-4 border border-[#0369a1]/10 dark:border-[#38bdf8]/12 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/45 flex flex-col justify-between gap-2.5 cursor-pointer transition-all duration-300 hover:-translate-y-1.5 shadow-md"
+                style={{ scrollSnapAlign: 'start' }}
               >
-                <div className="p-2.5 rounded-xl text-[11px] sm:text-xs bg-[#0369a1]/6 dark:bg-[#38bdf8]/10 group-hover/ask:bg-[#0369a1]/12 dark:group-hover/ask:bg-[#38bdf8]/18 border border-[#0369a1]/12 dark:border-[#38bdf8]/15 text-slate-800 dark:text-slate-100 line-clamp-2 min-h-[2.75rem] leading-relaxed transition-colors uyghur-text">
-                  {item.question}
+                <div>
+                  <LibraryBookCover
+                    book={item.book}
+                    className="w-full aspect-[5/7] mb-2.5 sm:mb-3.5 rounded-lg sm:rounded-xl group-hover:scale-[1.03] group-hover:shadow-xl transition-all duration-300"
+                  >
+                    <div className="absolute top-2 end-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-950/80 text-amber-300 border border-amber-400/30 backdrop-blur-md uyghur-text">
+                      <Sparkles size={10} />
+                      <span>
+                        {t('library.showcase.aiQuestionsCount', {
+                          count: item.questionCount,
+                        })}
+                      </span>
+                    </div>
+
+                    {/* Hover Quick-Action Bar — consistent with standard book cards */}
+                    <div className="absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-1 p-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-white/15 opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenBook(item.book);
+                        }}
+                        aria-label={`${t('library.showcase.readNow')}: ${item.book.title}`}
+                        className="flex-1 h-7 sm:h-8 rounded-lg bg-white text-slate-950 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-sky-100 transition-colors"
+                      >
+                        <BookOpen size={12} strokeWidth={2.4} className="shrink-0" />
+                        <span className="truncate uyghur-text">{t('library.showcase.readNow')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAskBook(item.book);
+                        }}
+                        title={t('library.showcase.askAi')}
+                        aria-label={t('library.showcase.askAi')}
+                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-sky-500/25 text-sky-300 hover:bg-sky-500/40 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Bot size={14} />
+                      </button>
+                      {isAuthenticated && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleBookmark(item.book);
+                          }}
+                          title={t('library.showcase.addBookmark')}
+                          aria-label={t('library.showcase.addBookmark')}
+                          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors ${
+                            isItemSaved ? 'text-amber-400' : 'text-white'
+                          }`}
+                        >
+                          <BookmarkIcon size={14} className={isItemSaved ? 'fill-current' : ''} />
+                        </button>
+                      )}
+                    </div>
+                  </LibraryBookCover>
+
+                  <h3 className="font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-1 uyghur-text">
+                    {item.book.title}
+                  </h3>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] sm:text-xs font-bold text-[#0369a1] dark:text-[#38bdf8] uyghur-text">
-                  <span>{t('library.showcase.askThisQuestion')}</span>
-                  <ForwardArrow size={14} />
+                <div className="w-full space-y-2">
+                  {/* Action 1: Click question bubble -> open Reader Chat with this stored Q&A */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAskBook(item.book, item.question, item.evalId);
+                    }}
+                    className="flex items-center w-full text-start p-2.5 rounded-xl text-[11px] sm:text-xs bg-[#0369a1]/6 dark:bg-[#38bdf8]/10 hover:bg-[#0369a1]/14 dark:hover:bg-[#38bdf8]/20 border border-[#0369a1]/12 dark:border-[#38bdf8]/18 hover:border-[#0369a1]/35 dark:hover:border-[#38bdf8]/40 text-slate-800 dark:text-slate-100 min-h-[2.75rem] transition-all cursor-pointer uyghur-text"
+                  >
+                    <span className="w-full min-w-0 leading-relaxed line-clamp-2 break-words">
+                      {item.question}
+                    </span>
+                  </button>
+
+                  {/* Action 2: Click Ask Zérekchaq -> open clean Reader Chat input for user's own question */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAskBook(item.book);
+                    }}
+                    className="w-full py-1.5 px-2.5 rounded-xl bg-sky-500/12 dark:bg-sky-500/20 hover:bg-sky-500/20 dark:hover:bg-sky-500/30 border border-sky-500/20 dark:border-sky-400/25 flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-bold text-[#0369a1] dark:text-sky-300 cursor-pointer transition-colors uyghur-text"
+                  >
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Bot size={14} className="shrink-0" />
+                      <span className="truncate">{t('library.showcase.askThisQuestion')}</span>
+                    </span>
+                    <ForwardArrow size={13} className="shrink-0" />
+                  </button>
                 </div>
-              </button>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </LibraryShelfCarousel>
       )}
 

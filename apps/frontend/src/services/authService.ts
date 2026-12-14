@@ -4,13 +4,17 @@
 const API_BASE = '/api/auth';
 const SESSION_TOKEN_KEY = 'kitabim_access_token_session';
 
-// App ID configured via Vite build-time environment variable (from SECURITY_APP_ID)
-let _appClientId =
+const WEB_CLIENT_CHANNEL = 'web';
+
+// Optional legacy App ID retained only for zero-downtime rolling deploys
+const _legacyAppClientId =
   ((import.meta as any).env?.VITE_SECURITY_APP_ID as string) ||
   (typeof process !== 'undefined' ? (process.env?.VITE_SECURITY_APP_ID as string) : '') ||
   '';
 let _configPromise: Promise<void> | null = null;
 let _configLoaded = false;
+let _turnstileCleared = false;
+let _turnstilePromise: Promise<void> | null = null;
 
 const DEFAULT_COLLECTION_PAGE_SIZE = 40;
 let _collectionPageSize = DEFAULT_COLLECTION_PAGE_SIZE;
@@ -18,6 +22,86 @@ let _showChatCost = true;
 let _ttsEnabled = true;
 const DEFAULT_MAX_UPLOAD_MB = 500;
 let _maxUploadMb = DEFAULT_MAX_UPLOAD_MB;
+let _turnstileEnabled = false;
+let _turnstileSiteKey = '';
+
+async function ensureWebTurnstileClearance(siteKey: string): Promise<void> {
+  if (_turnstileCleared || !siteKey || typeof window === 'undefined' || typeof document === 'undefined') {
+    return;
+  }
+  if (_turnstilePromise) {
+    return _turnstilePromise;
+  }
+
+  _turnstilePromise = (async () => {
+    try {
+      const win = window as any;
+      if (!win.turnstile) {
+        await new Promise<void>((resolve, reject) => {
+          const existing = document.querySelector('script[data-kitabim-turnstile="1"]');
+          if (existing) {
+            existing.addEventListener('load', () => resolve(), { once: true });
+            existing.addEventListener('error', () => reject(new Error('Turnstile script load failed')), { once: true });
+            return;
+          }
+          const script = document.createElement('script');
+          script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+          script.async = true;
+          script.defer = true;
+          script.dataset.kitabimTurnstile = '1';
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error('Turnstile script load failed'));
+          document.head.appendChild(script);
+        });
+      }
+
+      if (!win.turnstile?.render) return;
+
+      const container = document.createElement('div');
+      container.style.display = 'none';
+      document.body.appendChild(container);
+
+      const token = await new Promise<string | null>((resolve) => {
+        const timeoutId = window.setTimeout(() => resolve(null), 8000);
+        win.turnstile.render(container, {
+          sitekey: siteKey,
+          execution: 'render',
+          appearance: 'interaction-only',
+          callback: (tok: string) => {
+            window.clearTimeout(timeoutId);
+            resolve(tok);
+          },
+          'error-callback': () => {
+            window.clearTimeout(timeoutId);
+            resolve(null);
+          },
+        });
+      });
+      container.remove();
+
+      if (token) {
+        const res = await fetch('/api/attest/web/turnstile', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Kitabim-Client': WEB_CLIENT_CHANNEL,
+          },
+          credentials: 'include',
+          body: JSON.stringify({ token }),
+        });
+        if (res.ok) {
+          _turnstileCleared = true;
+        }
+      }
+    } catch {
+      // Non-fatal — backend enforces Turnstile only when enabled via system_configs
+    } finally {
+      _turnstilePromise = null;
+    }
+  })();
+
+  return _turnstilePromise;
+}
 
 export async function initAppConfig(): Promise<void> {
   if (_configLoaded) return;
@@ -43,7 +127,14 @@ export async function initAppConfig(): Promise<void> {
             typeof data.maxUploadMb === 'number'
               ? data.maxUploadMb
               : DEFAULT_MAX_UPLOAD_MB;
+          _turnstileEnabled = Boolean(data.turnstileEnabled);
+          _turnstileSiteKey =
+            typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey : '';
           _configLoaded = true;
+
+          if (_turnstileEnabled && _turnstileSiteKey) {
+            void ensureWebTurnstileClearance(_turnstileSiteKey);
+          }
         }
       } catch {
         // Non-fatal — defaults used
@@ -69,6 +160,14 @@ export function getTtsEnabled(): boolean {
 
 export function getMaxUploadMb(): number {
   return _maxUploadMb;
+}
+
+export function getTurnstileEnabled(): boolean {
+  return _turnstileEnabled;
+}
+
+export function getTurnstileSiteKey(): string {
+  return _turnstileSiteKey;
 }
 
 // Access token lives in memory only — never persisted to localStorage.
@@ -202,10 +301,13 @@ export function recoverSessionToken(): boolean {
  */
 export function getAuthHeaders(): HeadersInit {
   const token = getAccessToken();
-  const headers: HeadersInit = {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'X-Kitabim-App-Id': _appClientId,
+    'X-Kitabim-Client': WEB_CLIENT_CHANNEL,
   };
+  if (_legacyAppClientId) {
+    headers['X-Kitabim-App-Id'] = _legacyAppClientId;
+  }
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
@@ -221,13 +323,16 @@ export async function authFetch(
   url: string,
   options: RequestInit = {}
 ): Promise<Response> {
-  if (!_appClientId) {
+  if (!_configLoaded && url !== '/api/config') {
     await initAppConfig();
   }
   const token = getAccessToken();
 
   const headers = new Headers(options.headers);
-  headers.set('X-Kitabim-App-Id', _appClientId);
+  headers.set('X-Kitabim-Client', WEB_CLIENT_CHANNEL);
+  if (_legacyAppClientId) {
+    headers.set('X-Kitabim-App-Id', _legacyAppClientId);
+  }
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
@@ -538,11 +643,15 @@ export async function refreshAccessToken(): Promise<boolean> {
 
   refreshPromise = (async () => {
     try {
+      const refreshHeaders: Record<string, string> = {
+        'X-Kitabim-Client': WEB_CLIENT_CHANNEL,
+      };
+      if (_legacyAppClientId) {
+        refreshHeaders['X-Kitabim-App-Id'] = _legacyAppClientId;
+      }
       const response = await fetch(`${API_BASE}/refresh`, {
         method: 'POST',
-        headers: {
-          'X-Kitabim-App-Id': _appClientId,
-        },
+        headers: refreshHeaders,
         credentials: 'include',
       });
 

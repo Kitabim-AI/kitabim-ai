@@ -110,6 +110,11 @@ async def create_config(
     await session.commit()
     await session.refresh(config)
 
+    if data.key == "sys_library_spotlight_categories":
+        from app.services.cache_service import cache_service
+
+        await cache_service.bump_namespace_version("books:list")
+
     return SystemConfigResponse(
         key=config.key,
         value=config.value,

@@ -252,6 +252,12 @@ export const LibraryView: React.FC = () => {
       setReaderInitialMobileTab?.('chat');
       const trimmedQuestion = question.trim();
 
+      if (!trimmedQuestion) {
+        chat?.setChatInput?.('');
+        bookActions?.openReader?.(book);
+        return;
+      }
+
       if (typeof evalId === 'number') {
         const stored = await PersistenceService.getBookStoredAnswer(book.id, evalId);
         if (stored?.answer) {
@@ -264,6 +270,7 @@ export const LibraryView: React.FC = () => {
             {
               role: 'model' as const,
               text: stored.answer,
+              evalId: stored.evalId ?? evalId,
               characterId: chat?.selectedCharacterId,
               cost: stored.cost ?? undefined,
             },
@@ -273,7 +280,9 @@ export const LibraryView: React.FC = () => {
         }
       }
 
-      if (chat?.setChatInput && trimmedQuestion) {
+      if (chat?.prepareSampleQuestion) {
+        chat.prepareSampleQuestion(trimmedQuestion, typeof evalId === 'number' ? evalId : undefined);
+      } else if (chat?.setChatInput) {
         chat.setChatInput(trimmedQuestion);
       }
       bookActions?.openReader?.(book);

@@ -9,16 +9,18 @@ Coordinates conversational AI queries over Uyghur literary works, managing query
 - `[context.py:ToolDependencies]` — Dependency container providing repository and service references to retrieval tools.
 - `[query_signals.py:analyze_query_signals]` — `analyze_query_signals(...)`: Analyzes query intents (catalog, author, content, page reference, entity search).
 - `[query_signals.py:repair_json_unescaped_quotes]` — Utility fixing malformed JSON quotes returned by LLM classification.
+- `[direct_dispatch.py:try_direct_signal_retrieval]` — Executes deterministic single-tool lookups (`get_current_page`, `get_book_summary`, `search_quran`, and lexical `dictionary` subtypes) directly from Stage 1.5 signals without spinning up `KitabimRetrievalAgent`.
+- `[direct_dispatch.py:select_answer_model]` — Routes structured single-source synthesis turns to `rag_gemini_fast_chat_model` while keeping multi-chunk passage/identity/relationship/composite synthesis on `rag_gemini_chat_model`.
 - `[exact_phrase.py:run_exact_phrase_retrieval]` — Direct search for exact text phrases across book pages, forwarding section and printed-page metadata.
 - `[context_grading.py:_grade_context]` — Filters, deduplicates by `(book_id, page, section_id)`, and grades candidate text chunks for query relevance before final answer construction.
-- `[retrieval_agent.py:build_retrieval_agent]` — Assembles the multi-step agentic retrieval ADK agent with static prefix instructions (for Gemini implicit caching), per-turn dynamic intent hints, and minimal/low thinking config.
+- `[retrieval_agent.py:build_retrieval_agent]` / `[retrieval_agent.py:select_retrieval_tools]` — Assembles the multi-step agentic retrieval ADK agent with static prefix instructions (for Gemini implicit caching), pruned domain-relevant tool subsets, per-turn dynamic intent hints, and minimal/low thinking config.
 - `[retrieval_agent.py:ALL_TOOLS]` — Complete registry of tools accessible to the retrieval agent.
-- `[answer_agent.py:build_answer_agent]` — Assembles the final answer synthesis ADK agent (`include_contents="none"` to avoid duplicating `<recent_chat_history>` against ADK session replay).
+- `[answer_agent.py:build_answer_agent]` — Assembles the final answer synthesis ADK agent (`include_contents="none"`, adaptive `thinking_config` via `chat_answer_thinking_config`).
 - `[answer_prompts.py:build_answer_instructions]` — Constructs persona instructions, volume constraints, and citation formatting directives.
-- `[history.py:format_history_for_analysis]` — Formats conversation history turns for LLM query reformulation.
+- `[history.py:format_history_for_analysis]` — Formats and length-bounds recent conversation history turns (`MAX_HISTORY_ASSISTANT_CHARS = 450`) for query reformulation and multi-turn continuity.
 
 ## Invariants
-- `[orchestrator.py:ChatOrchestrator]` — Bypasses multi-step agent retrieval for catalog queries and direct book lookups using catalog shortcuts.
+- `[orchestrator.py:ChatOrchestrator]` — Bypasses multi-step agent retrieval for verified cached first-turn evaluations (`>= 85%` judge scores), catalog shortcuts, and unambiguous single-tool lookups (`try_direct_signal_retrieval`); caps Answer Agent chunk count via `rag_answer_max_chunks` and samples follow-up judge scoring via `rag_judge_followup_sample_rate`.
 - `[answer_prompts.py:build_answer_instructions]` — Answers must strictly adhere to provided factual context and cite source books and page numbers.
 - `[exact_phrase.py:run_exact_phrase_retrieval]` — Restricts phrase search scope to specified books when scope constraints are present.
 

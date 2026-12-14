@@ -270,3 +270,71 @@ async def test_summary_job_empty_response_does_not_touch_existing_generated_at()
 
         mock_repo.upsert.assert_not_called()
         assert not any("update book_summaries" in s for s in executed_stmts)
+
+
+@pytest.mark.asyncio
+async def test_summary_job_routes_to_batch_api_when_enabled():
+    ctx = {"redis": AsyncMock(), "worker_id": "test_worker"}
+    book_id = "test-batch-book"
+
+    mock_session = AsyncMock()
+    mock_batch_job = MagicMock()
+
+    with (
+        patch("app.db.session.async_session_factory") as mock_session_factory,
+        patch(
+            "services.worker.jobs.summary_job.SystemConfigsRepository.get_value",
+            new_callable=AsyncMock,
+        ) as mock_get_value,
+        patch(
+            "services.worker.jobs.summary_job.submit_batch_summary_job",
+            new_callable=AsyncMock,
+            return_value=[mock_batch_job],
+        ) as mock_submit_batch,
+        patch(
+            "services.worker.jobs.summary_job.build_text_chain"
+        ) as mock_build_text_chain,
+    ):
+        mock_session_factory.return_value.__aenter__.return_value = mock_session
+        mock_get_value.side_effect = lambda key, default=None: {
+            "summary_batch_enabled": "true",
+        }.get(key, default)
+
+        await summary_job(ctx, book_id, force=True)
+
+        mock_submit_batch.assert_awaited_once_with(mock_session, [book_id], force=True)
+        mock_build_text_chain.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_summary_job_skips_when_already_in_latest_format_unless_forced():
+    ctx = {"redis": AsyncMock(), "worker_id": "test_worker"}
+    book_id = "already-latest-book"
+
+    latest_summary = (
+        "1. ئومۇمىي بايان:\nتولۇق بايان.\n\n"
+        "2. تەپسىلىي مەزمۇنى:\nتەپسىلىي ۋەقەلىك.\n\n"
+        "3. ئاساسلىق ئىدىيە ۋە تېمىلار:\n- **ئىدىيە:** تەھلىل."
+    )
+
+    mock_session = AsyncMock()
+    mock_existing_res = MagicMock()
+    mock_existing_res.scalar_one_or_none.return_value = latest_summary
+    mock_session.execute.return_value = mock_existing_res
+
+    with (
+        patch("app.db.session.async_session_factory") as mock_session_factory,
+        patch(
+            "services.worker.jobs.summary_job.submit_batch_summary_job",
+            new_callable=AsyncMock,
+        ) as mock_submit_batch,
+        patch(
+            "services.worker.jobs.summary_job.build_text_chain"
+        ) as mock_build_text_chain,
+    ):
+        mock_session_factory.return_value.__aenter__.return_value = mock_session
+
+        await summary_job(ctx, book_id, force=False)
+
+        mock_submit_batch.assert_not_called()
+        mock_build_text_chain.assert_not_called()

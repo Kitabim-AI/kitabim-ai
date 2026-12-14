@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 from collections import Counter, defaultdict
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,6 +71,44 @@ _HEADER_ENGLISH_LABEL_RE = re.compile(
     r"[ \t]*\((?:Overview|Concepts\s*&\s*Themes|Themes|Entities|People|Places|Organizations\s*&\s*Events|Topic\s*Coverage|Hypothetical\s*Queries|Keywords|Domain)\)",
     re.IGNORECASE,
 )
+
+# Shared Python / PostgreSQL POSIX ERE patterns identifying the latest 3/4-section analytical summary format
+LATEST_SUMMARY_OVERVIEW_HEADER_PATTERN = r"(^|\n)[ \t]*(#+\s*)?\*{0,2}1\.\s*\*{0,2}\s*ئومۇمىي\s+بايان\s*[:：]?\*{0,2}\s*(\n|$)"
+LATEST_SUMMARY_DETAILS_HEADER_PATTERN = r"(^|\n)[ \t]*(#+\s*)?\*{0,2}[0-9]+\.\s*\*{0,2}\s*تەپسىلىي\s+مەزمۇنى\s*[:：]?\*{0,2}\s*(\n|$)"
+LATEST_SUMMARY_THEMES_HEADER_PATTERN = r"(^|\n)[ \t]*(#+\s*)?\*{0,2}[0-9]+\.\s*\*{0,2}\s*ئاساسلىق\s+(ئىدىيە(لەر)?|ئىدىلەر)\s+ۋە\s+تېمىلار\s*[:：]?\*{0,2}\s*(\n|$)"
+LEGACY_SUMMARY_HEADER_PATTERN = (
+    r"(^|\n)[ \t]*(#+\s*)?\*{0,2}[0-9]+\.\s*\*{0,2}\s*"
+    r"(تۈرى|مەزم[ۇو]ن\s+دائىرىسى|تىپىك\s+سوئاللار|ئاچقۇچلۇق\s+سۆزلەر|ئاساسلىق\s+ئۇقۇم\s+ۋە\s+تېمىلار|شەخسلەر[،,]\s*ئورۇنلار)"
+)
+LEGACY_SUMMARY_ENGLISH_LABEL_PATTERN = r"\((Domain|Overview|Concepts\s*&\s*Themes|Themes|Entities|People|Places|Organizations\s*&\s*Events|Topic\s*Coverage|Hypothetical\s*Queries|Keywords)\)"
+
+_LATEST_SUMMARY_OVERVIEW_RE = re.compile(LATEST_SUMMARY_OVERVIEW_HEADER_PATTERN)
+_LATEST_SUMMARY_DETAILS_RE = re.compile(LATEST_SUMMARY_DETAILS_HEADER_PATTERN)
+_LATEST_SUMMARY_THEMES_RE = re.compile(LATEST_SUMMARY_THEMES_HEADER_PATTERN)
+_LEGACY_SUMMARY_HEADER_RE = re.compile(LEGACY_SUMMARY_HEADER_PATTERN)
+_LEGACY_SUMMARY_ENGLISH_LABEL_RE = re.compile(
+    LEGACY_SUMMARY_ENGLISH_LABEL_PATTERN,
+    re.IGNORECASE,
+)
+
+
+def is_latest_book_summary_format(summary_text: Optional[str]) -> bool:
+    """Return True when `summary_text` already follows the current analytical BOOK_SUMMARY_PROMPT format.
+
+    Requires all three mandatory Uyghur sections (`1. ئومۇمىي بايان`, `2. تەپسىلىي مەزمۇنى`,
+    `3. ئاساسلىق ئىدىيە ۋە تېمىلار`, with optional `4. مۇھىم شەخسلەر`) and no legacy/retired
+    sections or leaked English parenthetical labels.
+    """
+    if not isinstance(summary_text, str) or not summary_text.strip():
+        return False
+    return bool(
+        _LATEST_SUMMARY_OVERVIEW_RE.search(summary_text)
+        and _LATEST_SUMMARY_DETAILS_RE.search(summary_text)
+        and _LATEST_SUMMARY_THEMES_RE.search(summary_text)
+        and not _LEGACY_SUMMARY_HEADER_RE.search(summary_text)
+        and not _LEGACY_SUMMARY_ENGLISH_LABEL_RE.search(summary_text)
+    )
+
 
 # Sub-bullets inside legacy Entities section for Places & Organizations/Events
 _LEGACY_PLACES_ORGS_LINE_RE = re.compile(
@@ -367,12 +406,183 @@ def _is_substantive_question(q: str) -> bool:
     return not any(stripped.startswith(prefix) for prefix in _GENERIC_QUESTION_PREFIXES)
 
 
-async def build_library_showcase(
+SPOTLIGHT_MAX_SLIDES = 5
+SPOTLIGHT_POOL_SIZE_PER_CATEGORY = 25
+SPOTLIGHT_MIN_TIER_POOL = 5
+_EXCLUDED_SHELF_CATEGORIES = {"تور كىتاب"}
+
+
+def parse_spotlight_categories(raw_value: Optional[str]) -> List[str]:
+    """Parse sys_library_spotlight_categories config (JSON list or comma/newline separated)."""
+    if not raw_value or not isinstance(raw_value, str):
+        return []
+    trimmed = raw_value.strip()
+    if not trimmed:
+        return []
+    try:
+        parsed = json.loads(trimmed)
+        if isinstance(parsed, list):
+            return normalize_categories(parsed)
+    except Exception:
+        pass
+    parts = re.split(r"[,،\n]+", trimmed)
+    return normalize_categories(parts)
+
+
+def _spotlight_work_key(book: BookSchema) -> tuple[str, str]:
+    return ((book.title or "").strip(), (book.author or "").strip())
+
+
+def sample_featured_from_pools(
+    featured_pools: Sequence[Sequence[FeaturedBookSpotlight]],
+    *,
+    fallback_pool: Sequence[FeaturedBookSpotlight] = (),
+    target_count: int = SPOTLIGHT_MAX_SLIDES,
+    rng: Optional[random.Random] = None,
+) -> List[FeaturedBookSpotlight]:
+    """Sample one random spotlight book per category pool without duplicating works.
+
+    Processes smaller pools first so constrained categories aren't starved by
+    multi-category books, pads from `fallback_pool` if fewer than `target_count`
+    categories exist, and shuffles the final order so the opening slide varies.
+    """
+    picker = rng or random
+    picked: List[FeaturedBookSpotlight] = []
+    used_ids: set[str] = set()
+    used_works: set[tuple[str, str]] = set()
+
+    ordered_pools = sorted(
+        (list(pool) for pool in featured_pools if pool),
+        key=len,
+    )
+
+    for pool in ordered_pools:
+        available = [
+            item
+            for item in pool
+            if item.book.id not in used_ids
+            and _spotlight_work_key(item.book) not in used_works
+        ]
+        if not available:
+            continue
+        chosen = picker.choice(available)
+        picked.append(chosen)
+        used_ids.add(chosen.book.id)
+        used_works.add(_spotlight_work_key(chosen.book))
+        if len(picked) >= target_count:
+            break
+
+    if len(picked) < target_count and fallback_pool:
+        remaining = [
+            item
+            for item in fallback_pool
+            if item.book.id not in used_ids
+            and _spotlight_work_key(item.book) not in used_works
+        ]
+        if remaining:
+            picker.shuffle(remaining)
+            for item in remaining:
+                wk = _spotlight_work_key(item.book)
+                if item.book.id in used_ids or wk in used_works:
+                    continue
+                picked.append(item)
+                used_ids.add(item.book.id)
+                used_works.add(wk)
+                if len(picked) >= target_count:
+                    break
+
+    if len(picked) > 1:
+        picker.shuffle(picked)
+
+    return picked
+
+
+def _select_work_representatives(
+    books: Sequence[BookDB],
+    summary_ids: set[str],
+) -> List[BookDB]:
+    """Keep one representative BookDB per distinct (title, author) work."""
+    best_by_work: Dict[tuple[str, str], BookDB] = {}
+
+    def _rep_rank(b: BookDB):
+        has_sum = str(b.id) in summary_ids
+        has_cov = bool(b.cover_url)
+        vol = b.volume if b.volume is not None else 0
+        return (
+            0 if (has_sum and has_cov) else (1 if has_sum else (2 if has_cov else 3)),
+            0 if vol in (0, 1) else 1,
+            vol,
+            -(b.read_count or 0),
+        )
+
+    for b in books:
+        wk = ((b.title or "").strip(), (b.author or "").strip())
+        prev = best_by_work.get(wk)
+        if prev is None or _rep_rank(b) < _rep_rank(prev):
+            best_by_work[wk] = b
+
+    return list(best_by_work.values())
+
+
+def _build_quality_pool(
+    books: Sequence[BookDB],
+    summary_ids: set[str],
+    *,
+    max_pool: int = SPOTLIGHT_POOL_SIZE_PER_CATEGORY,
+    min_tier_pool: int = SPOTLIGHT_MIN_TIER_POOL,
+    rng: Optional[random.Random] = None,
+) -> List[BookDB]:
+    """Build a diverse quality-tiered candidate pool of distinct works."""
+    picker = rng or random
+    reps = _select_work_representatives(books, summary_ids)
+
+    tiers: List[List[BookDB]] = [[], [], [], []]
+    for b in reps:
+        has_sum = str(b.id) in summary_ids
+        has_cov = bool(b.cover_url)
+        if has_sum and has_cov:
+            tiers[0].append(b)
+        elif has_sum:
+            tiers[1].append(b)
+        elif has_cov:
+            tiers[2].append(b)
+        else:
+            tiers[3].append(b)
+
+    pool: List[BookDB] = []
+    for tier in tiers:
+        if not tier:
+            continue
+        if len(pool) >= min_tier_pool:
+            break
+        remaining_slots = max_pool - len(pool)
+        if remaining_slots <= 0:
+            break
+        if len(tier) > remaining_slots:
+            pool.extend(picker.sample(tier, remaining_slots))
+        else:
+            pool.extend(tier)
+
+    return pool
+
+
+async def build_library_showcase_with_pools(
     session: AsyncSession,
     *,
     is_staff: bool = False,
-) -> LibraryShowcaseResponse:
-    """Build the full Netflix-style Library showcase response."""
+    spotlight_categories: Optional[Sequence[str]] = None,
+    rng: Optional[random.Random] = None,
+) -> Tuple[
+    LibraryShowcaseResponse,
+    List[List[FeaturedBookSpotlight]],
+    List[FeaturedBookSpotlight],
+]:
+    """Build the Library showcase response along with per-category spotlight pools.
+
+    The returned pools can be cached in Redis so every page load can randomly
+    sample a fresh set of 5 spotlight books (one per selected category) in O(1)
+    without hitting PostgreSQL.
+    """
     ready_conditions = [BookDB.status == "ready"]
     if not is_staff:
         ready_conditions.append(
@@ -415,9 +625,13 @@ async def build_library_showcase(
     all_ready_books: List[BookDB] = list(books_res.scalars().all())
 
     if not all_ready_books:
-        return LibraryShowcaseResponse(
-            total_books=total_books,
-            total_ready=total_ready,
+        return (
+            LibraryShowcaseResponse(
+                total_books=total_books,
+                total_ready=total_ready,
+            ),
+            [],
+            [],
         )
 
     books_by_id: Dict[str, BookDB] = {str(b.id): b for b in all_ready_books}
@@ -545,34 +759,54 @@ async def build_library_showcase(
         key=lambda bid: (-eval_counts[bid], -latest_ts_by_book.get(bid, 0.0)),
     )[:10]
 
-    # 7. Featured Spotlight candidates (up to 5 distinct works with cover + summary preferred)
-    featured_candidates: List[BookDB] = []
-    seen_works: set[tuple[str, str]] = set()
-    ranked_for_hero = sorted(
-        all_ready_books,
-        key=lambda b: (
-            0
-            if (str(b.id) in summary_ids and b.cover_url)
-            else (1 if str(b.id) in summary_ids else 2),
-            *(_popularity_key(b)),
-        ),
-    )
-    for b in ranked_for_hero:
-        work_key = ((b.title or "").strip(), (b.author or "").strip())
-        if work_key in seen_works:
-            continue
-        seen_works.add(work_key)
-        featured_candidates.append(b)
-        if len(featured_candidates) >= 5:
-            break
+    # 7. Featured Spotlight pools: one random book per selected category (up to 5)
+    configured_cats = normalize_categories(spotlight_categories)
+    selected_spotlight_cats = [
+        cat for cat in configured_cats if books_by_category.get(cat)
+    ][:SPOTLIGHT_MAX_SLIDES]
+    using_configured_cats = bool(selected_spotlight_cats)
 
-    # Fetch summary text ONLY for the 5 featured books (fast PK lookup)
+    if not selected_spotlight_cats:
+        selected_spotlight_cats = [
+            cat
+            for cat, _ in sorted_categories
+            if cat not in _EXCLUDED_SHELF_CATEGORIES and books_by_category.get(cat)
+        ][:SPOTLIGHT_MAX_SLIDES]
+    if not selected_spotlight_cats:
+        selected_spotlight_cats = [
+            cat for cat, _ in sorted_categories if books_by_category.get(cat)
+        ][:SPOTLIGHT_MAX_SLIDES]
+
+    raw_featured_pools: List[List[BookDB]] = [
+        _build_quality_pool(
+            books_by_category[cat],
+            summary_ids,
+            max_pool=SPOTLIGHT_POOL_SIZE_PER_CATEGORY,
+            min_tier_pool=SPOTLIGHT_MIN_TIER_POOL,
+            rng=rng,
+        )
+        for cat in selected_spotlight_cats
+    ]
+
+    raw_fallback_pool: List[BookDB] = []
+    if not using_configured_cats and len(raw_featured_pools) < SPOTLIGHT_MAX_SLIDES:
+        raw_fallback_pool = _build_quality_pool(
+            all_ready_books,
+            summary_ids,
+            max_pool=SPOTLIGHT_POOL_SIZE_PER_CATEGORY,
+            min_tier_pool=SPOTLIGHT_MAX_SLIDES,
+            rng=rng,
+        )
+
+    # Fetch summary text ONLY for the unique candidate books across all pools
+    pool_book_ids = list(
+        {str(b.id) for pool in (*raw_featured_pools, raw_fallback_pool) for b in pool}
+    )
     featured_summaries: Dict[str, str] = {}
-    if featured_candidates:
-        f_ids = [str(b.id) for b in featured_candidates]
+    if pool_book_ids:
         f_sum_res = await session.execute(
             select(BookSummary.book_id, BookSummary.summary).where(
-                BookSummary.book_id.in_(f_ids)
+                BookSummary.book_id.in_(pool_book_ids)
             )
         )
         for bid, s_text in f_sum_res.fetchall():
@@ -660,10 +894,9 @@ async def build_library_showcase(
         )
 
     # 9. Category Swimlanes (top 6 categories with >= 3 books, excluding script-only tag 'تور كىتاب')
-    excluded_shelf_cats = {"تور كىتاب"}
     category_rows_out: List[CategoryShelfRow] = []
     for cat_name, cat_cnt in sorted_categories:
-        if cat_cnt < 3 or cat_name in excluded_shelf_cats:
+        if cat_cnt < 3 or cat_name in _EXCLUDED_SHELF_CATEGORIES:
             continue
         cat_books_sorted = sorted(books_by_category[cat_name], key=_popularity_key)[:12]
         category_rows_out.append(
@@ -679,24 +912,32 @@ async def build_library_showcase(
         if len(category_rows_out) >= 6:
             break
 
-    # 10. Assemble Featured & Trending items
-    featured_out = [
-        FeaturedBookSpotlight(
+    # 10. Assemble Featured pools & sample initial Featured + Trending items
+    def _to_spotlight(fb: BookDB) -> FeaturedBookSpotlight:
+        bid = str(fb.id)
+        return FeaturedBookSpotlight(
             book=serialize_showcase_book(fb, summary_ids=summary_ids),
-            synopsis=extract_book_synopsis(featured_summaries.get(str(fb.id))),
+            synopsis=extract_book_synopsis(featured_summaries.get(bid)),
             sample_question=(
-                best_eval_by_book[str(fb.id)][1]
-                if str(fb.id) in best_eval_by_book
-                else None
+                best_eval_by_book[bid][1] if bid in best_eval_by_book else None
             ),
             sample_eval_id=(
-                best_eval_by_book[str(fb.id)][2]
-                if str(fb.id) in best_eval_by_book
-                else None
+                best_eval_by_book[bid][2] if bid in best_eval_by_book else None
             ),
         )
-        for fb in featured_candidates
+
+    featured_pools_out: List[List[FeaturedBookSpotlight]] = [
+        [_to_spotlight(fb) for fb in pool] for pool in raw_featured_pools if pool
     ]
+    fallback_pool_out: List[FeaturedBookSpotlight] = [
+        _to_spotlight(fb) for fb in raw_fallback_pool
+    ]
+    featured_out = sample_featured_from_pools(
+        featured_pools_out,
+        fallback_pool=fallback_pool_out,
+        target_count=SPOTLIGHT_MAX_SLIDES,
+        rng=rng,
+    )
 
     trending_out = [
         AiTrendingBookItem(
@@ -709,7 +950,7 @@ async def build_library_showcase(
         if bid in books_by_id
     ]
 
-    return LibraryShowcaseResponse(
+    showcase_response = LibraryShowcaseResponse(
         total_books=total_books,
         total_ready=total_ready,
         categories=categories_out,
@@ -730,3 +971,21 @@ async def build_library_showcase(
             for b in quick_reads_objs
         ],
     )
+    return showcase_response, featured_pools_out, fallback_pool_out
+
+
+async def build_library_showcase(
+    session: AsyncSession,
+    *,
+    is_staff: bool = False,
+    spotlight_categories: Optional[Sequence[str]] = None,
+    rng: Optional[random.Random] = None,
+) -> LibraryShowcaseResponse:
+    """Build the full Netflix-style Library showcase response."""
+    showcase, _, _ = await build_library_showcase_with_pools(
+        session,
+        is_staff=is_staff,
+        spotlight_categories=spotlight_categories,
+        rng=rng,
+    )
+    return showcase

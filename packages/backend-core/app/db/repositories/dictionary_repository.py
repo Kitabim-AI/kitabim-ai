@@ -110,6 +110,36 @@ class DictionaryRepository:
         if rows:
             return rows
 
+        # Morphological lemma lookup: resolve inflected verbs/nouns/pronouns
+        # (e.g. `كۆڭلىدىكىسىنى` -> `كۆڭۈل`, `ئوقۇۋاتقانلار` -> `ئوقۇماق`) directly
+        # to their base headword in `dictionary` before falling back to pg_trgm.
+        norm_chars = normalize_uyghur_chars(term)
+        if " " not in norm_chars:
+            morph_reqs = analyze_uyghur_word(norm_chars)
+            candidate_roots = list(
+                dict.fromkeys(
+                    req.root for req in morph_reqs if req.root and req.root != term
+                )
+            )
+            if candidate_roots:
+                lemma_stmt = (
+                    select(
+                        Dictionary.id,
+                        Dictionary.word,
+                        Dictionary.definition,
+                        Dictionary.audio,
+                        literal(0.95).label("score"),
+                    )
+                    .where(Dictionary.word.in_(candidate_roots))
+                    .limit(limit)
+                )
+                lemma_res = await self.session.execute(lemma_stmt)
+                lemma_rows = [dict(r._mapping) for r in lemma_res.all()]
+                if lemma_rows:
+                    root_rank = {r: idx for idx, r in enumerate(candidate_roots)}
+                    lemma_rows.sort(key=lambda row: root_rank.get(row["word"], 999))
+                    return lemma_rows
+
         norm_term = normalize_uyghur_spelling(term)
         stmt = (
             select(
@@ -160,6 +190,37 @@ class DictionaryRepository:
         rows = [dict(r._mapping) for r in exact.all()]
         if rows:
             return rows
+
+        # Morphological lemma lookup for inflected historical terms/names
+        # (e.g. `سەئىدخاننىڭ` -> `سەئىدخان`, `قومۇلغا` -> `قومۇل`, `ھۇنلارنىڭ` -> `ھۇنلار`/`ھۇن`).
+        norm_chars = normalize_uyghur_chars(term)
+        if " " not in norm_chars:
+            morph_reqs = analyze_uyghur_word(norm_chars)
+            candidate_roots = list(
+                dict.fromkeys(
+                    req.root for req in morph_reqs if req.root and req.root != term
+                )
+            )
+            if candidate_roots:
+                lemma_stmt = (
+                    select(
+                        HistoryDictionary.id,
+                        HistoryDictionary.term,
+                        HistoryDictionary.transliteration,
+                        HistoryDictionary.definition,
+                        HistoryDictionary.letter_group,
+                        HistoryDictionary.aliases,
+                        literal(0.95).label("score"),
+                    )
+                    .where(HistoryDictionary.term.in_(candidate_roots))
+                    .limit(limit)
+                )
+                lemma_res = await self.session.execute(lemma_stmt)
+                lemma_rows = [dict(r._mapping) for r in lemma_res.all()]
+                if lemma_rows:
+                    root_rank = {r: idx for idx, r in enumerate(candidate_roots)}
+                    lemma_rows.sort(key=lambda row: root_rank.get(row["term"], 999))
+                    return lemma_rows
 
         norm_term = normalize_uyghur_spelling(term)
         stmt = (

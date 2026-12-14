@@ -961,3 +961,95 @@ async def test_backfill_single_book_pipelines_putuk_fusion_behind_next_gpu_wave(
         "healed_p4",
         "healed_p5",
     ]
+
+
+@pytest.mark.asyncio
+async def test_acquire_surya_gpu_lock_falls_back_cleanly_on_fuse_enosys(tmp_path: Path):
+    import errno
+    import fcntl as real_fcntl
+
+    fallback_lock = tmp_path / "local-tmp-gpu.lock"
+    orig_flock = real_fcntl.flock
+    calls = []
+
+    def _fake_flock(fd, op):
+        calls.append(op)
+        # First lock attempt (on simulated Drive FUSE mount) raises ENOSYS
+        if len(calls) == 1:
+            raise OSError(errno.ENOSYS, "Function not implemented")
+        return orig_flock(fd, op)
+
+    with (
+        patch("backfill._fallback_local_gpu_lock_path", return_value=fallback_lock),
+        patch("backfill.fcntl.flock", side_effect=_fake_flock),
+    ):
+        async with backfill.acquire_surya_gpu_lock_async(tmp_path / "drive-fuse") as lp:
+            assert lp == fallback_lock
+
+
+def test_resolve_onnx_providers_defaults_to_cpu_and_supports_explicit_cuda(monkeypatch):
+    from engine.putuk_onnx import _resolve_onnx_providers
+
+    fake_ort_cuda = MagicMock()
+    fake_ort_cuda.get_available_providers.return_value = [
+        "CUDAExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    monkeypatch.delenv("KITABIM_PUTUK_ONNX_PROVIDER", raising=False)
+    assert _resolve_onnx_providers(fake_ort_cuda) == ["CPUExecutionProvider"]
+
+    monkeypatch.setenv("KITABIM_PUTUK_ONNX_PROVIDER", "auto")
+    assert _resolve_onnx_providers(fake_ort_cuda) == ["CPUExecutionProvider"]
+
+    monkeypatch.setenv("KITABIM_PUTUK_ONNX_PROVIDER", "cuda")
+    providers = _resolve_onnx_providers(fake_ort_cuda)
+    assert providers[0][0] == "CUDAExecutionProvider"
+    assert providers[1] == "CPUExecutionProvider"
+
+    monkeypatch.setenv("KITABIM_PUTUK_ONNX_PROVIDER", "cpu")
+    assert _resolve_onnx_providers(fake_ort_cuda) == ["CPUExecutionProvider"]
+
+
+def test_putuk_cuda_failure_auto_falls_back_to_cpu_session(monkeypatch):
+    import numpy as np
+    from engine.putuk_onnx import PutukLineRecognizer
+
+    cuda_sess = MagicMock()
+    cuda_sess.get_providers.return_value = [
+        "CUDAExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    cuda_sess.run.side_effect = RuntimeError(
+        "CUDA failure 700: an illegal memory access was encountered"
+    )
+
+    cpu_sess = MagicMock()
+    cpu_sess.get_providers.return_value = ["CPUExecutionProvider"]
+    expected_out = np.zeros((1, 8, 130), dtype=np.float32)
+    cpu_sess.run.return_value = [expected_out]
+
+    rec = PutukLineRecognizer.__new__(PutukLineRecognizer)
+    rec._model_path = "/tmp/fake_putukcnn48.onnx"
+    rec._sess_options = MagicMock()
+    rec._run_lock = __import__("threading").Lock()
+    rec.session = cuda_sess
+    rec.input_name = "input"
+    rec.output_name = "output"
+
+    import onnxruntime as ort
+
+    monkeypatch.setattr(ort, "InferenceSession", lambda *a, **kw: cpu_sess)
+    res = rec._run_session(np.zeros((1, 3, 48, 96), dtype=np.float32))
+    assert res is expected_out
+    assert rec.session is cpu_sess
+    assert cpu_sess.run.call_count == 1
+
+
+def test_resolve_config_path_honors_arg_and_env(monkeypatch, tmp_path: Path):
+    import main as main_mod
+
+    env_tok = tmp_path / "env-token.json"
+    arg_tok = tmp_path / "arg-token.json"
+    monkeypatch.setenv("KITABIM_TOKEN_PATH", str(env_tok))
+    assert main_mod._resolve_config_path() == env_tok
+    assert main_mod._resolve_config_path(arg_tok) == arg_tok

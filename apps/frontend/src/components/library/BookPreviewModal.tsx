@@ -126,6 +126,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
   const [summaryGeneratedAt, setSummaryGeneratedAt] = useState<string | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [hydratedBook, setHydratedBook] = useState<Book | null>(null);
 
   // Open native modal dialog and attach light-dismiss fallback where closedBy is absent
   useEffect(() => {
@@ -172,13 +173,25 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
     };
   }, [book, onClose]);
 
-  // Fetch AI summary when book changes
+  // Fetch AI summary (and hydrate full book metadata if opened from a partial stub) when book changes
   useEffect(() => {
     if (!book) return;
     let active = true;
     setSummaryText(null);
     setSummaryGeneratedAt(null);
     setIsLoadingSummary(true);
+    setHydratedBook(null);
+
+    const initialTotalPages = book.totalPages || (book as any).total_pages || 0;
+    if (!initialTotalPages && typeof PersistenceService.getBookById === 'function') {
+      PersistenceService.getBookById(book.id)
+        .then((fullBook) => {
+          if (active && fullBook) {
+            setHydratedBook(fullBook);
+          }
+        })
+        .catch(() => {});
+    }
 
     PersistenceService.getBookSummary(book.id)
       .then((res) => {
@@ -197,14 +210,19 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
 
   if (!book) return null;
 
-  const [c1, c2] = getBookPalette(book.id);
+  const displayBook = hydratedBook && hydratedBook.id === book.id ? hydratedBook : book;
+  const resolvedTotalPages =
+    displayBook.totalPages || (displayBook as any).total_pages || 0;
+  const [c1, c2] = getBookPalette(displayBook.id);
   const titleWithVolume =
-    book.volume !== null && book.volume !== undefined
-      ? `${book.title} (${t('book.volume', { volume: book.volume })})`
-      : book.title;
+    displayBook.volume !== null && displayBook.volume !== undefined
+      ? `${displayBook.title} (${t('book.volume', { volume: displayBook.volume })})`
+      : displayBook.title;
   const displayAuthor =
-    book.author && book.author.trim() && book.author.trim() !== 'Unknown Author'
-      ? book.author.trim()
+    displayBook.author &&
+    displayBook.author.trim() &&
+    displayBook.author.trim() !== 'Unknown Author'
+      ? displayBook.author.trim()
       : '';
 
   const closeDialog = () => {
@@ -235,12 +253,12 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
           >
             <div className="flex items-start justify-between gap-3 sm:gap-4">
               <div className="flex flex-row items-start sm:items-center gap-3.5 sm:gap-6 min-w-0 flex-1">
-                <LibraryBookCover book={book} className="w-20 sm:w-28 aspect-[5/7] shrink-0 rounded-md" />
+                <LibraryBookCover book={displayBook} className="w-20 sm:w-28 aspect-[5/7] shrink-0 rounded-md" />
 
                 <div className="space-y-1.5 sm:space-y-2.5 min-w-0 flex-1">
-                  {(book.categories || []).length > 0 && (
+                  {(displayBook.categories || []).length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {(book.categories || []).slice(0, 4).map((cat) => (
+                      {(displayBook.categories || []).slice(0, 4).map((cat) => (
                         <span
                           key={cat}
                           className="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs bg-white/15 text-amber-200 font-semibold uyghur-text"
@@ -263,11 +281,13 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                     {displayAuthor && (
                       <span className="font-semibold text-amber-300">{displayAuthor}</span>
                     )}
-                    <span>{t('book.pagesCount', { count: book.totalPages || 0 })}</span>
-                    {(book.readCount ?? 0) > 0 && (
+                    {resolvedTotalPages > 0 && (
+                      <span>{t('book.pagesCount', { count: resolvedTotalPages })}</span>
+                    )}
+                    {(displayBook.readCount ?? 0) > 0 && (
                       <span className="inline-flex items-center gap-1">
                         <Eye size={13} />
-                        {t('library.showcase.viewsCount', { count: book.readCount })}
+                        {t('library.showcase.viewsCount', { count: displayBook.readCount })}
                       </span>
                     )}
                   </div>
@@ -279,7 +299,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                       autoFocus
                       onClick={() => {
                         closeDialog();
-                        onReadBook(book);
+                        onReadBook(displayBook);
                       }}
                       className="px-5 py-2.5 rounded-xl bg-white text-slate-950 font-bold text-sm inline-flex items-center gap-2 cursor-pointer hover:bg-sky-100 transition-colors shadow-md"
                     >
@@ -290,7 +310,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                     {isAuthenticated && onToggleBookmark && (
                       <button
                         type="button"
-                        onClick={() => onToggleBookmark(book)}
+                        onClick={() => onToggleBookmark(displayBook)}
                         className={`px-4 py-2.5 rounded-xl text-sm font-semibold border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           isBookmarked
                             ? 'bg-amber-400/25 border-amber-300/50 text-amber-200'
@@ -341,7 +361,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                 type="button"
                 onClick={() => {
                   closeDialog();
-                  onReadBook(book);
+                  onReadBook(displayBook);
                 }}
                 className="flex-1 justify-center px-4 py-2.5 rounded-xl bg-white text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer hover:bg-sky-100 transition-colors shadow-md"
               >
@@ -352,7 +372,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
               {isAuthenticated && onToggleBookmark && (
                 <button
                   type="button"
-                  onClick={() => onToggleBookmark(book)}
+                  onClick={() => onToggleBookmark(displayBook)}
                   className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                     isBookmarked
                       ? 'bg-amber-400/25 border-amber-300/50 text-amber-200'
@@ -427,7 +447,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
         </div>
       </dialog>
 
-      {showShare && <ShareModal book={book} onClose={() => setShowShare(false)} />}
+      {showShare && <ShareModal book={displayBook} onClose={() => setShowShare(false)} />}
     </>
   );
 };

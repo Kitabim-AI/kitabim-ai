@@ -171,6 +171,11 @@ export interface Bookmark {
 export interface ReadingProgressEntry {
   bookId: string;
   bookTitle: string | null;
+  bookAuthor?: string | null;
+  bookVolume?: number | null;
+  bookTotalPages?: number | null;
+  bookCategories?: string[];
+  bookReadCount?: number | null;
   bookCoverUrl: string | null;
   pageNumber: number;
   updatedAt: string;

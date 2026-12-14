@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import socket
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -42,6 +43,8 @@ class KitabimClient:
         app_id: str | None = None,
         *,
         headless: bool = False,
+        cli_key: str | None = None,
+        worker_id: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.config_path = config_path
@@ -51,22 +54,49 @@ class KitabimClient:
         self._app_id = (
             app_id if app_id is not None else (os.environ.get("SECURITY_APP_ID") or "")
         )
+        self._explicit_cli_key = cli_key
+        self._cli_key = (
+            cli_key
+            if cli_key is not None
+            else (os.environ.get("KITABIM_CLI_KEY") or "")
+        )
+        self.worker_id = (
+            worker_id or os.environ.get("KITABIM_WORKER_ID") or ""
+        ).strip() or f"{socket.gethostname()}:{os.getpid()}"
 
-    def _current_app_id(self) -> str:
-        if self._explicit_app_id is not None:
-            return self._explicit_app_id
+    def _read_dotenv_var(self, name: str) -> str:
         dotenv_path = Path(__file__).resolve().parent.parent / ".env"
         if dotenv_path.exists():
             try:
                 from dotenv import dotenv_values
 
                 vals = dotenv_values(dotenv_path)
-                if vals.get("SECURITY_APP_ID"):
-                    self._app_id = str(vals["SECURITY_APP_ID"]).strip()
-                    return self._app_id
+                if vals.get(name):
+                    return str(vals[name]).strip()
             except Exception:
                 pass
+        return ""
+
+    def _current_app_id(self) -> str:
+        if self._explicit_app_id is not None:
+            return self._explicit_app_id
+        from_file = self._read_dotenv_var("SECURITY_APP_ID")
+        if from_file:
+            self._app_id = from_file
+            return self._app_id
         return os.environ.get("SECURITY_APP_ID") or self._app_id
+
+    def _current_cli_key(self) -> str:
+        if self._explicit_cli_key is not None:
+            return self._explicit_cli_key
+        env_val = os.environ.get("KITABIM_CLI_KEY")
+        if env_val:
+            return env_val.strip()
+        from_file = self._read_dotenv_var("KITABIM_CLI_KEY")
+        if from_file:
+            self._cli_key = from_file
+            return self._cli_key
+        return self._cli_key
 
     def as_headless(self) -> "KitabimClient":
         """Return a headless view of this client sharing the same token config and credentials."""
@@ -78,12 +108,19 @@ class KitabimClient:
             provider=self.provider,
             app_id=self._explicit_app_id,
             headless=True,
+            cli_key=self._explicit_cli_key,
+            worker_id=self.worker_id,
         )
 
     def _headers_with_token(
-        self, token: str, extra_headers: dict[str, str] | None = None
+        self, token: str | None, extra_headers: dict[str, str] | None = None
     ) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {token}"}
+        headers: dict[str, str] = {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        cli_key = self._current_cli_key()
+        if cli_key:
+            headers["X-Kitabim-CLI-Key"] = cli_key
         app_id = self._current_app_id()
         if app_id:
             headers["X-Kitabim-App-Id"] = app_id
@@ -92,10 +129,18 @@ class KitabimClient:
         return headers
 
     def _headers(self) -> dict:
+        cli_key = self._current_cli_key()
+        if cli_key and not self.config_path.exists():
+            return self._headers_with_token(None)
         if self.headless:
-            token = get_valid_token(
-                self.base_url, self.config_path, self.provider, headless=True
-            )
+            try:
+                token = get_valid_token(
+                    self.base_url, self.config_path, self.provider, headless=True
+                )
+            except AuthError:
+                if cli_key:
+                    return self._headers_with_token(None)
+                raise
         else:
             token = get_valid_token(self.base_url, self.config_path, self.provider)
         return self._headers_with_token(token)
@@ -319,6 +364,48 @@ class KitabimClient:
 
     list_backfill_candidates = get_backfill_candidates
 
+    def acquire_book_lease(
+        self,
+        book_id: str,
+        *,
+        purpose: str = "ocr",
+        ttl_seconds: int = 1800,
+    ) -> bool:
+        """Acquire or renew an exclusive server-side Redis book lease. Returns False on 409 Conflict."""
+        response = self._request_with_auth_retry(
+            lambda headers: httpx.post(
+                f"{self.base_url}/books/{book_id}/lease",
+                headers=headers,
+                json={
+                    "workerId": self.worker_id,
+                    "purpose": purpose,
+                    "ttlSeconds": ttl_seconds,
+                },
+                timeout=15.0,
+            )
+        )
+        if response.status_code == 409:
+            return False
+        if response.status_code == 404:
+            # Older backend without /lease endpoint — degrade gracefully
+            return True
+        self._check(response)
+        return True
+
+    def release_book_lease(self, book_id: str) -> None:
+        """Release a held server-side Redis book lease (best-effort)."""
+        try:
+            self._request_with_auth_retry(
+                lambda headers: httpx.delete(
+                    f"{self.base_url}/books/{book_id}/lease",
+                    headers=headers,
+                    params={"workerId": self.worker_id},
+                    timeout=10.0,
+                )
+            )
+        except Exception:
+            pass
+
     def replace_book_ocr(
         self,
         book_id: str,
@@ -327,10 +414,13 @@ class KitabimClient:
         request_id: str | None = None,
         *,
         force_overwrite_manual: bool = True,
+        expected_ocr_version: str | None = None,
+        worker_id: str | None = None,
     ) -> dict:
-        payload = {
+        payload: dict = {
             "ocrVersion": ocr_version,
             "forceOverwriteManual": bool(force_overwrite_manual),
+            "workerId": worker_id or self.worker_id,
             "pages": [
                 {
                     "pageNumber": p.page_number,
@@ -342,6 +432,8 @@ class KitabimClient:
                 for p in pages
             ],
         }
+        if expected_ocr_version is not None:
+            payload["expectedOcrVersion"] = expected_ocr_version
         compressed = gzip.compress(
             json.dumps(payload, ensure_ascii=False).encode("utf-8")
         )

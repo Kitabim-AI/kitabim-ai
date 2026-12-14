@@ -737,3 +737,69 @@ async def test_ocr_page_with_meta_heals_words_inside_toc_pipe_table_preserving_n
         )
         is False
     )
+
+
+def test_inline_kashida_hyphen_rejoins_justified_putuk_word():
+    # Lead-type justification bar inside `ئۈرۈمـچىگە` read by Pütük as `ئۈرۈم-چىگە`
+    # while Surya hallucinated `ئىززۇمچىگە`; unspaced `ئاكا-ئۇكا` stays untouched.
+    lexicon = {"ئاپتوموبىل", "بىلەن", "ئاقسۇدىن", "ئۈرۈمچىگە", "ئاكا", "ئۇكا", "ماڭدى"}
+    aligner = OpticalWitnessAligner(lexicon)
+    base_text = "ئاپتوموبىل بىلەن ئاقسۇدىن ئىززۇمچىگە ئاكا-ئۇكا ماڭدى."
+    putuk_lines = [_make_line("ئاپتوموبىل بىلەن ئاقسۇدىن ئۈرۈم-چىگە ئاكا-ئۇكا ماڭدى.")]
+    t1_txt, t1_recs, disputes = aligner.align_and_heal_page_with_disputes(
+        base_text, putuk_lines, defer_unverified_oov_to_disputes=True
+    )
+    if disputes:
+        t1_txt, _ = aligner.apply_resolved_disputes(
+            t1_txt, disputes, {s.slot_id: s.putuk_norm for s in disputes}
+        )
+    assert t1_txt == "ئاپتوموبىل بىلەن ئاقسۇدىن ئۈرۈمچىگە ئاكا-ئۇكا ماڭدى."
+
+
+def test_anchor_flanked_inflated_garbles_and_1985_vowel_variants_enter_disputes():
+    # Models real `ئىز` p. 430 cases:
+    # - `ھىنىلىتىسى` (OOV) vs Pütük `ھىلىقى` (1985 spelling) -> expands modern `ھېلىقى`!
+    # - `چىۋىڭ` (static dict word) vs Pütük `چوڭ` (`sim=0.40`, anchor-flanked `چ...ڭ`)
+    # - `ئاخىۋان` (OOV) vs Pütük `ئاخۇن` (`sim=0.57`, anchor-flanked `ئ...ن`)
+    # - `ئافرېسسىغقا` vs same-page agreed foreign stem `ئافرېسسىف` -> `ئافرېسسىفقا`
+    lexicon = {
+        "كونسۇل",
+        "باشلىق",
+        "يېزىلغان",
+        "ھېلىقى",
+        "مەشھۇر",
+        "كۈنى",
+        "چىۋىڭ",
+        "چوڭ",
+        "سىياسى",
+        "زىياۋۇدۇن",
+        "ئاخۇن",
+        "ئارقىلىق",
+    }
+    aligner = OpticalWitnessAligner(lexicon)
+    base_text = "كونسۇل ئافرېسسىف باشلىق يېزىلغان ھىنىلىتىسى مەشھۇر كۈنى چىۋىڭ سىياسى زىياۋۇدۇن ئاخىۋان ئارقىلىق ئافرېسسىغقا"
+    putuk_lines = [
+        _make_line(
+            "كونسۇل ئافرېسسىف باشلىق يېزىلغان ھىلىقى مەشھۇر كۈنى چوڭ سىياسى زىياۋۇدۇن ئاخۇن ئارقىلىق ئافرېسسىغقا",
+            0.99,
+        )
+    ]
+    t1_txt, _recs, disputes = aligner.align_and_heal_page_with_disputes(
+        base_text, putuk_lines, defer_unverified_oov_to_disputes=True
+    )
+    by_base = {d.base_norm: d for d in disputes}
+    assert "ھېلىقى" in by_base["ھىنىلىتىسى"].candidates
+    assert "چوڭ" in by_base["چىۋىڭ"].candidates
+    assert "ئاخۇن" in by_base["ئاخىۋان"].candidates
+    assert "ئافرېسسىفقا" in by_base["ئافرېسسىغقا"].candidates
+
+    decisions = {
+        by_base["ھىنىلىتىسى"].slot_id: "ھېلىقى",
+        by_base["چىۋىڭ"].slot_id: "چوڭ",
+        by_base["ئاخىۋان"].slot_id: "ئاخۇن",
+        by_base["ئافرېسسىغقا"].slot_id: "ئافرېسسىفقا",
+    }
+    final_txt, _ = aligner.apply_resolved_disputes(t1_txt, disputes, decisions)
+    assert final_txt == (
+        "كونسۇل ئافرېسسىف باشلىق يېزىلغان ھېلىقى مەشھۇر كۈنى چوڭ سىياسى زىياۋۇدۇن ئاخۇن ئارقىلىق ئافرېسسىفقا"
+    )

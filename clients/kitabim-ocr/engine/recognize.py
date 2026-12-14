@@ -48,6 +48,7 @@ from engine.config import (
 from engine.line_ends import text_ends_with_hyphen
 from engine.text_cleanup import (
     add_word_spans,
+    clean_toc_pipe_row_leaders,
     clean_uyghur_text,
     extract_standalone_page_number,
     has_repeated_word_span,
@@ -356,7 +357,8 @@ def _get_preprocess_executor(max_workers: int | None = None) -> ThreadPoolExecut
 
 def _get_putuk_fusion_executor(max_workers: int = 4) -> ThreadPoolExecutor:
     global _putuk_fusion_executor
-    target_workers = max(1, min(max_workers, MAX_SURYA_PARALLEL_PAGES))
+    cpu_budget = max(1, (os.cpu_count() or 2) // 2)
+    target_workers = max(1, min(max_workers, cpu_budget, MAX_SURYA_PARALLEL_PAGES))
     if (
         _putuk_fusion_executor is None
         or getattr(_putuk_fusion_executor, "_max_workers", 0) != target_workers
@@ -749,7 +751,7 @@ def _format_toc_lines_to_markdown(
 
         if _TOC_PIPE_ROW_RE.match(line):
             flush_pending()
-            table_rows.append(line)
+            table_rows.append(clean_toc_pipe_row_leaders(line))
             continue
 
         if _TOC_LINE_HAS_TARGET_RE.search(line):

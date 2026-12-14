@@ -389,4 +389,32 @@ test('useChat serves cached >=80% sample question answer directly for guest user
   });
 });
 
+test('useChat preserves seeded initialMessages when switching into reader view for authenticated users', async () => {
+  const { getUserConversations } = await import('@/src/services/geminiService');
+  vi.mocked(getUserConversations).mockResolvedValue([]);
+
+  const { result, rerender } = renderHook(
+    ({ view, book }: { view: string; book: Book | null }) => useChat(view, book, 1),
+    { initialProps: { view: 'library', book: null as Book | null } }
+  );
+
+  const seeded = [
+    { role: 'user' as const, text: 'بۇ كىتابنىڭ ئاساسى مەزمۇنى نېمە؟' },
+    { role: 'model' as const, text: 'ساقلانغان جاۋاب تېكىستى.', evalId: 10 },
+  ];
+
+  act(() => {
+    result.current.setChatMessages(seeded);
+  });
+
+  rerender({ view: 'reader', book: mockBook });
+
+  await waitFor(() => {
+    expect(result.current.isLoadingMessages).toBe(false);
+  });
+
+  expect(result.current.chatMessages).toEqual(seeded);
+  expect(getUserConversations).not.toHaveBeenCalled();
+});
+
 

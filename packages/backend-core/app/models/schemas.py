@@ -132,9 +132,36 @@ class ReplaceOcrRequest(BaseModel):
     ocr_version: str = "surya-2.5-v2"
     pages: List[ReplaceOcrPageItem]
     force_overwrite_manual: bool = False
+    expected_ocr_version: Optional[str] = None
+    worker_id: Optional[str] = None
+    force_lease_override: bool = False
 
 
 ReplaceBookOcrRequest = ReplaceOcrRequest
+
+
+class BookLeaseRequest(BaseModel):
+    """Request body for POST /api/books/{book_id}/lease."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    worker_id: str
+    purpose: str = "ocr"
+    ttl_seconds: Optional[int] = None
+
+
+class BookLeaseResponse(BaseModel):
+    """Response body for POST /api/books/{book_id}/lease."""
+
+    model_config = ConfigDict(
+        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+    )
+
+    status: str = "leased"
+    book_id: str
+    worker_id: str
+    purpose: str
+    expires_in: int
 
 
 class ReplaceOcrResponse(BaseModel):

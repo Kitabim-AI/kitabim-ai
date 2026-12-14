@@ -423,6 +423,7 @@ test('clicking a discovery question link loads the stored answer into reader cha
       {
         role: 'model',
         text: 'بۇ ئەسەر 20-ئەسىرنىڭ باشلىرىدىكى ۋەقەلەرنى بايان قىلىدۇ.',
+        evalId: 10,
         characterId: 'default',
         cost: { inputTokens: 100, outputTokens: 50, costUsd: 0.001 },
       },
@@ -430,6 +431,38 @@ test('clicking a discovery question link loads the stored answer into reader cha
   });
   expect(setReaderInitialMobileTab).toHaveBeenCalledWith('chat');
   expect(setChatInput).toHaveBeenCalledWith('');
+});
+
+test('clicking Ask Zerekchaq button on Trending in AI card opens clean reader chat without injecting the sample question', async () => {
+  const openReader = vi.fn();
+  const setChatInput = vi.fn();
+  const setReaderInitialMobileTab = vi.fn();
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    sortedBooks: mockBooks,
+    totalBooks: 633,
+    totalReady: 631,
+    isLoading: false,
+    isLoadingMoreShelf: false,
+    hasMoreShelf: false,
+    loaderRef: { current: null },
+    bookActions: { openReader },
+    chat: { setChatInput, selectedCharacterId: 'default' },
+    setReaderInitialMobileTab,
+    activeTab: 'discover',
+    setActiveTab: vi.fn(),
+  } as any);
+
+  render(<LibraryView />);
+  const askThisBookBtn = await screen.findByRole('button', {
+    name: 'library.showcase.askThisQuestion',
+  });
+  fireEvent.click(askThisBookBtn);
+
+  expect(PersistenceService.getBookStoredAnswer).not.toHaveBeenCalled();
+  expect(setReaderInitialMobileTab).toHaveBeenCalledWith('chat');
+  expect(setChatInput).toHaveBeenCalledWith('');
+  expect(openReader).toHaveBeenCalledWith(mockBooks[0]);
 });
 
 test('focuses the library search box by default when page refreshes on All Books tab', () => {
@@ -483,4 +516,152 @@ test('preserves protected library tab during auth loading on refresh and focuses
     'library.readingHistory.searchPlaceholder'
   );
   expect(readingSearchInput).toHaveFocus();
+});
+
+test('clamps long Trending in AI question text to 2 rows inside an unpadded inner span', async () => {
+  const longQuestion =
+    '«كەلىلە ۋە دىمنە» ئەسىرىدىكى ھۆقۇشلار بىلەن قاغىلار ھېكايىسىنى كارتون ئىشلىگۈدەك پېرسوناژلارنى ئېنىق تەسۋىرلەپ بېرىڭ';
+
+  vi.spyOn(PersistenceService, 'getLibraryShowcase').mockResolvedValue({
+    ...mockShowcase,
+    trendingInAi: [
+      {
+        book: mockBooks[0],
+        question: longQuestion,
+        questionCount: 7,
+        evalId: 42,
+      },
+    ],
+  });
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    sortedBooks: mockBooks,
+    totalBooks: 633,
+    totalReady: 631,
+    isLoading: false,
+    isLoadingMoreShelf: false,
+    hasMoreShelf: false,
+    loaderRef: { current: null },
+    bookActions: { openReader: vi.fn() },
+    chat: { setChatInput: vi.fn(), selectedCharacterId: 'default' },
+    setReaderInitialMobileTab: vi.fn(),
+    activeTab: 'discover',
+    setActiveTab: vi.fn(),
+  } as any);
+
+  render(<LibraryView />);
+
+  const clampedSpan = await screen.findByText(longQuestion);
+  expect(clampedSpan.tagName).toBe('SPAN');
+  expect(clampedSpan).toHaveClass('line-clamp-2');
+  expect(clampedSpan).not.toHaveClass('p-2.5');
+  expect(clampedSpan.closest('button')).not.toHaveClass('line-clamp-2');
+});
+
+test('Continue Reading preview modal renders full book page count and metadata even for books absent from showcase shelves', async () => {
+  vi.spyOn(PersistenceService, 'listReadingProgress').mockResolvedValue([
+    {
+      bookId: 'ed2ee9aa117a',
+      bookTitle: 'ئېغىر تىنىقلار',
+      bookAuthor: 'يۈسۈپ ئىلياس',
+      bookVolume: 2,
+      bookTotalPages: 753,
+      bookCategories: ['تارىخىي رومان'],
+      bookReadCount: 3,
+      bookCoverUrl: '/api/covers/ed2ee9aa117a.jpg',
+      pageNumber: 12,
+      updatedAt: new Date().toISOString(),
+    },
+  ]);
+  const getBookByIdSpy = vi.spyOn(PersistenceService, 'getBookById');
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    sortedBooks: mockBooks,
+    totalBooks: 633,
+    totalReady: 631,
+    isLoading: false,
+    isLoadingMoreShelf: false,
+    hasMoreShelf: false,
+    loaderRef: { current: null },
+    bookActions: { openReader: vi.fn() },
+    activeTab: 'discover',
+    setActiveTab: vi.fn(),
+  } as any);
+
+  const { container } = render(<LibraryView />);
+
+  const continueCardTitle = await screen.findByText('ئېغىر تىنىقلار (book.volume)');
+  fireEvent.click(continueCardTitle);
+
+  const dialog = container.querySelector('dialog.book-preview-dialog')!;
+  await waitFor(() => {
+    expect(dialog.textContent).toContain('يۈسۈپ ئىلياس');
+    expect(dialog.textContent).toContain('تارىخىي رومان');
+    expect(dialog.textContent).toContain('book.pagesCount');
+  });
+  expect(getBookByIdSpy).not.toHaveBeenCalled();
+});
+
+test('BookPreviewModal hydrates via getBookById and hides 0 pages when opened from a legacy partial progress entry', async () => {
+  vi.spyOn(PersistenceService, 'listReadingProgress').mockResolvedValue([
+    {
+      bookId: 'ed2ee9aa117a',
+      bookTitle: 'ئېغىر تىنىقلار',
+      bookCoverUrl: '/api/covers/ed2ee9aa117a.jpg',
+      pageNumber: 12,
+      updatedAt: new Date().toISOString(),
+    },
+  ]);
+  let resolveBook!: (book: Book | null) => void;
+  const getBookByIdSpy = vi.spyOn(PersistenceService, 'getBookById').mockImplementation(
+    () =>
+      new Promise<Book | null>((res) => {
+        resolveBook = res;
+      })
+  );
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    sortedBooks: mockBooks,
+    totalBooks: 633,
+    totalReady: 631,
+    isLoading: false,
+    isLoadingMoreShelf: false,
+    hasMoreShelf: false,
+    loaderRef: { current: null },
+    bookActions: { openReader: vi.fn() },
+    activeTab: 'discover',
+    setActiveTab: vi.fn(),
+  } as any);
+
+  const { container } = render(<LibraryView />);
+
+  const continueCards = await screen.findAllByText('ئېغىر تىنىقلار');
+  fireEvent.click(continueCards[0]);
+
+  const dialog = container.querySelector('dialog.book-preview-dialog')!;
+  expect(getBookByIdSpy).toHaveBeenCalledWith('ed2ee9aa117a');
+  // While totalPages is 0 / unknown, pagesCount ('0 بەت') must NOT be rendered
+  expect(dialog.textContent).not.toContain('book.pagesCount');
+
+  resolveBook({
+    id: 'ed2ee9aa117a',
+    title: 'ئېغىر تىنىقلار',
+    author: 'يۈسۈپ ئىلياس',
+    volume: 2,
+    totalPages: 753,
+    coverUrl: '/api/covers/ed2ee9aa117a.jpg',
+    categories: ['تارىخىي رومان'],
+    readCount: 3,
+    pages: [],
+    status: 'ready',
+    uploadDate: new Date(),
+    lastUpdated: new Date(),
+    contentHash: 'h-eghir',
+  } as Book);
+
+  await waitFor(() => {
+    expect(dialog.textContent).toContain('يۈسۈپ ئىلياس');
+    expect(dialog.textContent).toContain('تارىخىي رومان');
+    expect(dialog.textContent).toContain('book.pagesCount');
+  });
 });

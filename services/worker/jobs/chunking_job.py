@@ -33,6 +33,7 @@ from app.services.chunking_service import (
     chunking_service,
     load_book_embedding_context,
 )
+from app.services.uyghur_bm25 import get_uyghur_bm25_lemmatizer
 from app.utils.observability import log_json
 
 logger = logging.getLogger("app.worker.chunking_job")
@@ -71,6 +72,7 @@ async def _chunk_single_book(book_id: str) -> None:
                 book_title, section_titles = await load_book_embedding_context(
                     session, book_id
                 )
+                bm25_lemmatizer = await get_uyghur_bm25_lemmatizer(session)
 
             section_chunks = chunking_service.chunk_book_sections(
                 pages,
@@ -85,6 +87,14 @@ async def _chunk_single_book(book_id: str) -> None:
                     "end_page_number": ch.end_page_number,
                     "chunk_index": ch.chunk_index,
                     "text": ch.text,
+                    "bm25_text": bm25_lemmatizer.lemmatize_document(
+                        ch.text,
+                        section_title=(
+                            section_titles.get(ch.section_id)
+                            if section_titles and ch.section_id is not None
+                            else None
+                        ),
+                    ),
                     "section_id": ch.section_id,
                     "text_hash": ch.text_hash,
                 }

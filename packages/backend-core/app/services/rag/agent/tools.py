@@ -80,12 +80,13 @@ def _compact_tool_response_for_agent(tool_name: str, res: dict) -> dict:
                 )
 
         previews = []
-        for c in chunks[:8]:
+        for idx, c in enumerate(chunks[:8]):
             if not isinstance(c, dict):
                 continue
             raw_score = (
                 c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
             )
+            snippet_cap = 350 if idx < 5 else 180
             previews.append(
                 {
                     "book_id": c.get("book_id"),
@@ -94,13 +95,14 @@ def _compact_tool_response_for_agent(tool_name: str, res: dict) -> dict:
                     if c.get("page") is not None
                     else c.get("page_number"),
                     "score": round(float(raw_score), 4),
-                    "snippet": str(c.get("text") or "")[:180],
+                    "snippet": str(c.get("text") or "")[:snippet_cap],
                 }
             )
         return {
             "ok": True,
             "found_count": found_count,
             "top_score": top_score,
+            "saturated": bool(found_count >= 8 and top_score >= 0.58),
             "matched_books": matched_books,
             "top_passages_preview": previews,
         }
@@ -910,77 +912,86 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
     if not query_vector:
         return []
 
-    results = await vector_search(ctx, book_ids, query_vector=query_vector)
+    prev_active_q = getattr(ctx, "_active_search_query", None)
+    ctx._active_search_query = query
+    try:
+        results = await vector_search(ctx, book_ids, query_vector=query_vector)
 
-    # Reader chat: the agent searches only the open volume unless the user names
-    # another one, but the answer may live in a later volume of the same work.
-    # Append the sister volumes' best chunks; the answer agent prefers the open
-    # volume and names the other volume when only it answers (answer_prompts).
-    if not ctx.is_global and ctx.book_id and book_ids == [str(ctx.book_id)]:
-        results = results + await _sister_volume_chunks(ctx, query_vector)
+        # Reader chat: the agent searches only the open volume unless the user names
+        # another one, but the answer may live in a later volume of the same work.
+        # Append the sister volumes' best chunks; the answer agent prefers the open
+        # volume and names the other volume when only it answers (answer_prompts).
+        if not ctx.is_global and ctx.book_id and book_ids == [str(ctx.book_id)]:
+            results = results + await _sister_volume_chunks(ctx, query_vector)
 
-    # Transparent context-switch fallback: if the LLM passed book_ids that overlap
-    # with the previous answer's book IDs and the similarity scores are weak
-    # (different topic), rediscover relevant books via the summary index and
-    # re-search within them. Overlap (not exact-set equality) is intentional —
-    # the LLM often expands context_book_ids with sister volumes or drops one of
-    # several, which would otherwise silently defeat this check even though it's
-    # still fundamentally carrying over stale context rather than doing a fresh
-    # title/author lookup this turn.
-    if (
-        ctx.is_global
-        and book_ids
-        and ctx.context_book_ids
-        and set(book_ids) & {str(x) for x in ctx.context_book_ids}
-    ):
-        top_score = max((r.get("score", 0.0) for r in results), default=0.0)
-        if top_score < CONTEXT_SWITCH_SCORE_THRESHOLD:
-            # rag_summary_narrowing_enabled=false: re-search the whole library
-            # rather than rediscovering books via the summary index.
-            direct_mode = not getattr(ctx, "summary_narrowing_enabled", True)
-            log_json(
-                logger,
-                logging.INFO,
-                "Context switch detected — broadening search",
-                top_score=round(top_score, 3),
-                threshold=CONTEXT_SWITCH_SCORE_THRESHOLD,
-                via="whole_library" if direct_mode else "summaries",
-            )
-            if direct_mode:
-                new_book_ids = None
-                broader = await vector_search(ctx, None, query_vector=query_vector)
-            else:
-                new_book_ids = await _run_search_books_by_summary({"query": query}, ctx)
-                broader = (
-                    await vector_search(ctx, new_book_ids, query_vector=query_vector)
-                    if new_book_ids
-                    else []
-                )
-            if broader:
-                existing_keys = {
-                    (r.get("book_id"), r.get("page_number"), r.get("chunk_index"))
-                    for r in results
-                }
-                new_chunks = [
-                    c
-                    for c in broader
-                    if (
-                        c.get("book_id"),
-                        c.get("page_number"),
-                        c.get("chunk_index"),
-                    )
-                    not in existing_keys
-                ]
-                results = results + new_chunks
-                if new_book_ids:
-                    book_ids = list(dict.fromkeys((book_ids or []) + new_book_ids))
+        # Transparent context-switch fallback: if the LLM passed book_ids that overlap
+        # with the previous answer's book IDs and the similarity scores are weak
+        # (different topic), rediscover relevant books via the summary index and
+        # re-search within them. Overlap (not exact-set equality) is intentional —
+        # the LLM often expands context_book_ids with sister volumes or drops one of
+        # several, which would otherwise silently defeat this check even though it's
+        # still fundamentally carrying over stale context rather than doing a fresh
+        # title/author lookup this turn.
+        if (
+            ctx.is_global
+            and book_ids
+            and ctx.context_book_ids
+            and set(book_ids) & {str(x) for x in ctx.context_book_ids}
+        ):
+            top_score = max((r.get("score", 0.0) for r in results), default=0.0)
+            if top_score < CONTEXT_SWITCH_SCORE_THRESHOLD:
+                # rag_summary_narrowing_enabled=false: re-search the whole library
+                # rather than rediscovering books via the summary index.
+                direct_mode = not getattr(ctx, "summary_narrowing_enabled", True)
                 log_json(
                     logger,
                     logging.INFO,
-                    "Context-switch re-search succeeded",
-                    new_books=len(new_book_ids) if new_book_ids else 0,
-                    added_chunks=len(new_chunks),
+                    "Context switch detected — broadening search",
+                    top_score=round(top_score, 3),
+                    threshold=CONTEXT_SWITCH_SCORE_THRESHOLD,
+                    via="whole_library" if direct_mode else "summaries",
                 )
+                if direct_mode:
+                    new_book_ids = None
+                    broader = await vector_search(ctx, None, query_vector=query_vector)
+                else:
+                    new_book_ids = await _run_search_books_by_summary(
+                        {"query": query}, ctx
+                    )
+                    broader = (
+                        await vector_search(
+                            ctx, new_book_ids, query_vector=query_vector
+                        )
+                        if new_book_ids
+                        else []
+                    )
+                if broader:
+                    existing_keys = {
+                        (r.get("book_id"), r.get("page_number"), r.get("chunk_index"))
+                        for r in results
+                    }
+                    new_chunks = [
+                        c
+                        for c in broader
+                        if (
+                            c.get("book_id"),
+                            c.get("page_number"),
+                            c.get("chunk_index"),
+                        )
+                        not in existing_keys
+                    ]
+                    results = results + new_chunks
+                    if new_book_ids:
+                        book_ids = list(dict.fromkeys((book_ids or []) + new_book_ids))
+                    log_json(
+                        logger,
+                        logging.INFO,
+                        "Context-switch re-search succeeded",
+                        new_books=len(new_book_ids) if new_book_ids else 0,
+                        added_chunks=len(new_chunks),
+                    )
+    finally:
+        ctx._active_search_query = prev_active_q
 
     # Knowledge-graph entity lookup (design v2 §6) — pure cache read + Neo4j fact
     # fetch, no LLM call. Rides this same search_chunks call rather than adding a
@@ -1022,6 +1033,7 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
         book_count=len(book_ids) if book_ids is not None else 0,
         book_ids=(book_ids or [])[:10],
         results=len(results),
+        bm25_hits=sum(1 for r in results if r.get("bm25_score") is not None),
     )
     return results
 

@@ -223,8 +223,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   };
 
   useEffect(() => {
-    focusInput();
-  }, [focusInput, conversationId]);
+    if (!isLoadingMessages) {
+      focusInput();
+    }
+  }, [focusInput, conversationId, isLoadingMessages]);
   const globalOuterRef = useRef<HTMLDivElement>(null);
   const [isCharMenuOpen, setIsCharMenuOpen] = React.useState(false);
   const charMenuRef = useRef<HTMLDivElement>(null);

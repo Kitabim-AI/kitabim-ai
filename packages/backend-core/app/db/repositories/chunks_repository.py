@@ -3,15 +3,29 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import List, Optional
 
 from sqlalchemy import select, delete, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db.models import Chunk
+from app.db.models import Chunk, ChunkBM25
 from app.db.repositories.base_repository import BaseRepository
+from app.services.uyghur_bm25 import BM25_CHUNKS_INDEX_NAME
 
 logger = logging.getLogger("app.db.repositories.chunks_repository")
+
+_BM25_READY_CACHE_TTL_SECONDS = 60.0
+_bm25_index_ready_cached: Optional[bool] = None
+_bm25_index_ready_checked_at: float = 0.0
+
+
+def reset_bm25_index_ready_cache() -> None:
+    """Reset the cached `idx_chunks_bm25_text` readiness probe."""
+    global _bm25_index_ready_cached, _bm25_index_ready_checked_at
+    _bm25_index_ready_cached = None
+    _bm25_index_ready_checked_at = 0.0
+
 
 # Tuned against a production case where a common word matched ~194K rows and
 # took 40-60s: work_mem avoids the disk-bound fallback strategies, the
@@ -70,7 +84,22 @@ class ChunksRepository(BaseRepository[Chunk]):
         if not chunks:
             return
 
-        stmt = insert(Chunk).values(chunks)
+        bm25_by_key: dict[tuple[str, int, int], str] = {}
+        chunk_rows: List[dict] = []
+        for raw in chunks:
+            item = dict(raw)
+            bm25_val = item.pop("bm25_text", None)
+            if isinstance(bm25_val, str) and bm25_val:
+                bm25_by_key[
+                    (
+                        str(item["book_id"]),
+                        int(item["page_number"]),
+                        int(item.get("chunk_index", 0)),
+                    )
+                ] = bm25_val
+            chunk_rows.append(item)
+
+        stmt = insert(Chunk).values(chunk_rows)
         stmt = stmt.on_conflict_do_update(
             index_elements=["book_id", "page_number", "chunk_index"],
             set_={
@@ -82,7 +111,35 @@ class ChunksRepository(BaseRepository[Chunk]):
             },
         )
 
-        await self.session.execute(stmt)
+        if bm25_by_key:
+            stmt = stmt.returning(
+                Chunk.id, Chunk.book_id, Chunk.page_number, Chunk.chunk_index
+            )
+            res = await self.session.execute(stmt)
+            bm25_rows = []
+            for row in res.fetchall():
+                key = (str(row[1]), int(row[2]), int(row[3]))
+                btxt = bm25_by_key.get(key)
+                if btxt is not None:
+                    bm25_rows.append(
+                        {
+                            "chunk_id": int(row[0]),
+                            "book_id": str(row[1]),
+                            "bm25_text": btxt,
+                        }
+                    )
+            if bm25_rows:
+                bm25_stmt = insert(ChunkBM25).values(bm25_rows)
+                bm25_stmt = bm25_stmt.on_conflict_do_update(
+                    index_elements=["chunk_id"],
+                    set_={
+                        "book_id": bm25_stmt.excluded.book_id,
+                        "bm25_text": bm25_stmt.excluded.bm25_text,
+                    },
+                )
+                await self.session.execute(bm25_stmt)
+        else:
+            await self.session.execute(stmt)
         await self.session.flush()
 
     async def get_embedding_hash_map(self, book_id: str) -> dict[str, List[float]]:
@@ -580,6 +637,314 @@ class ChunksRepository(BaseRepository[Chunk]):
                 "volume": row.volume,
                 "author": row.author,
                 "similarity": float(row.similarity),
+            }
+            for row in rows
+        ]
+
+    async def is_bm25_index_ready(self) -> bool:
+        """Check (with 60s TTL cache) whether `pg_textsearch` and `idx_chunks_bm25_text` exist."""
+        global _bm25_index_ready_cached, _bm25_index_ready_checked_at
+        now = time.monotonic()
+        if (
+            _bm25_index_ready_cached is not None
+            and (now - _bm25_index_ready_checked_at) < _BM25_READY_CACHE_TTL_SECONDS
+        ):
+            return _bm25_index_ready_cached
+
+        try:
+            res = await self.session.execute(
+                text(
+                    """
+                    SELECT
+                        EXISTS (
+                            SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch'
+                        )
+                        AND EXISTS (
+                            SELECT 1
+                            FROM pg_indexes
+                            WHERE schemaname = 'public'
+                              AND indexname = :index_name
+                        ) AS ready
+                    """
+                ),
+                {"index_name": BM25_CHUNKS_INDEX_NAME},
+            )
+            ready = bool(res.scalar())
+        except Exception:
+            ready = False
+
+        _bm25_index_ready_cached = ready
+        _bm25_index_ready_checked_at = now
+        if not ready:
+            logger.warning(
+                "BM25 index not ready (pg_textsearch or %s missing)",
+                BM25_CHUNKS_INDEX_NAME,
+            )
+        return ready
+
+    async def bm25_search(
+        self,
+        bm25_query: str,
+        book_ids: Optional[List[str]] = None,
+        categories: Optional[List[str]] = None,
+        limit: int = 25,
+        section_ids: Optional[List[int]] = None,
+        per_book_limit: Optional[int] = None,
+        is_staff: Optional[bool] = None,
+    ) -> List[dict]:
+        """Morphology-aware BM25 chunk retrieval via `pg_textsearch` (`USING bm25`).
+
+        `pg_textsearch` `<@>` returns negative BM25 scores (`< 0`, more negative = better match)
+        and `0` for non-matching rows; all branches enforce `bm25_raw_score < 0` and return
+        positive `bm25_score = -bm25_raw_score` ordered best-first.
+        """
+        q_clean = (bm25_query or "").strip()
+        if not q_clean:
+            return []
+        if section_ids is not None and not section_ids:
+            return []
+        if book_ids is not None and not book_ids:
+            return []
+        if not await self.is_bm25_index_ready():
+            return []
+
+        from app.services.rag.context import resolve_rag_is_staff
+
+        access_sql = (
+            "b.status != 'error'"
+            if resolve_rag_is_staff(is_staff)
+            else "b.status = 'ready' AND (b.visibility = 'public' OR b.visibility IS NULL)"
+        )
+        cat_filter = (
+            "AND b.categories && CAST(:categories AS text[])" if categories else ""
+        )
+        sec_filter = (
+            """AND (
+                c.section_id = ANY(:section_ids)
+                OR EXISTS (
+                    SELECT 1 FROM book_sections bs_f
+                    WHERE bs_f.id = c.section_id
+                      AND bs_f.parent_id = ANY(:section_ids)
+                )
+            )"""
+            if section_ids
+            else ""
+        )
+        # Unlike pgvector HNSW (whose approximate graph walk needs 8x ef_search),
+        # pg_textsearch Block-Max WAND is exact top-K; 3x headroom covers TOC/category filtering.
+        inner_limit = min(max(int(limit) * 3, 50), 300)
+        sec_title_expr = _section_title_case_sql()
+        idx_name = BM25_CHUNKS_INDEX_NAME
+
+        if book_ids is not None:
+            if per_book_limit is not None:
+                query = text(f"""
+                    WITH scored_chunks AS (
+                        SELECT
+                            c.book_id,
+                            c.page_number,
+                            c.end_page_number,
+                            c.section_id,
+                            c.chunk_index,
+                            c.text,
+                            cb.bm25_text <@> to_bm25query(:bm25_query, '{idx_name}') AS bm25_raw_score
+                        FROM chunk_bm25 cb
+                        JOIN chunks c ON c.id = cb.chunk_id
+                        WHERE cb.book_id = ANY(:book_ids)
+                          {sec_filter}
+                    ),
+                    ranked_matches AS (
+                        SELECT
+                            sc.book_id,
+                            sc.page_number,
+                            COALESCE(sc.end_page_number, sc.page_number) AS end_page_number,
+                            sc.section_id,
+                            {sec_title_expr} AS section_title,
+                            sc.chunk_index,
+                            sc.text,
+                            b.title,
+                            b.volume,
+                            b.author,
+                            p.content_page_number,
+                            p_end.content_page_number AS end_content_page_number,
+                            sc.bm25_raw_score,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY sc.book_id
+                                ORDER BY sc.bm25_raw_score ASC
+                            ) AS book_rn
+                        FROM scored_chunks sc
+                        JOIN books b ON sc.book_id = b.id
+                        LEFT JOIN pages p ON sc.book_id = p.book_id AND sc.page_number = p.page_number
+                        LEFT JOIN pages p_end
+                            ON sc.book_id = p_end.book_id
+                           AND COALESCE(sc.end_page_number, sc.page_number) = p_end.page_number
+                        LEFT JOIN book_sections bs ON sc.section_id = bs.id
+                        LEFT JOIN book_sections parent_bs ON bs.parent_id = parent_bs.id
+                        WHERE sc.bm25_raw_score < 0
+                          AND {access_sql}
+                          AND (p.is_toc IS NOT TRUE OR p.id IS NULL)
+                          {cat_filter}
+                    )
+                    SELECT
+                        rm.book_id,
+                        rm.page_number,
+                        rm.end_page_number,
+                        rm.section_id,
+                        rm.section_title,
+                        rm.chunk_index,
+                        rm.text,
+                        rm.title,
+                        rm.volume,
+                        rm.author,
+                        rm.content_page_number,
+                        rm.end_content_page_number,
+                        (-rm.bm25_raw_score) AS bm25_score
+                    FROM ranked_matches rm
+                    WHERE rm.book_rn <= :per_book_limit
+                    ORDER BY rm.bm25_raw_score ASC
+                    LIMIT :limit
+                """)
+                params: dict = {
+                    "bm25_query": q_clean,
+                    "book_ids": [str(bid) for bid in book_ids],
+                    "per_book_limit": int(per_book_limit),
+                    "limit": int(limit),
+                }
+            else:
+                query = text(f"""
+                    WITH scored_chunks AS (
+                        SELECT
+                            c.book_id,
+                            c.page_number,
+                            c.end_page_number,
+                            c.section_id,
+                            c.chunk_index,
+                            c.text,
+                            cb.bm25_text <@> to_bm25query(:bm25_query, '{idx_name}') AS bm25_raw_score
+                        FROM chunk_bm25 cb
+                        JOIN chunks c ON c.id = cb.chunk_id
+                        WHERE cb.book_id = ANY(:book_ids)
+                          {sec_filter}
+                    )
+                    SELECT
+                        sc.book_id,
+                        sc.page_number,
+                        COALESCE(sc.end_page_number, sc.page_number) AS end_page_number,
+                        sc.section_id,
+                        {sec_title_expr} AS section_title,
+                        sc.chunk_index,
+                        sc.text,
+                        b.title,
+                        b.volume,
+                        b.author,
+                        p.content_page_number,
+                        p_end.content_page_number AS end_content_page_number,
+                        (-sc.bm25_raw_score) AS bm25_score
+                    FROM scored_chunks sc
+                    JOIN books b ON sc.book_id = b.id
+                    LEFT JOIN pages p ON sc.book_id = p.book_id AND sc.page_number = p.page_number
+                    LEFT JOIN pages p_end
+                        ON sc.book_id = p_end.book_id
+                       AND COALESCE(sc.end_page_number, sc.page_number) = p_end.page_number
+                    LEFT JOIN book_sections bs ON sc.section_id = bs.id
+                    LEFT JOIN book_sections parent_bs ON bs.parent_id = parent_bs.id
+                    WHERE sc.bm25_raw_score < 0
+                      AND {access_sql}
+                      AND (p.is_toc IS NOT TRUE OR p.id IS NULL)
+                      {cat_filter}
+                    ORDER BY sc.bm25_raw_score ASC
+                    LIMIT :limit
+                """)
+                params = {
+                    "bm25_query": q_clean,
+                    "book_ids": [str(bid) for bid in book_ids],
+                    "limit": int(limit),
+                }
+        else:
+            # Unscoped library search: `pg_textsearch` Block-Max WAND index scan
+            # directly over `chunk_bm25` (`idx_chunk_bm25_text`), joining `chunks`
+            # only for the top `:inner_limit` candidate IDs.
+            query = text(f"""
+                WITH bm25_matches AS (
+                    SELECT
+                        cb.chunk_id,
+                        cb.bm25_text <@> to_bm25query(:bm25_query, '{idx_name}') AS bm25_raw_score
+                    FROM chunk_bm25 cb
+                    ORDER BY cb.bm25_text <@> to_bm25query(:bm25_query, '{idx_name}') ASC
+                    LIMIT :inner_limit
+                )
+                SELECT
+                    c.book_id,
+                    c.page_number,
+                    COALESCE(c.end_page_number, c.page_number) AS end_page_number,
+                    c.section_id,
+                    {sec_title_expr} AS section_title,
+                    c.chunk_index,
+                    c.text,
+                    b.title,
+                    b.volume,
+                    b.author,
+                    p.content_page_number,
+                    p_end.content_page_number AS end_content_page_number,
+                    (-bm.bm25_raw_score) AS bm25_score
+                FROM bm25_matches bm
+                JOIN chunks c ON c.id = bm.chunk_id
+                JOIN books b ON c.book_id = b.id
+                LEFT JOIN pages p ON c.book_id = p.book_id AND c.page_number = p.page_number
+                LEFT JOIN pages p_end
+                    ON c.book_id = p_end.book_id
+                   AND COALESCE(c.end_page_number, c.page_number) = p_end.page_number
+                LEFT JOIN book_sections bs ON c.section_id = bs.id
+                LEFT JOIN book_sections parent_bs ON bs.parent_id = parent_bs.id
+                WHERE bm.bm25_raw_score < 0
+                  AND {access_sql}
+                  AND (p.is_toc IS NOT TRUE OR p.id IS NULL)
+                  {cat_filter}
+                  {sec_filter}
+                ORDER BY bm.bm25_raw_score ASC
+                LIMIT :limit
+            """)
+            params = {
+                "bm25_query": q_clean,
+                "limit": int(limit),
+                "inner_limit": int(inner_limit),
+            }
+
+        if categories:
+            params["categories"] = categories
+        if section_ids:
+            params["section_ids"] = [int(sid) for sid in section_ids]
+
+        try:
+            async with self.session.begin_nested():
+                result = await self.session.execute(query, params)
+                rows = result.fetchall()
+        except Exception as exc:
+            logger.warning("BM25 chunk search skipped on error: %s", exc)
+            reset_bm25_index_ready_cache()
+            return []
+
+        return [
+            {
+                "book_id": str(row.book_id),
+                "page_number": row.page_number,
+                "end_page_number": _opt_int(getattr(row, "end_page_number", None))
+                or row.page_number,
+                "section_id": _opt_int(getattr(row, "section_id", None)),
+                "section_title": _opt_str(getattr(row, "section_title", None)),
+                "content_page_number": _opt_str(
+                    getattr(row, "content_page_number", None)
+                ),
+                "end_content_page_number": _opt_str(
+                    getattr(row, "end_content_page_number", None)
+                )
+                or _opt_str(getattr(row, "content_page_number", None)),
+                "chunk_index": row.chunk_index,
+                "text": row.text,
+                "title": row.title,
+                "volume": row.volume,
+                "author": row.author,
+                "bm25_score": float(row.bm25_score),
             }
             for row in rows
         ]

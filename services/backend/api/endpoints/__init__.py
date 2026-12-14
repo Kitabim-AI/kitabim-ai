@@ -2,6 +2,7 @@
 
 from . import (
     ai_router,
+    attest_router,
     auth_router,
     books_router,
     chat_router,
@@ -27,6 +28,7 @@ from . import (
 
 __all__ = [
     "ai_router",
+    "attest_router",
     "auth_router",
     "books_router",
     "chat_router",

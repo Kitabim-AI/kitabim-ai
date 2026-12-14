@@ -30,7 +30,15 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   const { addNotification } = useNotification();
   const { t } = useI18n();
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>(DEFAULT_CHARACTER_ID);
-  const [chatMessages, setChatMessages] = useState<Message[]>([]);
+  const [chatMessages, setChatMessagesInternal] = useState<Message[]>([]);
+  const seededInitialMessagesRef = useRef(false);
+
+  const setChatMessages: React.Dispatch<React.SetStateAction<Message[]>> = useCallback((action) => {
+    if (Array.isArray(action)) {
+      seededInitialMessagesRef.current = action.length > 0;
+    }
+    setChatMessagesInternal(action);
+  }, []);
   const [chatInput, setChatInput] = useState('');
   const [isChatting, setIsChatting] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState('');
@@ -218,6 +226,13 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
     abortOngoingChat();
     setConversationId(undefined);
 
+    if (view === 'reader' && selectedBook?.id && seededInitialMessagesRef.current) {
+      // Preserve stored Q&A explicitly seeded via openReader(..., initialMessages)
+      seededInitialMessagesRef.current = false;
+      setIsLoadingMessages(false);
+      return;
+    }
+
     if (view === 'reader' && selectedBook?.id && isAuthenticated) {
       setIsLoadingMessages(true);
       getUserConversations(1, 0, selectedBook.id)
@@ -240,7 +255,7 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
             contextBookIdsRef.current = Array.isArray(lastWithBooks?.usedBookIds)
               ? lastWithBooks.usedBookIds
               : [];
-            setChatMessages(formatted);
+            setChatMessagesInternal(formatted);
           } else {
             clearChat();
           }
@@ -287,7 +302,7 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
       contextBookIdsRef.current = Array.isArray(lastWithBooks?.usedBookIds)
         ? lastWithBooks.usedBookIds
         : [];
-      setChatMessages(formatted);
+      setChatMessagesInternal(formatted);
     } finally {
       setIsLoadingMessages(false);
     }
@@ -484,7 +499,8 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   };
 
   const clearChat = () => {
-    setChatMessages([]);
+    seededInitialMessagesRef.current = false;
+    setChatMessagesInternal([]);
     contextBookIdsRef.current = [];
     pendingEvalIdRef.current = null;
     pendingMessageIdRef.current = null;

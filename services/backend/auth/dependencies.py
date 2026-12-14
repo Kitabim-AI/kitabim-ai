@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import logging
+import secrets
 from typing import Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from auth.jwt_handler import decode_jwt, TokenExpiredError, TokenInvalidError
@@ -29,27 +31,72 @@ user_lru_cache = LocalLRUCache(maxsize=1000, ttl=float(settings.cache_ttl_user_p
 security = HTTPBearer(auto_error=False)
 
 
+def match_cli_api_key(raw_key: Optional[str]) -> Optional[str]:
+    """Match X-Kitabim-CLI-Key against configured worker_name:secret pairs in constant time."""
+    if not isinstance(raw_key, str):
+        return None
+    candidate = raw_key.strip()
+    if not candidate:
+        return None
+    pairs = settings.cli_api_key_pairs
+    if not pairs:
+        return None
+
+    matched_worker: Optional[str] = None
+    for worker_name, expected_secret in pairs:
+        if secrets.compare_digest(candidate, expected_secret):
+            matched_worker = worker_name
+    return matched_worker
+
+
+def is_staff_or_cli_request(request: Request) -> bool:
+    """Return True if the request carries a valid CLI worker key or staff (admin/editor) Bearer JWT."""
+    if match_cli_api_key(request.headers.get("X-Kitabim-CLI-Key")):
+        return True
+    auth_header = request.headers.get("Authorization") or ""
+    if auth_header.startswith("Bearer "):
+        token = auth_header.removeprefix("Bearer ").strip()
+        if token:
+            try:
+                payload = decode_jwt(token, expected_type="access")
+                if payload.get("role") in ("admin", "editor"):
+                    return True
+            except (TokenExpiredError, TokenInvalidError):
+                return False
+    return False
+
+
 async def get_current_user_optional(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: AsyncSession = Depends(get_session),
+    x_cli_key: Optional[str] = Header(None, alias="X-Kitabim-CLI-Key"),
 ) -> Optional[User]:
     """
-    Get the current user if a valid token is provided.
+    Get the current user if a valid token or named CLI worker key is provided.
 
-    Returns None only when no token is provided (guest access).
-    Raises HTTPException if token is provided but invalid.
-
-    Args:
-        credentials: Optional Bearer token credentials.
-        db: Database session.
-
-    Returns:
-        User object if authenticated, None for guests.
-
-    Raises:
-        HTTPException 401: If token is provided but invalid/expired.
+    Returns None only when no credentials are provided (guest access).
+    Raises HTTPException if credentials are provided but invalid.
     """
     if not credentials:
+        if isinstance(x_cli_key, str) and x_cli_key.strip():
+            worker_name = match_cli_api_key(x_cli_key)
+            if not worker_name:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid CLI API key",
+                )
+            now = datetime.now(timezone.utc)
+            return User(
+                id=f"cli:{worker_name}",
+                email=f"{worker_name}@cli.kitabim.local",
+                display_name=worker_name,
+                role=UserRole.ADMIN,
+                provider="cli",
+                provider_id=worker_name,
+                created_at=now,
+                updated_at=now,
+                is_active=True,
+            )
         return None
 
     try:

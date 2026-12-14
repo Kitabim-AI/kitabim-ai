@@ -64,7 +64,12 @@ from engine.putuk_onnx import (
     verify_pipe_row_structure_preserved,
 )
 from engine.recognize import OCR_ENGINE_VERSION
-from engine.text_cleanup import is_title_cover_page, is_toc_page, normalize_uyghur_chars
+from engine.text_cleanup import (
+    clean_toc_pipe_row_leaders,
+    is_title_cover_page,
+    is_toc_page,
+    normalize_uyghur_chars,
+)
 from engine.uyghur_morphology import is_clean_uyghur_word
 from engine.workdir import PageState
 from kitabim_client.api import KitabimClient
@@ -296,7 +301,13 @@ async def heal_single_book(
 ) -> dict[str, Any]:
     """Heal a single Kitabim book with Pütük ONNX + optional Tier-3 Gemini tie-breaking."""
     t0 = time.perf_counter()
-    heal_dir = work_root / f"putuk-heal-{book_id}"
+    if target_ocr_version != PUTUK_HEALED_OCR_VERSION:
+        safe_ver = "".join(
+            ch if ch.isalnum() or ch in ("-", "_") else "-" for ch in target_ocr_version
+        )
+        heal_dir = work_root / f"putuk-heal-{safe_ver}-{book_id}"
+    else:
+        heal_dir = work_root / f"putuk-heal-{book_id}"
     ckpt_path = heal_dir / "heal_checkpoint.jsonl"
     should_wait_auth = bool(wait_on_auth_error and not dry_run)
     completed_and_submitted = False
@@ -431,7 +442,12 @@ async def heal_single_book(
                 structured_txt, para_splits = (
                     recover_rtl_paragraphs(orig_text, lines, is_toc=page_is_toc)
                     if (fix_paragraphs and not page_is_toc)
-                    else (orig_text, 0)
+                    else (
+                        clean_toc_pipe_row_leaders(orig_text)
+                        if page_is_toc
+                        else orig_text,
+                        0,
+                    )
                 )
                 t1_txt, t1_recs, p_disputes = aligner.align_and_heal_page_with_disputes(
                     structured_txt,
@@ -565,14 +581,29 @@ async def heal_single_book(
         replace_res: dict[str, Any] = {}
 
         if not dry_run and page_limit <= 0:
+            raw_expected_ver = book_meta.get("ocrVersion")
+            if raw_expected_ver is None:
+                raw_expected_ver = book_meta.get("ocr_version")
+            expected_ver = (
+                str(raw_expected_ver) if isinstance(raw_expected_ver, str) else None
+            )
 
             def _submit() -> dict[str, Any]:
-                return client.replace_book_ocr(
-                    book_id,
-                    ordered_pages,
-                    ocr_version=target_ocr_version,
-                    force_overwrite_manual=force_overwrite_manual,
-                )
+                try:
+                    return client.replace_book_ocr(
+                        book_id,
+                        ordered_pages,
+                        ocr_version=target_ocr_version,
+                        force_overwrite_manual=force_overwrite_manual,
+                        expected_ocr_version=expected_ver,
+                    )
+                except TypeError:
+                    return client.replace_book_ocr(
+                        book_id,
+                        ordered_pages,
+                        ocr_version=target_ocr_version,
+                        force_overwrite_manual=force_overwrite_manual,
+                    )
 
             replace_res = await _call_with_transient_and_auth_retry(
                 client,
@@ -764,7 +795,33 @@ async def run_heal(
                 await asyncio.sleep(poll_interval)
                 continue
 
-            target = remaining[0]
+            target = None
+            for cand in remaining:
+                cand_id = str(cand["id"])
+                if hasattr(client, "acquire_book_lease"):
+                    leased = await _call_with_transient_and_auth_retry(
+                        client,
+                        lambda _cid=cand_id: client.acquire_book_lease(
+                            _cid, purpose=f"heal:{target_ocr_version}"
+                        ),
+                        wait_on_auth_error=should_wait_auth,
+                        auth_poll_interval=auth_poll_interval,
+                        on_auth_wait=on_auth_wait,
+                        context_label=f"acquiring lease for book {cand_id}",
+                    )
+                    if not leased:
+                        logger.info(
+                            "Book %s is leased by another worker; trying next candidate",
+                            cand_id,
+                        )
+                        continue
+                target = cand
+                break
+
+            if target is None:
+                await asyncio.sleep(poll_interval)
+                continue
+
             target_id = str(target["id"])
             seen_ids.add(target_id)
 
@@ -789,6 +846,8 @@ async def run_heal(
                     on_auth_wait=on_auth_wait,
                 )
             except Exception as book_exc:
+                if hasattr(client, "release_book_lease"):
+                    client.release_book_lease(target_id)
                 logger.error(
                     "Failed healing book=%s (%s); skipping for this run and continuing: %s",
                     target_id,

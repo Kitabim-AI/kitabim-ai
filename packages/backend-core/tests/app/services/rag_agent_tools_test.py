@@ -1429,6 +1429,12 @@ async def test_execute_and_record_tool_returns_compact_digest_and_records_full_o
     chunk_digest = _compact_tool_response_for_agent("search_chunks", chunks_res)
     assert chunk_digest["found_count"] == 12
     assert chunk_digest["top_score"] == 0.8
+    assert chunk_digest["saturated"] is True
     assert len(chunk_digest["matched_books"]) == 2
     assert len(chunk_digest["top_passages_preview"]) == 8
-    assert all(len(p["snippet"]) == 180 for p in chunk_digest["top_passages_preview"])
+    assert all(
+        len(p["snippet"]) == 350 for p in chunk_digest["top_passages_preview"][:5]
+    )
+    assert all(
+        len(p["snippet"]) == 180 for p in chunk_digest["top_passages_preview"][5:]
+    )

@@ -11,7 +11,8 @@ Responsibilities (runs every 1 minute):
                    AND `Book.chunking_milestone == 'complete'` AND `Book.embedding_milestone == 'complete'`.
                    If any mandatory page or book milestone failed with exhausted retries → `book.status = 'error'`.
   4. Summary refresh — enqueues `summary_job` for newly-ready books OR ready books whose
-                   `BookSummary.generated_at < Book.ocr_backfill_at`.
+                   `BookSummary.generated_at < Book.ocr_backfill_at` when their existing
+                   summary is not already in the latest format.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from app.core.pipeline import (
 from app.db import session as db_session
 from app.db.models import Book, BookSummary, Page
 from app.db.repositories.system_configs_repository import SystemConfigsRepository
+from app.services.batch_summary_service import has_latest_book_summary_sql_expr
 from app.services.book_milestone_service import BookMilestoneService
 from app.utils.observability import log_json
 
@@ -273,9 +275,11 @@ async def run_pipeline_driver(ctx) -> None:
                     or_(
                         BookSummary.book_id.is_(None),
                         BookSummary.summary.is_(None),
+                        BookSummary.embedding.is_(None),
                         and_(
                             Book.ocr_backfill_at.isnot(None),
                             BookSummary.generated_at < Book.ocr_backfill_at,
+                            ~has_latest_book_summary_sql_expr(),
                         ),
                     ),
                 )

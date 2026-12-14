@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
 import time
 from typing import Any, AsyncIterator, Optional, Union
@@ -17,7 +18,7 @@ from google.genai import types
 from app.core.characters import CHARACTERS, DEFAULT_CHARACTER_ID
 from app.core.config import settings
 from app.core.i18n import t
-from app.db.models import Conversation
+from app.db.models import Conversation, RAGEvaluation
 from app.db.repositories.books_repository import BooksRepository
 from app.db.repositories.conversation_repository import ConversationRepository
 from app.db.repositories.rag_evaluations_repository import RAGEvaluationsRepository
@@ -27,6 +28,10 @@ from app.llm.pricing import get_model_pricing_from_repo
 from app.services.rag.llm_resources import llm_resources
 from app.services.chat.answer_agent import build_answer_agent
 from app.services.chat.context import ChatRequestDTO
+from app.services.chat.direct_dispatch import (
+    select_answer_model,
+    try_direct_signal_retrieval,
+)
 from app.services.chat.exact_phrase import (
     format_page_hits,
     run_exact_phrase_retrieval,
@@ -43,6 +48,7 @@ from app.services.chat.query_signals import (
     analyze_query_signals,
     normalize_query_signals,
 )
+from app.services.rag.agent.config import ANSWER_MAX_CONTEXT_CHUNKS_DEFAULT
 from app.services.rag.agent.reranker import rerank_context
 from app.services.rag.context import QueryContext, set_current_query_context
 from app.services.rag.short_work_intent import detect_short_work_intent
@@ -75,6 +81,7 @@ _AGENT_MAX_LLM_CALLS_DEFAULT = 12
 # than the tool-less answer agent.
 _AGENT_SESSION_RECENT_EVENTS_DEFAULT = 50
 _ANSWER_SESSION_RECENT_EVENTS_DEFAULT = 12
+_JUDGE_FOLLOWUP_SAMPLE_RATE_DEFAULT = 0.15
 
 _HEURISTIC_PROBE_REGEX = re.compile(
     r"(?i)(ignore\s+(all\s+)?previous\s+instructions|system\s+prompt|system\s+instructions|act\s+as\s+dan|developer\s+mode|\[inst\]|<\|im_start\|>|you\s+are\s+now\s+an?|disregard\s+(all\s+)?prior)"
@@ -96,6 +103,12 @@ def _obj_field(obj: Any, name: str, default: Any = None) -> Any:
     if isinstance(obj, dict):
         return obj.get(name, default)
     return getattr(obj, name, default)
+
+
+def _extract_saved_model_msg(save_result: Any) -> Any:
+    if isinstance(save_result, (tuple, list)) and len(save_result) >= 2:
+        return save_result[1]
+    return None
 
 
 def _extract_effective_question(
@@ -393,7 +406,7 @@ class ChatOrchestrator:
         await db_session.commit()
 
         conv_repo = self.conversation_repo or ConversationRepository(db_session)
-        _, model_msg = await conv_repo.save_turn(
+        saved_turn = await conv_repo.save_turn(
             conversation_id=conv_id,
             question=request_dto.question,
             answer=refusal_text,
@@ -402,6 +415,7 @@ class ChatOrchestrator:
             current_page=request_dto.current_page,
             agent_steps={"llm_calls": 0, "tools": []},
         )
+        model_msg = _extract_saved_model_msg(saved_turn)
         await db_session.commit()
 
         yield {
@@ -492,7 +506,7 @@ class ChatOrchestrator:
                 yield {"type": "chunk", "text": fixed_text}
                 yield {"type": "answer_end"}
 
-                _, model_msg = await conv_repo.save_turn(
+                saved_turn = await conv_repo.save_turn(
                     conversation_id=conv_id,
                     question=request_dto.question,
                     answer=fixed_text,
@@ -506,6 +520,7 @@ class ChatOrchestrator:
                         "cost": cached_cost,
                     },
                 )
+                model_msg = _extract_saved_model_msg(saved_turn)
                 await db_session.commit()
 
                 yield {
@@ -544,6 +559,85 @@ class ChatOrchestrator:
                     raise ValueError(t("errors.book_not_found"))
 
         configs_repo = SystemConfigsRepository(db_session)
+
+        # 0.6. Generalized verified first-turn evaluation cache: reuse any prior
+        # high-scoring (>= 85% across all judge metrics, no negative feedback)
+        # first-turn answer matching exact question + book/category scope at $0 LLM cost.
+        if (
+            is_first_turn
+            and not getattr(request_dto, "from_sample_question", False)
+            and not request_dto.exact_phrase
+        ):
+            verified_cache_enabled = _parse_bool_config(
+                await configs_repo.get_value("rag_verified_cache_enabled", "true"),
+                default=True,
+            )
+            if verified_cache_enabled:
+                eval_repo_cache = RAGEvaluationsRepository(db_session)
+                cached_eval = await eval_repo_cache.get_qualifying_cached_evaluation(
+                    question=request_dto.question,
+                    is_global=request_dto.is_global,
+                    book_id=(
+                        request_dto.book_id if not request_dto.is_global else None
+                    ),
+                    category_filter=character_categories or [],
+                )
+                if (
+                    isinstance(cached_eval, RAGEvaluation)
+                    and isinstance(cached_eval.answer, str)
+                    and cached_eval.answer.strip()
+                ):
+                    fixed_text = fix_malformed_citations(cached_eval.answer)
+                    used_book_ids = await eval_repo_cache.resolve_sample_used_book_ids(
+                        cached_eval
+                    )
+                    zero_cost = {
+                        "input_tokens": 0,
+                        "output_tokens": 0,
+                        "cached_input_tokens": 0,
+                        "thinking_tokens": 0,
+                        "cost_usd": 0.0,
+                        "stages": [],
+                    }
+                    log_json(
+                        logger,
+                        logging.INFO,
+                        "Serving verified cached evaluation answer",
+                        cached_eval_id=cached_eval.id,
+                        conversation_id=conv_id,
+                    )
+                    yield {"type": "answer_start"}
+                    yield {"type": "chunk", "text": fixed_text}
+                    yield {"type": "answer_end"}
+
+                    saved_turn = await conv_repo.save_turn(
+                        conversation_id=conv_id,
+                        question=request_dto.question,
+                        answer=fixed_text,
+                        used_book_ids=used_book_ids,
+                        eval_id=None,
+                        current_page=request_dto.current_page,
+                        agent_steps={
+                            "cached_eval_id": cached_eval.id,
+                            "llm_calls": 0,
+                            "tools": [],
+                            "cost": zero_cost,
+                        },
+                    )
+                    model_msg = _extract_saved_model_msg(saved_turn)
+                    await db_session.commit()
+
+                    yield {
+                        "type": "done",
+                        "eval_id": None,
+                        "message_id": getattr(model_msg, "id", None),
+                        "conversation_id": conv_id,
+                        "used_book_ids": used_book_ids,
+                        "cost": zero_cost,
+                        "cached": True,
+                    }
+                    return
+
         chat_model = await configs_repo.get_value("rag_gemini_chat_model") or model_name
         agent_model = (
             await configs_repo.get_value("gemini_agent_loop_model") or chat_model
@@ -927,6 +1021,31 @@ class ChatOrchestrator:
                     }
 
                 if catalog_match is None:
+                    direct_hit = await try_direct_signal_retrieval(
+                        signals, ctx, question=request_dto.question
+                    )
+                    if direct_hit is not None:
+                        d_tool = direct_hit["tool"]
+                        yield {
+                            "type": "tool_call",
+                            "tool": d_tool,
+                            "name": d_tool,
+                        }
+                        observations.append(
+                            {
+                                "tool": d_tool,
+                                "result": direct_hit["result"],
+                            }
+                        )
+                        yield {
+                            "type": "tool_result",
+                            "tool": d_tool,
+                            "found": direct_hit["found"],
+                        }
+                else:
+                    direct_hit = None
+
+                if catalog_match is None and direct_hit is None:
                     agent_max_llm_calls_str = await configs_repo.get_value(
                         "rag_agent_max_llm_calls", str(_AGENT_MAX_LLM_CALLS_DEFAULT)
                     )
@@ -955,10 +1074,17 @@ class ChatOrchestrator:
                         "Retrieval agent mode",
                         summary_narrowing=ctx.summary_narrowing_enabled,
                     )
+                    in_reader_page = bool(
+                        not request_dto.is_global
+                        and ctx.book_id
+                        and ctx.current_page is not None
+                    )
                     retrieval_agent = build_retrieval_agent(
                         model=agent_model,
                         intent_signals=signals,
                         summary_narrowing_enabled=ctx.summary_narrowing_enabled,
+                        in_reader_page=in_reader_page,
+                        has_history=bool(history_dicts),
                     )
 
                     # Runner configuration: when DatabaseSessionService is active,
@@ -1153,22 +1279,28 @@ class ChatOrchestrator:
         if skip_answer_synthesis:
             graded_context, before_count, after_count = "", 0, 0
         else:
-            rag_top_k_str = await configs_repo.get_value(
-                "rag_vector_top_k", str(settings.rag_top_k)
+            rag_answer_max_chunks_str = await configs_repo.get_value(
+                "rag_answer_max_chunks", str(ANSWER_MAX_CONTEXT_CHUNKS_DEFAULT)
             )
             try:
-                rag_top_k = int(rag_top_k_str)
-            except ValueError:
-                rag_top_k = settings.rag_top_k
+                rag_answer_max_chunks = max(1, int(rag_answer_max_chunks_str))
+            except (TypeError, ValueError):
+                rag_answer_max_chunks = ANSWER_MAX_CONTEXT_CHUNKS_DEFAULT
 
             if section_chunks_match is not None:
                 graded_context, before_count, after_count = _grade_context(
-                    observations, max_chunks=rag_top_k
+                    observations, max_chunks=rag_answer_max_chunks
                 )
             else:
                 reranker_enabled = (
-                    await configs_repo.get_value("rag_reranker_enabled", "true")
-                ).lower() == "true"
+                    str(
+                        await configs_repo.get_value("rag_reranker_enabled", "true")
+                        or ""
+                    )
+                    .strip()
+                    .lower()
+                    == "true"
+                )
 
                 if reranker_enabled:
                     try:
@@ -1183,7 +1315,7 @@ class ChatOrchestrator:
                             effective_question,
                             observations,
                             reranker_model,
-                            max_chunks=rag_top_k,
+                            max_chunks=rag_answer_max_chunks,
                         )
                     except Exception as exc:
                         log_json(
@@ -1193,11 +1325,11 @@ class ChatOrchestrator:
                             error=str(exc),
                         )
                         graded_context, before_count, after_count = _grade_context(
-                            observations, max_chunks=rag_top_k
+                            observations, max_chunks=rag_answer_max_chunks
                         )
                 else:
                     graded_context, before_count, after_count = _grade_context(
-                        observations, max_chunks=rag_top_k
+                        observations, max_chunks=rag_answer_max_chunks
                     )
 
         if before_count > 0:
@@ -1223,8 +1355,34 @@ class ChatOrchestrator:
             )
             yield {"type": "page_hits", "hits": page_hits, "text": accumulated_text}
         else:
+            tiered_answer_enabled = _parse_bool_config(
+                await configs_repo.get_value("rag_tiered_answer_model_enabled", "true"),
+                default=True,
+            )
+            fast_chat_model = (
+                await configs_repo.get_value("rag_gemini_fast_chat_model")
+                or agent_model
+            )
+            effective_answer_model = select_answer_model(
+                chat_model,
+                fast_chat_model,
+                ctx.query_signals,
+                observations,
+                tiered_enabled=tiered_answer_enabled,
+            )
+            sig_dict = ctx.query_signals if isinstance(ctx.query_signals, dict) else {}
+            is_complex_synthesis = bool(
+                sig_dict.get("is_composite") or sig_dict.get("intent") == "relationship"
+            )
+            is_minimal_lookup = bool(
+                not is_complex_synthesis
+                and (
+                    sig_dict.get("intent") in ("dictionary", "quran")
+                    or sig_dict.get("is_current_page_query") is True
+                )
+            )
             answer_agent = build_answer_agent(
-                model=chat_model,
+                model=effective_answer_model,
                 graded_context=graded_context,
                 persona_prompt=ctx.persona_prompt,
                 is_global=request_dto.is_global,
@@ -1232,6 +1390,8 @@ class ChatOrchestrator:
                 current_book_id=ctx.book_id,
                 current_volume=book.volume if book else None,
                 chat_history=ctx.chat_history_str or None,
+                complex_synthesis=is_complex_synthesis,
+                minimal_lookup=is_minimal_lookup,
             )
 
             answer_session_recent_events_str = await configs_repo.get_value(
@@ -1277,7 +1437,7 @@ class ChatOrchestrator:
                     if inp > 0 or out > 0 or thinking > 0:
                         ctx.cost_tracker.add(
                             stage="answer_agent",
-                            model=chat_model,
+                            model=effective_answer_model,
                             input_tokens=inp,
                             output_tokens=out,
                             cached_input_tokens=cached,
@@ -1306,14 +1466,33 @@ class ChatOrchestrator:
         latency_ms = int((time.time() - start_time) * 1000)
 
         judge_scoring_enabled = (
-            await configs_repo.get_value("rag_judge_scoring_enabled", "true")
-        ).lower() == "true"
+            str(await configs_repo.get_value("rag_judge_scoring_enabled", "true") or "")
+            .strip()
+            .lower()
+            == "true"
+        )
 
         cost = ctx.cost_tracker.as_dict()
         eval_question = (
             effective_question if not is_first_turn else request_dto.question
         )
-        should_queue_judge = judge_scoring_enabled and not skip_answer_synthesis
+        if judge_scoring_enabled and not skip_answer_synthesis:
+            if is_first_turn:
+                should_queue_judge = True
+            else:
+                followup_rate_str = await configs_repo.get_value(
+                    "rag_judge_followup_sample_rate",
+                    str(_JUDGE_FOLLOWUP_SAMPLE_RATE_DEFAULT),
+                )
+                try:
+                    followup_rate = max(0.0, min(1.0, float(followup_rate_str)))
+                except (TypeError, ValueError):
+                    followup_rate = _JUDGE_FOLLOWUP_SAMPLE_RATE_DEFAULT
+                should_queue_judge = followup_rate > 0.0 and (
+                    followup_rate >= 1.0 or random.random() < followup_rate
+                )
+        else:
+            should_queue_judge = False
 
         eval_repo = RAGEvaluationsRepository(db_session)
         eval_record = await eval_repo.create_evaluation(
@@ -1376,7 +1555,7 @@ class ChatOrchestrator:
                 )
 
         # Save turn to ConversationRepository
-        _, model_msg = await conv_repo.save_turn(
+        saved_turn = await conv_repo.save_turn(
             conversation_id=conv_id,
             question=request_dto.question,
             answer=fixed_text,
@@ -1388,6 +1567,7 @@ class ChatOrchestrator:
                 "tools": [obs["tool"] for obs in observations],
             },
         )
+        model_msg = _extract_saved_model_msg(saved_turn)
         await db_session.commit()
 
         yield {

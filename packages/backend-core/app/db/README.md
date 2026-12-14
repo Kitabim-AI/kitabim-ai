@@ -12,7 +12,7 @@ Defines the SQLAlchemy 2.0 ORM domain models, database engine initialization, co
 - `[models.py:User]` / `[models.py:RefreshToken]` — ORM models for user identity and token sessions.
 - `[models.py:SystemConfig]` — ORM model for dynamic configuration parameters.
 - `[models.py:RAGEvaluation]` — ORM model for RAG response quality metrics and token costs.
-- `[models.py:BatchOCRJob]` — Batch processing job models (`BatchOCRJob`, `BatchEmbeddingJob`).
+- `[models.py:BatchOCRJob]` — Batch processing job models (`BatchOCRJob`, `BatchEmbeddingJob`, `BatchSummaryJob`).
 - `[models.py:HistoryDictionary]` — Model for history dictionary (`HistoryDictionary`).
 - `[models.py:Conversation]` — Models for user chat histories (`Conversation`, `ConversationMessage`).
 - `[session.py:init_db]` — Initializes the SQLAlchemy async engine and session factory.

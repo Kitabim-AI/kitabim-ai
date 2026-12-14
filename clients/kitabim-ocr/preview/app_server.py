@@ -24,6 +24,7 @@ from backfill import (
     cleanup_unstarted_prefetch_dir,
     list_skipped_books,
     load_skipped_books,
+    maintain_book_lease_async,
     prefetch_book_assets_async,
     prevent_macos_sleep,
     read_backfill_audit_log,
@@ -4987,12 +4988,60 @@ class BackfillManager:
                             pass
                         continue
 
-                    target = candidates[0]
+                    target = None
+                    target_idx = 0
+                    for idx_c, cand in enumerate(candidates):
+                        cand_id = str(cand["id"])
+                        if hasattr(self._bg_client, "acquire_book_lease"):
+                            try:
+                                leased = await asyncio.to_thread(
+                                    self._bg_client.acquire_book_lease,
+                                    cand_id,
+                                    purpose=f"backfill:{self.ocr_version}",
+                                    ttl_seconds=3600,
+                                )
+                            except Exception as lease_exc:
+                                if (
+                                    is_auth_failure(lease_exc)
+                                    and self._can_wait_for_auth()
+                                ):
+                                    restored = await self._wait_for_auth_recovery(
+                                        lease_exc,
+                                        resume_mode="auto",
+                                        allow_pause_abort=True,
+                                    )
+                                    if restored:
+                                        target = None
+                                        break
+                                    return
+                                raise
+                            if not leased:
+                                logger.info(
+                                    "Auto backfill skipping book %s (leased by another worker)",
+                                    cand_id,
+                                )
+                                continue
+                        target = cand
+                        target_idx = idx_c
+                        break
+
+                    if target is None:
+                        if self._wake_event is None:
+                            self._wake_event = asyncio.Event()
+                        self._wake_event.clear()
+                        try:
+                            await asyncio.wait_for(
+                                self._wake_event.wait(), timeout=self.poll_interval
+                            )
+                        except asyncio.TimeoutError:
+                            pass
+                        continue
+
                     target_id = str(target["id"])
                     self.mode = "pausing" if self.pause_requested else "auto"
 
-                    if len(candidates) >= 2 and not self.pause_requested:
-                        last_prefetched_id = str(candidates[1]["id"])
+                    if len(candidates) > (target_idx + 1) and not self.pause_requested:
+                        last_prefetched_id = str(candidates[target_idx + 1]["id"])
                         prefetch_task = asyncio.create_task(
                             prefetch_book_assets_async(
                                 last_prefetched_id, self._bg_client, self.work_root
@@ -5003,12 +5052,18 @@ class BackfillManager:
                         prefetch_task = None
 
                     try:
-                        await self._process_book(
+                        async with maintain_book_lease_async(
+                            self._bg_client,
                             target_id,
-                            title=target.get("title"),
-                            author=target.get("author"),
-                            upload_date=target.get("uploadDate"),
-                        )
+                            purpose=f"backfill:{self.ocr_version}",
+                            ttl_seconds=3600,
+                        ):
+                            await self._process_book(
+                                target_id,
+                                title=target.get("title"),
+                                author=target.get("author"),
+                                upload_date=target.get("uploadDate"),
+                            )
                     except Exception as book_exc:
                         if is_auth_failure(book_exc) and self._can_wait_for_auth():
                             logger.warning(

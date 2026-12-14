@@ -16,14 +16,15 @@ Core OCR processing, layout analysis, dictionary validation, queue scheduling, a
 - `[config.py:is_putuk_fusion_enabled]`: Reads `KITABIM_OCR_PUTUK_FUSION` toggle (default `True` for real Surya sessions).
 - `[config.py:is_putuk_paragraph_recovery_enabled]`: Reads `KITABIM_OCR_PUTUK_PARAGRAPH_RECOVERY` toggle (default `True`).
 - `[config.py:is_putuk_llm_tiebreak_enabled]`: Reads `KITABIM_OCR_PUTUK_LLM_TIEBREAK` toggle for Tier-3 Gemini real-word dot tie-breaking.
-- `[config.py:get_putuk_tiebreak_model]`: Reads `KITABIM_OCR_PUTUK_TIEBREAK_MODEL` (default `'gemini-3.5-flash-lite'`).
-- `[putuk_onnx.py:PutukLineRecognizer]`: Native `CPUExecutionProvider` ONNX Runtime line recognizer for `putukcnn48.onnx` (`130`-class CTC + RTL `visualToLogical` BiDi decoding + per-character softmax confidences).
+- `[config.py:get_putuk_tiebreak_model]`: Reads `KITABIM_OCR_PUTUK_TIEBREAK_MODEL` (default `'gemini-3.5-flash'`).
+- `[putuk_onnx.py:_resolve_onnx_providers]`: Defaults (`auto` / `cpu`) to multi-threaded `CPUExecutionProvider` so lightweight Pütük/RF-DETR ONNX runs concurrently alongside `llama-server` without CUDA stream dynamic-shape thread races or GPU VRAM contention; supports explicit `KITABIM_PUTUK_ONNX_PROVIDER=cuda` with mutex-serialized inference and automatic `CPUExecutionProvider` fallback.
+- `[putuk_onnx.py:PutukLineRecognizer]`: Native ONNX Runtime line recognizer for `putukcnn48.onnx` (`130`-class CTC + RTL `visualToLogical` BiDi decoding + per-character softmax confidences).
 - `[putuk_onnx.py:RfDetrLineDetector]`: Native ONNX Runtime text-line detector (`rfdetr_text_line.onnx`, `432x432`).
 - `[putuk_onnx.py:assign_lines_to_regions]`: Assigns physical line boxes to ordered Surya `valid_blocks` regions, eliminating 2-page spread column interleaving and placing footnotes last.
 - `[putuk_onnx.py:detect_paragraph_start_lines]` / `[putuk_onnx.py:recover_rtl_paragraphs]`: Detects skew-tolerant RTL right-margin paragraph indentations on physical line bboxes and projects paragraph breaks (`\n\n`) onto merged prose/dialogue blocks while preserving headings, pipe-tables, poems, colophons, and footnotes.
 - `[putuk_onnx.py:OpticalWitnessAligner]`: Optical word aligner, RTL paragraph splitter, and contextual arbitrator that heals OOV OCR errors and collects disputed visual-family real-word pairs without touching headings, stanzas, or pipe-tables.
 - `[putuk_onnx.py:GeminiSlotTieBreaker]`: Batched constrained Gemini Interactions API (`store=False`) tie-breaker for valid-word Uyghur dot/vowel disputes.
-- `[uyghur_morphology.py:analyze_uyghur_word]`: Pure-stdlib recursive Uyghur agglutinative suffix analyzer used by `StandaloneUyghurLexiconValidator`.
+- `[uyghur_morphology.py:analyze_uyghur_word]` / `[uyghur_morphology.py:extract_verified_lemmas]`: Pure-stdlib recursive Uyghur agglutinative nominal/verbal suffix analyzer and lemmatizer used by `StandaloneUyghurLexiconValidator`.
 - `[dictionary.py:fetch_and_cache_words]`: Downloads dictionary bundle from Kitabim API and writes cache file.
 - `[dictionary.py:load_cached_words]`: Loads cached words set from disk.
 - `[dictionary.py:get_valid_words]`: Retrieves valid words set via in-memory cache, disk cache, or remote API.
@@ -54,6 +55,7 @@ Core OCR processing, layout analysis, dictionary validation, queue scheduling, a
 - `[text_cleanup.py:extract_standalone_page_number]`: Extracts pure-digit printed page candidates (`1 <= n <= 5000`) from header/footer lines.
 - `[text_cleanup.py:normalize_uyghur_chars]`: Normalizes unicode codepoints for Uyghur Arabic characters.
 - `[text_cleanup.py:is_toc_page]`: Evaluates if page text represents a Table of Contents.
+- `[text_cleanup.py:clean_toc_pipe_row_leaders]`: Strips printed dot/underscore leaders from the title cell of `| Title | Page |` ToC pipe rows while preserving pipe counts and page-number cells.
 - `[text_cleanup.py:is_block_repetition_loop]`: Identifies degenerate looping hallucinations while preserving punctuated literary vocalizations and table rows.
 - `[text_cleanup.py:is_hallucinated_arabic_block]`: Identifies unvocalized non-Uyghur Arabic bleed-through hallucinations while preserving Turkic consonants and vocalized quotations.
 - `[text_cleanup.py:is_hallucinated_ghost_text]`: Identifies pseudo-Uyghur bleed-through hallucinations with garbled internal syllable loops or extreme content-word duplication.

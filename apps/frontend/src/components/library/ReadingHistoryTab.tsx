@@ -180,11 +180,10 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
         <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
           {filteredItems.map((item) => {
             const matchedBook = booksById.get(item.bookId);
+            const rawAuthor = matchedBook?.author || item.bookAuthor || '';
             const displayAuthor =
-              matchedBook?.author &&
-              matchedBook.author.trim() &&
-              matchedBook.author.trim() !== 'Unknown Author'
-                ? matchedBook.author.trim()
+              rawAuthor && rawAuthor.trim() && rawAuthor.trim() !== 'Unknown Author'
+                ? rawAuthor.trim()
                 : '';
             const showCoverImg =
               Boolean(item.bookCoverUrl) && !failedImages.has(item.bookId);

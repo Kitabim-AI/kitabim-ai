@@ -260,9 +260,10 @@ async def test_build_library_showcase_populates_all_shelves():
     assert showcase.total_books == 3
     assert showcase.total_ready == 3
     assert showcase.most_viewed[0].id == "b1"
-    assert showcase.featured[0].book.id == "b1"
-    assert "ئىلى ۋادىسىنى" in showcase.featured[0].synopsis
-    assert showcase.featured[0].sample_eval_id == 42
+    featured_by_id = {f.book.id: f for f in showcase.featured}
+    assert "b1" in featured_by_id
+    assert "ئىلى ۋادىسىنى" in featured_by_id["b1"].synopsis
+    assert featured_by_id["b1"].sample_eval_id == 42
     assert showcase.trending_in_ai[0].book.id == "b1"
     assert showcase.trending_in_ai[0].eval_id == 42
     assert any(
@@ -274,31 +275,188 @@ async def test_build_library_showcase_populates_all_shelves():
     assert [q.id for q in showcase.quick_reads] == ["b3"]
 
 
-@pytest.mark.asyncio
-async def test_get_library_showcase_uses_cache():
+def test_parse_spotlight_categories_handles_json_and_csv():
     setup_paths()
+    from app.services.library_showcase_service import parse_spotlight_categories
+
+    assert parse_spotlight_categories("[]") == []
+    assert parse_spotlight_categories(None) == []
+    assert parse_spotlight_categories('["تارىخ", "رومان", "تارىخ"]') == [
+        "تارىخ",
+        "رومان",
+    ]
+    assert parse_spotlight_categories("تارىخ، رومان, شېئىرىيەت") == [
+        "تارىخ",
+        "رومان",
+        "شېئىرىيەت",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_build_library_showcase_samples_one_per_selected_category():
+    setup_paths()
+    import random
+    from app.db.models import Book as BookDB
+    from app.services.library_showcase_service import build_library_showcase_with_pools
+
+    now = datetime.now(timezone.utc)
+    books = (
+        [
+            BookDB(
+                id=f"hist-{i}",
+                content_hash=f"hh{i}",
+                title=f"History Book {i}",
+                author=f"Author H{i}",
+                total_pages=200,
+                status="ready",
+                visibility="public",
+                categories=["تارىخ"],
+                read_count=10 * i,
+                cover_url=f"covers/h{i}.jpg",
+                upload_date=now,
+                last_updated=now,
+            )
+            for i in range(1, 4)
+        ]
+        + [
+            BookDB(
+                id=f"nov-{i}",
+                content_hash=f"nh{i}",
+                title=f"Novel Book {i}",
+                author=f"Author N{i}",
+                total_pages=300,
+                status="ready",
+                visibility="public",
+                categories=["رومان"],
+                read_count=100 * i,
+                cover_url=f"covers/n{i}.jpg",
+                upload_date=now,
+                last_updated=now,
+            )
+            for i in range(1, 4)
+        ]
+        + [
+            BookDB(
+                id="other-1",
+                content_hash="oh1",
+                title="Other Book",
+                author="Author O",
+                total_pages=150,
+                status="ready",
+                visibility="public",
+                categories=["پەن"],
+                read_count=999,
+                cover_url="covers/o1.jpg",
+                upload_date=now,
+                last_updated=now,
+            )
+        ]
+    )
+
+    mock_count_res = MagicMock()
+    mock_count_res.fetchone.return_value = MagicMock(
+        total=len(books), total_ready=len(books)
+    )
+    mock_books_res = MagicMock()
+    mock_books_res.scalars.return_value.all.return_value = books
+    mock_sum_ids_res = MagicMock()
+    mock_sum_ids_res.fetchall.return_value = [(b.id,) for b in books]
+    mock_eval_res = MagicMock()
+    mock_eval_res.fetchall.return_value = []
+    mock_featured_sum_res = MagicMock()
+    mock_featured_sum_res.fetchall.return_value = []
+
+    session = AsyncMock()
+    session.execute = AsyncMock(
+        side_effect=[
+            mock_count_res,
+            mock_books_res,
+            mock_sum_ids_res,
+            mock_eval_res,
+            mock_featured_sum_res,
+        ]
+    )
+
+    with patch("app.services.library_showcase_service.storage") as mock_storage:
+        mock_storage.get_public_url.side_effect = (
+            lambda p: f"https://cdn.example.com/{p}"
+        )
+        showcase, pools, fallback = await build_library_showcase_with_pools(
+            session,
+            is_staff=False,
+            spotlight_categories=["تارىخ", "رومان"],
+            rng=random.Random(42),
+        )
+
+    assert len(pools) == 2
+    assert fallback == []
+    assert len(showcase.featured) == 2
+    picked_ids = {item.book.id for item in showcase.featured}
+    assert any(bid.startswith("hist-") for bid in picked_ids)
+    assert any(bid.startswith("nov-") for bid in picked_ids)
+    assert "other-1" not in picked_ids
+
+
+@pytest.mark.asyncio
+async def test_get_library_showcase_uses_cache_and_resamples_from_pools():
+    setup_paths()
+    from fastapi import Response
     from api.endpoints.books_router import get_library_showcase
 
+    def _make_spotlight(bid: str, title: str, cat: str):
+        return {
+            "book": {
+                "id": bid,
+                "contentHash": f"h-{bid}",
+                "title": title,
+                "author": "Author",
+                "totalPages": 120,
+                "pages": [],
+                "status": "ready",
+                "uploadDate": "2026-01-01T00:00:00Z",
+                "categories": [cat],
+                "readCount": 10,
+            },
+            "synopsis": "Synopsis",
+            "sampleQuestion": None,
+            "sampleEvalId": None,
+        }
+
     cached_payload = {
-        "totalBooks": 10,
-        "totalReady": 10,
-        "categories": [{"name": "تارىخ", "count": 5}],
-        "featured": [],
-        "mostViewed": [],
-        "recentlyAdded": [],
-        "trendingInAi": [],
-        "collections": [],
-        "categoryRows": [],
-        "quickReads": [],
+        "showcase": {
+            "totalBooks": 10,
+            "totalReady": 10,
+            "categories": [{"name": "تارىخ", "count": 5}],
+            "featured": [],
+            "mostViewed": [],
+            "recentlyAdded": [],
+            "trendingInAi": [],
+            "collections": [],
+            "categoryRows": [],
+            "quickReads": [],
+        },
+        "featured_pools": [
+            [_make_spotlight(f"h{i}", f"History {i}", "تارىخ") for i in range(1, 6)],
+            [_make_spotlight(f"n{i}", f"Novel {i}", "رومان") for i in range(1, 6)],
+        ],
+        "fallback_pool": [],
     }
 
     with patch("api.endpoints.books_router.cache_service") as mock_cache:
         mock_cache.get_namespace_version = AsyncMock(return_value="v1")
         mock_cache.get = AsyncMock(return_value=cached_payload)
-        res = await get_library_showcase(current_user=None, session=AsyncMock())
+        resp = Response()
+        res = await get_library_showcase(
+            response=resp, current_user=None, session=AsyncMock()
+        )
 
+    assert resp.headers.get("Cache-Control") == "no-store"
     assert res.total_books == 10
     assert res.categories[0].name == "تارىخ"
+    assert len(res.featured) == 2
+    picked_ids = {f.book.id for f in res.featured}
+    assert any(bid.startswith("h") for bid in picked_ids)
+    assert any(bid.startswith("n") for bid in picked_ids)
 
 
 @pytest.mark.asyncio

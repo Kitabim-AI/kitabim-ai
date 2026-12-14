@@ -19,8 +19,9 @@ HTTP client SDK and OAuth2 authentication handlers used by the Kitabim OCR deskt
   - `[api.py:KitabimClient.push_new_book]`: Uploads PDF and page OCR payload (`detectedPageNumber`, `ocr_version`) to `/books/upload-ocrd`.
   - `[api.py:KitabimClient.push_page_correction]`: Updates corrected text and TOC flags via `/books/{book_id}/pages/{page_number}/update` and `/toc`.
   - `[api.py:KitabimClient.download_book_pdf]`: Obtains a download ticket from `POST /books/{book_id}/download-ticket` and streams the PDF without forwarding `Authorization` headers to GCS.
-  - `[api.py:KitabimClient.get_backfill_candidates]`: Lists un-backfilled PDF books and server indexing backlog from `GET /books/backfill-candidates`.
-  - `[api.py:KitabimClient.replace_book_ocr]`: Sends gzip-compressed bulk OCR replacement payload to `POST /books/{book_id}/replace-ocr`.
+  - `[api.py:KitabimClient.get_backfill_candidates]`: Lists un-backfilled, unleased PDF books and server indexing backlog from `GET /books/backfill-candidates`.
+  - `[api.py:KitabimClient.acquire_book_lease]` / `[api.py:KitabimClient.release_book_lease]`: Acquires/renews and releases exclusive Redis per-book leases (`POST/DELETE /books/{book_id}/lease`) across parallel CLI workers.
+  - `[api.py:KitabimClient.replace_book_ocr]`: Sends gzip-compressed bulk OCR replacement payload (with `workerId` and optional `expectedOcrVersion` optimistic lock) to `POST /books/{book_id}/replace-ocr`.
   - `[api.py:KitabimClient.list_books]`: Lists books with query filters and pagination.
   - `[api.py:KitabimClient.get_book_pages]`: Retrieves full list of pages for a book across pagination batches.
   - `[api.py:KitabimClient.get_book]`: Fetches metadata for an individual book ID.
@@ -28,7 +29,7 @@ HTTP client SDK and OAuth2 authentication handlers used by the Kitabim OCR deskt
 
 ## Invariants
 - `[auth.py:get_valid_token]`: Cached access token is reused if its decoded `exp` claim exceeds `time.time() + 300` seconds; otherwise `refresh_access_token` is attempted before browser fallback.
-- `[api.py:KitabimClient._headers]`: Outbound requests require an authenticated Bearer token and append `X-Kitabim-App-Id` when `SECURITY_APP_ID` is present.
+- `[api.py:KitabimClient._headers]`: Outbound requests authenticate via `X-Kitabim-CLI-Key` (`KITABIM_CLI_KEY`) and/or an Admin/Editor `Authorization: Bearer` token.
 
 ## Side Effects
 - `[auth.py:_login]`: Spawns a background HTTP daemon thread listening on an ephemeral localhost port and launches default web browser.

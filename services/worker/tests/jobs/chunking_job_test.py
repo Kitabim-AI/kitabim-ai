@@ -2,11 +2,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
+from app.services.uyghur_bm25 import invalidate_uyghur_bm25_lemmatizer
 from services.worker.jobs.chunking_job import chunking_job
 
 
 @pytest.mark.asyncio
 async def test_chunking_job_uses_leaf_sections_and_replaces_chunks_with_book_id():
+    invalidate_uyghur_bm25_lemmatizer()
     mock_session = AsyncMock()
     mock_pages_res = MagicMock()
     mock_pages_res.scalars.return_value.all.return_value = [
@@ -82,6 +84,7 @@ async def test_chunking_job_uses_leaf_sections_and_replaces_chunks_with_book_id(
                 "end_page_number": 1,
                 "chunk_index": 0,
                 "text": "بىرىنچى بەت تېكىستى",
+                "bm25_text": "بىرىنچى بەت تېكىستى",
                 "section_id": 10,
                 "text_hash": "abc123hash",
             }

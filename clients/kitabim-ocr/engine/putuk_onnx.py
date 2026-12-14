@@ -424,6 +424,42 @@ def _pil_to_white_composited_rgb(image: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
+def _resolve_onnx_providers(ort_module: Any = None) -> list[Any]:
+    """Select ONNX Runtime execution providers.
+
+    Defaults (`auto` / `cpu`) to `CPUExecutionProvider` because Pütük (`26 MB`) and
+    RF-DETR (`62 MB`) run across nested multi-page / multi-crop worker threads with
+    dynamic widths while `llama-server` already saturates the GPU. `CUDAExecutionProvider`
+    is used only when `KITABIM_PUTUK_ONNX_PROVIDER=cuda` is explicitly set (and is
+    mutex-serialized + auto-degrades to CPU on any CUDA runtime error).
+    """
+    if ort_module is None:
+        import onnxruntime as ort_module
+
+    mode = (os.environ.get("KITABIM_PUTUK_ONNX_PROVIDER") or "auto").strip().lower()
+    if mode != "cuda":
+        return ["CPUExecutionProvider"]
+
+    try:
+        available = set(ort_module.get_available_providers() or [])
+    except Exception:
+        available = set()
+
+    if "CUDAExecutionProvider" in available:
+        return [
+            ("CUDAExecutionProvider", {"cudnn_conv_algo_search": "HEURISTIC"}),
+            "CPUExecutionProvider",
+        ]
+    return ["CPUExecutionProvider"]
+
+
+def _session_uses_cuda(session: Any) -> bool:
+    try:
+        return "CUDAExecutionProvider" in (session.get_providers() or [])
+    except Exception:
+        return False
+
+
 class PutukLineRecognizer:
     """Thread-safe native ONNX Runtime wrapper for `putukcnn48.onnx` (`IMG_H = 48`)."""
 
@@ -442,19 +478,52 @@ class PutukLineRecognizer:
         resolved = model_path or ensure_putuk_model(
             "putukcnn48", auto_download=auto_download
         )
+        cpu_cnt = max(1, os.cpu_count() or 2)
+        effective_intra = 1 if cpu_cnt <= 4 else max(1, intra_op_threads)
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        opts.intra_op_num_threads = max(1, intra_op_threads)
+        opts.intra_op_num_threads = effective_intra
         opts.inter_op_num_threads = 1
 
+        self._model_path = str(resolved)
+        self._sess_options = opts
+        self._run_lock = threading.Lock()
         self.session = ort.InferenceSession(
-            str(resolved),
+            self._model_path,
             sess_options=opts,
-            providers=["CPUExecutionProvider"],
+            providers=_resolve_onnx_providers(ort),
         )
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
-        self._max_workers = max(1, max_workers)
+        self._max_workers = max(1, min(max_workers, cpu_cnt))
+
+    def _run_session(self, tensor: np.ndarray) -> Any:
+        if not _session_uses_cuda(self.session):
+            return self.session.run([self.output_name], {self.input_name: tensor})[0]
+        with self._run_lock:
+            if not _session_uses_cuda(self.session):
+                return self.session.run([self.output_name], {self.input_name: tensor})[
+                    0
+                ]
+            try:
+                return self.session.run([self.output_name], {self.input_name: tensor})[
+                    0
+                ]
+            except Exception as exc:
+                import onnxruntime as ort
+
+                logger.warning(
+                    "PutukLineRecognizer CUDA session failed (%s); falling back to CPUExecutionProvider",
+                    exc,
+                )
+                self.session = ort.InferenceSession(
+                    self._model_path,
+                    sess_options=self._sess_options,
+                    providers=["CPUExecutionProvider"],
+                )
+                return self.session.run([self.output_name], {self.input_name: tensor})[
+                    0
+                ]
 
     def preprocess_crop(self, crop: Image.Image) -> np.ndarray:
         rgb = _pil_to_white_composited_rgb(crop)
@@ -483,7 +552,7 @@ class PutukLineRecognizer:
                 region_index=region_index,
             )
         tensor = self.preprocess_crop(crop)
-        out = self.session.run([self.output_name], {self.input_name: tensor})[0]
+        out = self._run_session(tensor)
         text, confs = decode_ctc_logits(out[0])
         return RecognizedLine(
             text=text,
@@ -691,15 +760,19 @@ class RfDetrLineDetector:
         resolved = model_path or ensure_putuk_model(
             "rfdetr_text_line", auto_download=auto_download
         )
+        cpu_cnt = max(1, os.cpu_count() or 2)
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        opts.intra_op_num_threads = max(1, intra_op_threads)
+        opts.intra_op_num_threads = max(1, min(intra_op_threads, cpu_cnt))
         opts.inter_op_num_threads = 1
 
+        self._model_path = str(resolved)
+        self._sess_options = opts
+        self._run_lock = threading.Lock()
         self.session = ort.InferenceSession(
-            str(resolved),
+            self._model_path,
             sess_options=opts,
-            providers=["CPUExecutionProvider"],
+            providers=_resolve_onnx_providers(ort),
         )
         self.input_name = self.session.get_inputs()[0].name
         self.box_output_name = self.session.get_outputs()[0].name
@@ -708,6 +781,34 @@ class RfDetrLineDetector:
         self.logit_threshold = -math.log(1.0 / conf_threshold - 1.0)
         self.max_boxes = max_boxes
         self.nms_iou = nms_iou
+
+    def _run_session(self, blob: np.ndarray) -> tuple[Any, Any]:
+        outputs = [self.box_output_name, self.logit_output_name]
+        feed = {self.input_name: blob}
+        if not _session_uses_cuda(self.session):
+            boxes_out, logits_out = self.session.run(outputs, feed)
+            return boxes_out, logits_out
+        with self._run_lock:
+            if not _session_uses_cuda(self.session):
+                boxes_out, logits_out = self.session.run(outputs, feed)
+                return boxes_out, logits_out
+            try:
+                boxes_out, logits_out = self.session.run(outputs, feed)
+                return boxes_out, logits_out
+            except Exception as exc:
+                import onnxruntime as ort
+
+                logger.warning(
+                    "RfDetrLineDetector CUDA session failed (%s); falling back to CPUExecutionProvider",
+                    exc,
+                )
+                self.session = ort.InferenceSession(
+                    self._model_path,
+                    sess_options=self._sess_options,
+                    providers=["CPUExecutionProvider"],
+                )
+                boxes_out, logits_out = self.session.run(outputs, feed)
+                return boxes_out, logits_out
 
     def detect(self, image: Image.Image) -> list[tuple[int, int, int, int, float]]:
         rgb = _pil_to_white_composited_rgb(image)
@@ -730,10 +831,7 @@ class RfDetrLineDetector:
         norm = (canvas * (1.0 / 255.0) - self.IMAGENET_MEAN) / self.IMAGENET_STD
         blob = np.ascontiguousarray(norm.transpose(2, 0, 1)[None, :, :, :])
 
-        boxes_out, logits_out = self.session.run(
-            [self.box_output_name, self.logit_output_name],
-            {self.input_name: blob},
-        )
+        boxes_out, logits_out = self._run_session(blob)
         raw_boxes = boxes_out[0]
         text_logits = logits_out[0, :, 2]
 
@@ -1112,6 +1210,7 @@ class PutukWordToken:
     char_confs: tuple[float, ...]
     line_idx: int
     ended_line_with_hyphen: bool = False
+    followed_by_inline_hyphen: bool = False
 
     @property
     def min_conf(self) -> float:
@@ -1215,6 +1314,18 @@ def expand_visual_family_candidates(
                     _add(pref + stem)
                 break
 
+    if (
+        allow_unverified_putuk
+        and " " not in w_putuk
+        and validator.check_word_valid(w_putuk) is None
+    ):
+        for idx, cp in enumerate(w_putuk):
+            for fam in _VISUAL_CONFUSION_FAMILIES:
+                if cp in fam:
+                    for alt in sorted(fam):
+                        if alt != cp:
+                            _add(w_putuk[:idx] + alt + w_putuk[idx + 1 :])
+
     return tuple(ordered)
 
 
@@ -1223,7 +1334,7 @@ def _extract_paragraph_slot_snippet(
     char_start: int,
     char_end: int,
     *,
-    window_chars: int = 160,
+    window_chars: int = 280,
 ) -> str:
     line_s = text.rfind("\n", 0, char_start)
     line_s = 0 if line_s == -1 else line_s + 1
@@ -1353,6 +1464,12 @@ def extract_putuk_tokens(lines: Sequence[RecognizedLine]) -> list[PutukWordToken
             ended_hyphen = (
                 is_last and bool(tail) and any(h in tail for h in _HYPHEN_CHARS)
             )
+            inline_hyphen = False
+            if not is_last:
+                between = txt[e : line_matches[m_idx + 1].start()]
+                inline_hyphen = bool(between) and all(
+                    ch in _HYPHEN_CHARS for ch in between
+                )
             out.append(
                 PutukWordToken(
                     norm="".join(norm_chars),
@@ -1360,6 +1477,7 @@ def extract_putuk_tokens(lines: Sequence[RecognizedLine]) -> list[PutukWordToken
                     char_confs=tuple(norm_confs),
                     line_idx=line_idx,
                     ended_line_with_hyphen=ended_hyphen,
+                    followed_by_inline_hyphen=inline_hyphen,
                 )
             )
     return out
@@ -1405,6 +1523,7 @@ def _passes_anti_clipping_guard(
     match_kind: str = "match1",
     *,
     for_dispute: bool = False,
+    flanked_1to1: bool = False,
 ) -> bool:
     """
     Prevent line-detector margin clippings (e.g. `چەلىمىدىن -> لىمدىن`, `سەيپىدىن -> مە`)
@@ -1443,6 +1562,15 @@ def _passes_anti_clipping_guard(
         return first_ok or suffix4_match
     if len_delta == -1:
         return (first_ok and (last_ok or len(putuk_norm) >= 4)) or suffix4_match
+    if (
+        for_dispute
+        and flanked_1to1
+        and len(putuk_norm) >= 3
+        and first_ok
+        and last_ok
+        and char_similarity(base_norm, putuk_norm) >= 0.40
+    ):
+        return True
     if len_delta == -2:
         return (
             len(putuk_norm) >= 3
@@ -1545,6 +1673,23 @@ def _align_replace_span_v2(
                         )
                         best_score = dp[i - 1][j - 2] + jsim + 0.15
                         best_step = ("hyphen_join", i - 1, j - 2, merged_h)
+                # 1 base <-> 2 putuk on the SAME line across an unspaced inline kashida/hyphen bar (`ئۈرۈم-چىگە`)
+                elif (
+                    pt.line_idx == p_prev.line_idx and p_prev.followed_by_inline_hyphen
+                ):
+                    joined_norm = p_prev.norm + pt.norm
+                    jsim = char_similarity(bt.norm, joined_norm)
+                    if jsim >= 0.55 and dp[i - 1][j - 2] + jsim + 0.15 > best_score:
+                        merged_ih = PutukWordToken(
+                            norm=joined_norm,
+                            raw=p_prev.raw + pt.raw,
+                            char_confs=p_prev.char_confs + pt.char_confs,
+                            line_idx=p_prev.line_idx,
+                            ended_line_with_hyphen=pt.ended_line_with_hyphen,
+                            followed_by_inline_hyphen=pt.followed_by_inline_hyphen,
+                        )
+                        best_score = dp[i - 1][j - 2] + jsim + 0.15
+                        best_step = ("match1", i - 1, j - 2, merged_ih)
                 # 1 base <-> 2 putuk on the SAME physical line when Surya dropped inter-word space
                 elif (
                     not p_prev.ended_line_with_hyphen
@@ -2392,6 +2537,7 @@ class OpticalWitnessAligner:
         *,
         next_base_norm: str | None = None,
         match_kind: str = "match1",
+        flanked_1to1: bool = False,
     ) -> tuple[tuple[str, ...], float] | None:
         if base_tok.norm == putuk_tok.norm:
             return None
@@ -2419,7 +2565,11 @@ class OpticalWitnessAligner:
             if self.require_lexicon_for_putuk and putuk_src is None:
                 return None
             if not _passes_anti_clipping_guard(
-                base_tok.norm, putuk_tok.norm, match_kind, for_dispute=True
+                base_tok.norm,
+                putuk_tok.norm,
+                match_kind,
+                for_dispute=True,
+                flanked_1to1=flanked_1to1,
             ):
                 return None
             cands = expand_visual_family_candidates(
@@ -2468,12 +2618,20 @@ class OpticalWitnessAligner:
 
         # Case C: Non-equal-length optical disagreement (syllable drop/insert, space split,
         # or VLM word-echo hallucination like `ئېچىشلىق vs ئېچىنىشلىق`, `قىزلىرىمىزغا vs قولىمىزغا`)
-        if self.require_lexicon_for_putuk or base_src == "protected":
+        if (
+            self.require_lexicon_for_putuk
+            or base_src == "protected"
+            or putuk_src is None
+        ):
             return None
         if p_min_conf < 0.88:
             return None
         if not _passes_anti_clipping_guard(
-            base_tok.norm, putuk_tok.norm, match_kind, for_dispute=True
+            base_tok.norm,
+            putuk_tok.norm,
+            match_kind,
+            for_dispute=True,
+            flanked_1to1=flanked_1to1,
         ):
             return None
 
@@ -2486,8 +2644,26 @@ class OpticalWitnessAligner:
             and base_tok.norm[-3:] == p_cmp[-3:]
             and p_min_conf >= 0.92
         )
-        if sim >= 0.65 or shared_frame or match_kind == "space_split":
-            return (base_tok.norm, putuk_tok.norm), float(p_min_conf)
+        anchored_frame = (
+            flanked_1to1
+            and len(p_cmp) >= 3
+            and _compatible_boundary_char(base_tok.norm[0], p_cmp[0])
+            and _compatible_boundary_char(base_tok.norm[-1], p_cmp[-1])
+            and p_min_conf >= 0.92
+            and sim >= 0.40
+        )
+        if sim >= 0.65 or shared_frame or anchored_frame or match_kind == "space_split":
+            cands = (
+                expand_visual_family_candidates(
+                    base_tok.norm,
+                    putuk_tok.norm,
+                    self.validator,
+                    allow_unverified_putuk=True,
+                )
+                if " " not in putuk_tok.norm
+                else (base_tok.norm, putuk_tok.norm)
+            )
+            return cands, float(p_min_conf)
 
         return None
 
@@ -2617,8 +2793,18 @@ class OpticalWitnessAligner:
                     continue
 
                 if not self.allow_visual_swaps:
+                    is_flanked_1to1 = (
+                        i2 - i1 == 1
+                        and len(sub_pairs) == 1
+                        and has_left_anchor
+                        and has_right_anchor
+                    )
                     disp = self.check_disputed_visual_pair(
-                        bt, pt, next_base_norm=next_norm, match_kind=m_kind
+                        bt,
+                        pt,
+                        next_base_norm=next_norm,
+                        match_kind=m_kind,
+                        flanked_1to1=is_flanked_1to1,
                     )
                     if disp is not None:
                         cands, diff_conf = disp
@@ -2628,6 +2814,93 @@ class OpticalWitnessAligner:
         tier1_text = page_text
         for cs, ce, hw, _rec in reversed(sorted_edits):
             tier1_text = tier1_text[:cs] + hw + tier1_text[ce:]
+
+        # Detect same-page verified proper-noun stems (agreed by both Surya & Pütük) whose
+        # case-inflected occurrence has a 1-char stem-final lead-type confusion (e.g. `ئافرېسسىف` -> `ئافرېسسىغقا` vs `ئافرېسسىفقا`)
+        if not self.allow_visual_swaps and not self.require_lexicon_for_putuk:
+            agreed_oov_stems: set[str] = set()
+            for tag, i1, i2, _j1, _j2 in opcodes:
+                if tag != "equal":
+                    continue
+                for bt_eq in base_tokens[i1:i2]:
+                    w_eq = bt_eq.norm
+                    if (
+                        len(w_eq) >= 5
+                        and is_clean_uyghur_word(w_eq)
+                        and self.check_word_valid(w_eq) is None
+                    ):
+                        agreed_oov_stems.add(w_eq)
+            if agreed_oov_stems:
+                disputed_offsets = {bt_d.char_start for bt_d, _, _, _ in raw_disputes}
+                edited_offsets = {cs for cs, _, _, _ in sorted_edits}
+                case_suffixes = (
+                    "نىڭ",
+                    "دىن",
+                    "تىن",
+                    "غا",
+                    "گە",
+                    "قا",
+                    "كە",
+                    "نى",
+                    "دا",
+                    "دە",
+                    "تا",
+                    "تە",
+                )
+                stem_final_confusables = (
+                    frozenset({"ف", "غ", "ق", "پ", "ۋ"}),
+                    frozenset({"ب", "پ", "ت", "ن", "ي"}),
+                    frozenset({"ج", "چ", "خ", "ھ"}),
+                    frozenset({"د", "ر", "ز", "ژ"}),
+                )
+                for tag, i1, i2, j1, _j2 in opcodes:
+                    if tag != "equal":
+                        continue
+                    for offset_idx, bt_eq in enumerate(base_tokens[i1:i2]):
+                        if (
+                            bt_eq.char_start in disputed_offsets
+                            or bt_eq.char_start in edited_offsets
+                            or len(bt_eq.norm) < 7
+                            or self.check_word_valid(bt_eq.norm) is not None
+                        ):
+                            continue
+                        pt_eq = putuk_tokens[j1 + offset_idx]
+                        for sfx in case_suffixes:
+                            if not bt_eq.norm.endswith(sfx):
+                                continue
+                            cand_stem = bt_eq.norm[: -len(sfx)]
+                            if len(cand_stem) < 5 or cand_stem in agreed_oov_stems:
+                                continue
+                            matched_stem: str | None = None
+                            for st in agreed_oov_stems:
+                                if (
+                                    len(st) == len(cand_stem)
+                                    and st[:-1] == cand_stem[:-1]
+                                    and any(
+                                        st[-1] in fam and cand_stem[-1] in fam
+                                        for fam in stem_final_confusables
+                                    )
+                                ):
+                                    matched_stem = st
+                                    break
+                            if matched_stem is not None:
+                                target_inflected = matched_stem + sfx
+                                synth_pt = PutukWordToken(
+                                    norm=target_inflected,
+                                    raw=target_inflected,
+                                    char_confs=pt_eq.char_confs,
+                                    line_idx=pt_eq.line_idx,
+                                )
+                                raw_disputes.append(
+                                    (
+                                        bt_eq,
+                                        synth_pt,
+                                        (bt_eq.norm, target_inflected),
+                                        float(pt_eq.min_conf),
+                                    )
+                                )
+                                break
+                raw_disputes.sort(key=lambda x: x[0].char_start)
 
         records = [r for _, _, _, r in sorted_edits]
         if not raw_disputes:
@@ -2868,7 +3141,7 @@ class OpticalWitnessAligner:
 
 # ── 7. Tier-3 Constrained Gemini Contextual Tie-Breaker ───────────────────────
 
-DEFAULT_TIEBREAK_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_TIEBREAK_MODEL = "gemini-3.5-flash"
 
 TIEBREAKER_SYSTEM_INSTRUCTION = (
     "You are an expert Uyghur literary proofreader resolving optical character recognition (OCR) "
@@ -2953,8 +3226,12 @@ class GeminiSlotTieBreaker:
             raise RuntimeError("GEMINI_API_KEY not found in environment or .env")
 
         from google import genai
+        from google.genai import types as genai_types
 
-        self.client = genai.Client(api_key=resolved_key)
+        self.client = genai.Client(
+            api_key=resolved_key,
+            http_options=genai_types.HttpOptions(timeout=90_000),
+        )
         self.total_input_tokens = 0
         self.total_output_tokens = 0
         self.total_calls = 0
@@ -2979,17 +3256,35 @@ class GeminiSlotTieBreaker:
                 ],
                 ensure_ascii=False,
             )
-            interaction = self.client.interactions.create(
-                model=self.model_name,
-                system_instruction=TIEBREAKER_SYSTEM_INSTRUCTION,
-                input=payload,
-                store=False,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": _TIEBREAK_RESPONSE_SCHEMA,
-                },
-            )
+            interaction = None
+            for attempt in range(3):
+                try:
+                    interaction = self.client.interactions.create(
+                        model=self.model_name,
+                        system_instruction=TIEBREAKER_SYSTEM_INSTRUCTION,
+                        input=payload,
+                        store=False,
+                        response_format={
+                            "type": "text",
+                            "mime_type": "application/json",
+                            "schema": _TIEBREAK_RESPONSE_SCHEMA,
+                        },
+                    )
+                    break
+                except Exception as batch_exc:
+                    if attempt == 2:
+                        logger.warning(
+                            "Gemini tie-breaker batch at offset=%d (%d slots) failed after 3 attempts; keeping Tier-1 text for this batch: %s",
+                            start,
+                            len(chunk),
+                            batch_exc,
+                        )
+                    else:
+                        import time as _t
+
+                        _t.sleep(2.0 * (attempt + 1))
+            if interaction is None:
+                continue
             self.total_calls += 1
             usage = getattr(interaction, "usage", None)
             if usage is not None:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 from google.adk import Agent
+from google.genai import types
+from app.llm.models import chat_answer_thinking_config
 from app.services.chat.answer_prompts import build_answer_instructions
 
 
@@ -17,6 +19,9 @@ def build_answer_agent(
     current_book_id: Optional[str] = None,
     current_volume: Optional[int] = None,
     chat_history: Optional[str] = None,
+    *,
+    complex_synthesis: bool = False,
+    minimal_lookup: bool = False,
 ) -> Agent:
     """Build the Answer Agent for synthesizing answers from graded observations."""
     base_instructions = build_answer_instructions(
@@ -49,6 +54,19 @@ def build_answer_agent(
         f"<retrieved_context>\n{sanitized_ctx}\n</retrieved_context>"
     )
 
+    thinking_kwargs = chat_answer_thinking_config(
+        model,
+        complex_synthesis=complex_synthesis,
+        minimal_lookup=minimal_lookup,
+    )
+    gen_config = (
+        types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(**thinking_kwargs)
+        )
+        if thinking_kwargs
+        else None
+    )
+
     # `include_contents="none"` avoids replaying prior turns a second time from
     # ADK's persistent session when `ConversationRepository` history is already
     # supplied above via `<recent_chat_history>` (which also covers shortcut and
@@ -61,5 +79,6 @@ def build_answer_agent(
         instruction=dynamic_context,
         include_contents="none",
         tools=[],  # Pure synthesis stage, no tools needed
+        generate_content_config=gen_config,
     )
     return agent

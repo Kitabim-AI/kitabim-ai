@@ -14,6 +14,7 @@ Cron schedule:
   auto_correct_scanner daily at 3AM — apply auto-corrections in bulk
   stale_watchdog       every 30 min — reset in_progress pages past timeout → idle
   summary_scanner      every 5 min  — backfill/retry book_summaries for ready books
+  batch_summary_poller every 1 min  — poll active Gemini Batch API summary jobs + ingest
   graph_scanner        every 5 min  — backfill/retry book knowledge graphs for ready books
                                       (NOTE: written but not registered below — extraction
                                       is manual-only per reprocess_graph, see design v2 §3)
@@ -45,6 +46,9 @@ from scanners.auto_correct_scanner import run_auto_correct_scanner
 from scanners.batch_ocr_poller_scanner import run_batch_ocr_poller_scanner
 from scanners.batch_embedding_poller_scanner import (
     run_batch_embedding_poller_scanner,
+)
+from scanners.batch_summary_poller_scanner import (
+    run_batch_summary_poller_scanner,
 )
 from scanners.graph_resolution_scanner import run_graph_resolution_scanner
 from jobs.ocr_job import ocr_job
@@ -96,6 +100,7 @@ class WorkerSettings:
         cron(
             run_summary_scanner, minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55}
         ),
+        cron(run_batch_summary_poller_scanner),
         cron(
             run_graph_resolution_scanner,
             minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},

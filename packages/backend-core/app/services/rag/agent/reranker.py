@@ -16,6 +16,7 @@ from app.services.rag.agent.config import (
     AGENT_MAX_CONTEXT_CHUNKS,
     CHUNK_RESULT_TOOLS,
     MIN_CHUNKS_AFTER_GRADING,
+    RERANK_MAX_CANDIDATE_CHARS,
     RERANK_MAX_INPUT_CHUNKS,
 )
 from app.services.rag.answer_builder import Document, format_document
@@ -154,6 +155,20 @@ def _join_context(metadata_parts: list[str], chunk_parts: list[str]) -> str:
     return "\n\n---\n\n".join(all_parts) if all_parts else _NO_DOCS_MESSAGE
 
 
+def _format_rerank_candidate(doc: Document) -> str:
+    """Format a candidate Document for the reranker prompt with a bounded body
+    preview so multi-thousand-char chunks/pages don't bloat reranker input tokens.
+    The original Document in `candidates` stays untouched for AnswerAgent."""
+    content = doc.page_content or ""
+    if RERANK_MAX_CANDIDATE_CHARS > 0 and len(content) > RERANK_MAX_CANDIDATE_CHARS:
+        trimmed = Document(
+            page_content=content[:RERANK_MAX_CANDIDATE_CHARS].rstrip() + "…",
+            metadata=doc.metadata,
+        )
+        return format_document(trimmed)
+    return format_document(doc)
+
+
 async def rerank_documents(
     question: str,
     candidates: list[Document],
@@ -167,7 +182,7 @@ async def rerank_documents(
 
     capped = candidates[:RERANK_MAX_INPUT_CHUNKS]
     numbered = "\n\n".join(
-        f"[{i}] {format_document(d)}" for i, d in enumerate(capped, start=1)
+        f"[{i}] {_format_rerank_candidate(d)}" for i, d in enumerate(capped, start=1)
     )
     safe_q = (question or "").replace("</question>", "&lt;/question&gt;")
     safe_cands = numbered.replace("</candidates>", "&lt;/candidates&gt;")

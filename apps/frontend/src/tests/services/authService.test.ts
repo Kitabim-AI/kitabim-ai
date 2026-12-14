@@ -87,7 +87,7 @@ describe('authService.initAppConfig / getCollectionPageSize', () => {
     expect(getMaxUploadMb()).toBe(500);
   });
 
-  it('includes X-Kitabim-App-Id header from environment in auth headers and authFetch', async () => {
+  it('includes X-Kitabim-Client: web header in auth headers and authFetch (plus legacy App-Id when stubbed)', async () => {
     vi.stubEnv('VITE_SECURITY_APP_ID', 'test-app-id-123');
 
     const mockFetch = vi.fn().mockResolvedValue({
@@ -99,16 +99,14 @@ describe('authService.initAppConfig / getCollectionPageSize', () => {
 
     const { getAuthHeaders, authFetch } = await import('../../services/authService');
     const headers = getAuthHeaders() as Record<string, string>;
+    expect(headers['X-Kitabim-Client']).toBe('web');
     expect(headers['X-Kitabim-App-Id']).toBe('test-app-id-123');
 
     await authFetch('/api/test');
-    expect(mockFetch).toHaveBeenCalledWith(
-      '/api/test',
-      expect.objectContaining({
-        headers: expect.any(Headers),
-      })
-    );
-    const sentHeaders = mockFetch.mock.calls[0][1].headers as Headers;
+    const testCall = mockFetch.mock.calls.find((c) => c[0] === '/api/test');
+    expect(testCall).toBeDefined();
+    const sentHeaders = testCall![1].headers as Headers;
+    expect(sentHeaders.get('X-Kitabim-Client')).toBe('web');
     expect(sentHeaders.get('X-Kitabim-App-Id')).toBe('test-app-id-123');
 
     vi.unstubAllEnvs();

@@ -27,6 +27,7 @@ async def seed_system_configs(session: AsyncSession):
         "gemini_chat_timeout": "rag_gemini_chat_timeout",
         "gemini_embed_timeout": "embed_gemini_timeout",
         "gemini_batch_embedding_enabled": "embed_batch_enabled",
+        "gemini_batch_summary_enabled": "summary_batch_enabled",
         "log_level": "sys_log_level",
         "gemini_batch_embedding_timeout_hours": "embed_batch_timeout_hours",
         "gemini_batch_embedding_max_chunks_per_job": "embed_batch_max_chunks_per_job",
@@ -123,6 +124,21 @@ async def seed_system_configs(session: AsyncSession):
             "key": "summary_scanner_batch_size",
             "value": "5",
             "description": "Number of books the summary scanner enqueues per run. Increase temporarily to speed up bulk regeneration, then reset to 5.",
+        },
+        {
+            "key": "summary_batch_enabled",
+            "value": "true",
+            "description": "Globally enable/disable Gemini Batch API for book summary generation. Set to 'true' to use Batch API (50% cost discount) or 'false' for online real-time summary generation.",
+        },
+        {
+            "key": "summary_batch_timeout_hours",
+            "value": "24",
+            "description": "Timeout threshold in hours after which a pending/running Gemini Batch API summary job is marked failed for retry.",
+        },
+        {
+            "key": "summary_batch_max_retry_count",
+            "value": "3",
+            "description": "Maximum consecutive summary generation failures per book before automatic summary scanner retries pause.",
         },
         {
             "key": "kg_scanner_batch_size",
@@ -251,13 +267,38 @@ async def seed_system_configs(session: AsyncSession):
         },
         {
             "key": "rag_agent_session_recent_events",
-            "value": "50",
-            "description": "Caps how many recent events (tool calls/responses, prior turns' text) from the retrieval agent's persistent per-conversation ADK session are replayed into each new LLM call (google.adk.RunConfig.get_session_config.num_recent_events). Without this, google-adk's Agent.include_contents='default' replays the entire conv_id-keyed session on every turn, growing prompt tokens roughly per-turn with no bound. 50 covers roughly the last 2-4 turns depending on tool-call count.",
+            "value": "6",
+            "description": "Caps how many recent events from the retrieval agent's persistent per-conversation ADK session are replayed into each new LLM call. Kept tight (6) because Stage 1.5 already resolves coreference into standalone queries and passes prior book IDs explicitly.",
         },
         {
             "key": "rag_answer_session_recent_events",
-            "value": "12",
-            "description": "Same purpose as rag_agent_session_recent_events but for the answer agent's session, which has no tools so produces far fewer events per turn — 12 covers roughly the last several turns of question/answer text.",
+            "value": "4",
+            "description": "Caps how many recent events are fetched for the answer agent's ADK session (AnswerAgent uses include_contents='none' and receives bounded recent_chat_history directly).",
+        },
+        {
+            "key": "rag_answer_max_chunks",
+            "value": "10",
+            "description": "Maximum number of top reranked/graded passages fed into KitabimAnswerAgent per turn (decoupled from rag_vector_top_k=25 so vector retrieval maintains broad recall while answer synthesis reads a focused, cost-bounded context).",
+        },
+        {
+            "key": "rag_verified_cache_enabled",
+            "value": "true",
+            "description": "When true, reuses verified first-turn rag_evaluations answers (all judge scores >= 0.85, no negative feedback, matching scope/categories) at $0 LLM cost.",
+        },
+        {
+            "key": "rag_judge_followup_sample_rate",
+            "value": "0.15",
+            "description": "Fraction (0.0 to 1.0) of follow-up chat turns scored asynchronously by rag_eval_job when rag_judge_scoring_enabled=true. First-turn answers are always scored so they can qualify for verified caching and showcase.",
+        },
+        {
+            "key": "rag_tiered_answer_model_enabled",
+            "value": "true",
+            "description": "When true, routes structured single-source answers (dictionary, Quran, book summary, catalog, current page) to rag_gemini_fast_chat_model while keeping multi-chunk passage/identity/relationship/composite synthesis on rag_gemini_chat_model.",
+        },
+        {
+            "key": "rag_gemini_fast_chat_model",
+            "value": "gemini-3.1-flash-lite",
+            "description": "Fast/low-cost Gemini model used by KitabimAnswerAgent for structured single-source answers when rag_tiered_answer_model_enabled=true.",
         },
         {
             "key": "sys_collection_page_size",
@@ -333,6 +374,31 @@ async def seed_system_configs(session: AsyncSession):
             "key": "tts_limit_editor",
             "value": "50",
             "description": "Daily uncached TTS synthesis limit for editor role (cached replays are free and unlimited; admin is unlimited).",
+        },
+        {
+            "key": "security_turnstile_enabled",
+            "value": "false",
+            "description": "Require a Cloudflare Turnstile kitabim_web_clearance cookie on Web channel API requests when TURNSTILE_SECRET_KEY is configured (true/false).",
+        },
+        {
+            "key": "security_enforce_get_attestation",
+            "value": "false",
+            "description": "Enforce multi-client verification (iOS App Attest JWT, Web Origin/clearance, or Staff CLI auth) on non-exempt GET /api/* endpoints as well as mutations (true/false).",
+        },
+        {
+            "key": "rag_morphology_bm25_enabled",
+            "value": "false",
+            "description": "When true (and idx_chunks_bm25_text exists), fuses pgvector cosine retrieval with pg_textsearch morphology-aware Uyghur BM25 over chunks.bm25_text via Reciprocal Rank Fusion (k=60).",
+        },
+        {
+            "key": "rag_morphology_bm25_top_k",
+            "value": "25",
+            "description": "Maximum candidate chunks fetched from pg_textsearch morphology-aware Uyghur BM25 before Reciprocal Rank Fusion with pgvector.",
+        },
+        {
+            "key": "sys_library_spotlight_categories",
+            "value": "[]",
+            "description": "JSON list of up to 5 book categories used to randomly select one book per category for the Library Discover Hero Spotlight carousel. Leave empty ([]) to fall back to the top 5 categories by book count.",
         },
     ]
 

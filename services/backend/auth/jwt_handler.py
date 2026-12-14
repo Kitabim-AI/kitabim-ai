@@ -135,6 +135,73 @@ def create_download_token(user: User, book_id: str, expire_seconds: int = 120) -
     )
 
 
+def create_client_attest_token(
+    key_id: str,
+    *,
+    client: str = "ios",
+    expire_minutes: int | None = None,
+) -> tuple[str, int]:
+    """Create a short-lived client attestation JWT (X-Kitabim-Client-Token)."""
+    now = datetime.now(timezone.utc)
+    ttl_minutes = (
+        expire_minutes
+        if expire_minutes is not None
+        else max(1, int(settings.client_attest_token_expire_minutes))
+    )
+    expires_in = ttl_minutes * 60
+    payload = {
+        "sub": key_id,
+        "client": client,
+        "jti": str(uuid.uuid4()),
+        "type": "client_attest",
+        "iat": now,
+        "exp": now + timedelta(seconds=expires_in),
+    }
+    active_secret = settings.jwt_secrets.get(settings.jwt_active_kid)
+    if not active_secret:
+        raise RuntimeError(
+            f"JWT active secret for kid '{settings.jwt_active_kid}' is not configured"
+        )
+    token = jwt.encode(
+        payload,
+        active_secret,
+        algorithm=settings.jwt_algorithm,
+        headers={"kid": settings.jwt_active_kid},
+    )
+    return token, expires_in
+
+
+def create_web_clearance_token(
+    hostname: str,
+    *,
+    expire_hours: int = 24,
+) -> tuple[str, int]:
+    """Create a signed HttpOnly web clearance JWT after Cloudflare Turnstile verification."""
+    now = datetime.now(timezone.utc)
+    expires_in = max(300, int(expire_hours * 3600))
+    payload = {
+        "sub": f"web:{hostname}",
+        "hostname": hostname,
+        "client": "web",
+        "jti": str(uuid.uuid4()),
+        "type": "web_clearance",
+        "iat": now,
+        "exp": now + timedelta(seconds=expires_in),
+    }
+    active_secret = settings.jwt_secrets.get(settings.jwt_active_kid)
+    if not active_secret:
+        raise RuntimeError(
+            f"JWT active secret for kid '{settings.jwt_active_kid}' is not configured"
+        )
+    token = jwt.encode(
+        payload,
+        active_secret,
+        algorithm=settings.jwt_algorithm,
+        headers={"kid": settings.jwt_active_kid},
+    )
+    return token, expires_in
+
+
 def decode_jwt(token: str, expected_type: str = "access") -> Dict[str, Any]:
     """
     Decode and validate a JWT token.

@@ -1,6 +1,7 @@
 import pytest
 from app.services.uyghur_morphology import (
     analyze_uyghur_word,
+    extract_verified_lemmas,
     is_word_verified_by_lexicon,
 )
 
@@ -68,13 +69,52 @@ BASE_LEXICON = {
     "كەسىپلەر",
     "كەسپى",
     "كەسپىم",
-    # Verbs
+    # Verbs (including velar devoicing, A-class vs I-class raising, and homograph guards)
     "جازالىماق",
     "جازالىغان",
     "ئولتۇرماق",
     "ئولتۇرغان",
     "ئۆتكۈزمەك",
+    "ئۆتكۈزگەن",
     "رەنجىمەك",
+    "رەنجىگەن",
+    "رەنجىش",
+    "تەگمەك",
+    "تەككەن",
+    "تۇغماق",
+    "تۇققان",
+    "غۇدۇرىماق",
+    "غۇدۇراش",
+    "بارماق",
+    "بارغان",
+    "بېرىپ",
+    "ئالماق",
+    "ئالغان",
+    "ئېلىپ",
+    "كەلمەك",
+    "كەلگەن",
+    "كېلىپ",
+    "ئوقۇماق",
+    "ئوقۇغان",
+    "ئوقۇپ",
+    "ئىشلىمەك",
+    "ئىشلىگەن",
+    "ئىشلەش",
+    "ئىشلەپ",
+    "دېمەك",
+    "دېگەن",
+    "دەپ",
+    "يۈرمەك",
+    "يۈرگەن",
+    "قىلماق",
+    "قىلغان",
+    "ئىكەن",
+    "ئۇ",
+    "مەن",
+    # Non-verb `-ماق/-مەك` homograph guards (`ئوماق` "cute", `كۈرمەك` "wild oats")
+    "ئوماق",
+    "ئوغان",
+    "كۈرمەك",
     # Possessed homograph guard (`ئاش -> ئېشىڭ / ئېشىڭلار`)
     "ئاش",
     "ئېشى",
@@ -134,6 +174,50 @@ BASE_LEXICON = {
         "ئاپتوردىكىچە",
         "ئۆتكۈزمەڭلەر",
         "رەنجىمەڭلەر",
+        # Literary verb paradigms: velar devoicing, converbs, finite tenses, nominalizations
+        "تەككەندەك",
+        "تەككەنلىكىنى",
+        "تەككەچكە",
+        "تۇققانلىرىمىزغا",
+        "غۇدۇراپتۇ",
+        "غۇدۇرىدى",
+        "غۇدۇرىغىنىچە",
+        "بارىدۇ",
+        "بارىدىغانلار",
+        "باراتتى",
+        "بېرىپتۇ",
+        "بېرىۋاتقان",
+        "ئالىدۇ",
+        "ئالاتتۇق",
+        "ئېلىۋاتىدۇ",
+        "ئېلىۋالغان",
+        "كېلىدۇ",
+        "كېلىدىغانلىقىنى",
+        "كېلەتتى",
+        "كېلىۋاتقانلارغا",
+        "كەلدۇق",
+        "كەلگەنلىكىنى",
+        "كەلگۈچە",
+        "كەلسىمۇ",
+        "ئوقۇپلا",
+        "ئوقۇۋاتقانلىرىمىز",
+        "ئوقۇغۇدەك",
+        "ئوقۇشىمىزغا",
+        "ئىشلەۋاتقان",
+        "ئىشلەيدىغان",
+        "ئىشلەيتتى",
+        "رەنجىپ",
+        "دېدى",
+        "دەيدىغان",
+        "قىلىدىغان",
+        "قىلماستىن",
+        "قىلماسلىقىمىز",
+        "يۈرىدىغان",
+        # Closed-class pronouns & evidential copulas
+        "ئىكەندۇق",
+        "ئاپتوركەندۇق",
+        "ئۇنىڭغىمۇ",
+        "ماڭىلا",
     ],
 )
 def test_accepts_valid_uyghur_extended_forms(valid_word: str):
@@ -161,6 +245,20 @@ def test_accepts_valid_uyghur_extended_forms(valid_word: str):
         "سېنىمدىكى",  # Fixed-stress `سان` / pronoun `سەن` collision
         "ئاپتورلىرىكىزغا",  # OCR `ك` for `ڭ`
         "ئېشىڭلىرىنى",  # Cannot attach plural `-لىرى` after 2sg possessive `-ڭ`
+        # Literary verb Imla violations & homograph guards
+        "قىلدىغان",  # Missing linking `ى` before `-دىغان`
+        "يۈرۈدىغان",  # Wrong rounded `ۈ` instead of `ى` before `-دىغان`
+        "ئولتۇرغىدەك",  # Wrong unrounded `ى` instead of `-غۇدەك`
+        "قىلىۋاتقانكەن",  # Missing linking `ى` in `-ۋاتقانىكەن`
+        "كەلگەنلىگىنى",  # Pre-1985 old-Imla `-لىگى` instead of `-لىكى`
+        "ئېلىدۇ",  # Monosyllabic back `ئالماق` keeps `ا` (`ئالىدۇ`) before `-ىدۇ`
+        "ئېلاتتى",  # Monosyllabic back `ئالماق` keeps `ا` (`ئالاتتى`) before `-اتتى`
+        "بارىپ",  # Monosyllabic back `بارماق` must raise `ا -> ې` (`بېرىپ`) before `-ىپ`
+        "كەلىدۇ",  # Monosyllabic front `كەلمەك` must raise `ە -> ې` (`كېلىدۇ`)
+        "ئىشلىپ",  # Underlying `ە`-final `ئىشلىمەك` keeps `ە` (`ئىشلەپ`) before `-پ`
+        "ئىشلىۋاتقان",  # Underlying `ە`-final `ئىشلىمەك` keeps `ە` (`ئىشلەۋاتقان`)
+        "ئوماي",  # Adjective `ئوماق` ("cute") must not parse as `ئو + ماي`
+        "كۈرۈپ",  # Noun `كۈرمەك` ("wild oats") must not validate OCR typo for `كۆرۈپ`
     ],
 )
 def test_rejects_misspelled_uyghur_forms(invalid_word: str):
@@ -168,3 +266,11 @@ def test_rejects_misspelled_uyghur_forms(invalid_word: str):
     assert not is_word_verified_by_lexicon(
         reqs, BASE_LEXICON
     ), f"Should reject {invalid_word}"
+
+
+def test_extract_verified_lemmas_resolves_verbs_nouns_and_pronouns():
+    assert "تەگمەك" in extract_verified_lemmas("تەككەندەك", BASE_LEXICON)
+    assert "ئوقۇماق" in extract_verified_lemmas("ئوقۇۋاتقانلىرىمىز", BASE_LEXICON)
+    assert "ئاپتور" in extract_verified_lemmas("ئاپتورلىرىمىزنىڭ", BASE_LEXICON)
+    assert "ئۇ" in extract_verified_lemmas("ئۇنىڭغا", BASE_LEXICON)
+    assert "ئىكەن" in extract_verified_lemmas("ئىكەندۇق", BASE_LEXICON)

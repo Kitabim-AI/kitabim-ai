@@ -6,6 +6,7 @@ Wraps Google Gemini client operations, multimodal generation, circuit breakers, 
 ## Interface
 - `[models.py:generate_text]` — `generate_text(...) -> str`: Invokes Gemini text generation with circuit breaker and retry logic.
 - `[models.py:generate_text_with_image]` — `generate_text_with_image(...) -> str`: Multimodal generation for image OCR and document inspection.
+- `[models.py:chat_plumbing_thinking_config]` / `[models.py:chat_answer_thinking_config]` — Model-aware Gemini thinking-budget helpers (`MINIMAL`/`LOW` for plumbing and simple lookups, `LOW` for standard RAG synthesis, `MEDIUM` for composite/relationship synthesis).
 - `[models.py:is_llm_available]` — `is_llm_available() -> bool`: Inspects circuit breaker state for LLM availability.
 - `[models.py:reset_circuit_breakers]` / `[models.py:get_circuit_breaker_status]` — Circuit breaker administrative controls and telemetry.
 - `[models.py:ProtectedLLM]` — LangChain-compatible LLM wrapper guarded by circuit breaker checks.

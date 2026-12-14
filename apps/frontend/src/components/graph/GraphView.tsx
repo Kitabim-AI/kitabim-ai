@@ -197,7 +197,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
       if (query) params.set('q', query);
       if (initialBookId) params.set('book_id', initialBookId);
       const paramStr = params.toString();
-      const res = await fetch(`/api/books/graph${paramStr ? `?${paramStr}` : ''}`);
+      const res = await authFetch(`/api/books/graph${paramStr ? `?${paramStr}` : ''}`);
       const graphData: GraphData = await res.json();
 
       // Color-code the nodes based on type

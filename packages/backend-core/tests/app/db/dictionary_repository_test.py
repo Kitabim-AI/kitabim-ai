@@ -83,12 +83,15 @@ async def test_check_word_spelling_uses_trgm_operator_with_sql_literals():
 
     exact_res = MagicMock()
     exact_res.first.return_value = None
+    probe_res = MagicMock()
+    probe_res.scalars.return_value.all.return_value = []
     suggestions_res = MagicMock()
     suggestions_res.all.return_value = [
         MagicMock(_mapping={"id": 1, "word": "كىتاب", "score": 0.5})
     ]
-    # "كىتاپ" has no morphological suffix probes, so only exact + suggestions execute
-    session.execute.side_effect = [exact_res, suggestions_res]
+    # "كىتاپ" ends in `-اپ` (`Converb(-p)` candidate `كىتىماق`), so probe check returns []
+    # and falls through cleanly to pg_trgm suggestions.
+    session.execute.side_effect = [exact_res, probe_res, suggestions_res]
 
     result = await repo.check_word_spelling("كىتاپ")
     assert result["is_known"] is False
@@ -130,3 +133,65 @@ async def test_check_word_spelling_short_word_uses_bounded_prefix_query():
     # Short (<3 char) lookup uses bounded prefix LIKE (`q%`) instead of `%q%`
     assert "LIKE 'ك\u06cc%'" in compiled
     assert "LIMIT 200" in compiled
+
+
+@pytest.mark.asyncio
+async def test_lookup_uyghur_definition_resolves_inflected_word_via_morphology():
+    session = AsyncMock()
+    repo = DictionaryRepository(session)
+
+    # 1st execute: exact `Dictionary.word == 'ئوقۇۋاتقانلارغا'` misses
+    exact_res = MagicMock()
+    exact_res.all.return_value = []
+
+    # 2nd execute: morphological lemma lookup matches base infinitive `ئوقۇماق`
+    lemma_res = MagicMock()
+    lemma_res.all.return_value = [
+        MagicMock(
+            _mapping={
+                "id": 42,
+                "word": "ئوقۇماق",
+                "definition": "كىتاب قاتارلىقلارنى كۆزدىن كەچۈرمەك",
+                "audio": None,
+                "score": 0.95,
+            }
+        )
+    ]
+    session.execute.side_effect = [exact_res, lemma_res]
+
+    rows = await repo.lookup_uyghur_definition("ئوقۇۋاتقانلارغا")
+    assert len(rows) == 1
+    assert rows[0]["word"] == "ئوقۇماق"
+    assert rows[0]["score"] == 0.95
+    assert session.execute.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_lookup_history_term_resolves_inflected_proper_name_via_morphology():
+    session = AsyncMock()
+    repo = DictionaryRepository(session)
+
+    exact_res = MagicMock()
+    exact_res.all.return_value = []
+
+    lemma_res = MagicMock()
+    lemma_res.all.return_value = [
+        MagicMock(
+            _mapping={
+                "id": 7,
+                "term": "سەئىدخان",
+                "transliteration": "Said Khan",
+                "definition": "يەكەن سەئىدىيە خانلىقىنىڭ قۇرغۇچىسى",
+                "letter_group": "س",
+                "aliases": [],
+                "score": 0.95,
+            }
+        )
+    ]
+    session.execute.side_effect = [exact_res, lemma_res]
+
+    rows = await repo.lookup_history_term("سەئىدخاننىڭ")
+    assert len(rows) == 1
+    assert rows[0]["term"] == "سەئىدخان"
+    assert rows[0]["score"] == 0.95
+    assert session.execute.call_count == 2

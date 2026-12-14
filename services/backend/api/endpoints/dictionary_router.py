@@ -17,7 +17,7 @@ from app.db.models import Dictionary, Word
 from app.db.repositories.dictionary_repository import DictionaryRepository
 from app.models.user import User
 from app.services.cache_service import cache_service
-from auth.dependencies import require_admin
+from auth.dependencies import require_admin, require_editor
 
 router = APIRouter()
 
@@ -166,6 +166,7 @@ async def delete_dictionary_entry(
 @router.get("/dictionary/words-bundle")
 async def get_words_bundle(
     session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(require_editor),
 ):
     """Returns a gzip-compressed UTF-8 newline-delimited wordlist of all valid words.
 
@@ -181,6 +182,6 @@ async def get_words_bundle(
         media_type="text/plain; charset=utf-8",
         headers={
             "Content-Encoding": "gzip",
-            "Cache-Control": "public, max-age=604800",
+            "Cache-Control": "private, max-age=604800",
         },
     )

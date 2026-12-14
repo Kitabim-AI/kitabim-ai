@@ -20,6 +20,7 @@ from fastapi import (
     Cookie,
 )
 from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -44,6 +45,12 @@ from auth.oauth_providers import (
     is_placeholder_email,
     create_oauth_state_token,
     decode_oauth_state_token,
+)
+from auth.mobile_id_tokens import (
+    MobileTokenVerificationError,
+    VerifiedMobileIdentity,
+    verify_apple_identity_token,
+    verify_google_id_token,
 )
 from auth.providers import (
     get_provider,
@@ -118,6 +125,7 @@ async def get_current_user_profile(
         display_name=current_user.display_name,
         avatar_url=current_user.avatar_url,
         role=current_user.role,
+        provider=current_user.provider,
     )
 
 
@@ -509,14 +517,18 @@ async def logout(
     request: Request,
     current_user: User = Depends(get_current_user),
     refresh_token: Optional[str] = Cookie(None, alias=REFRESH_TOKEN_COOKIE),
+    body: Optional[RefreshTokenRequest] = Body(default=None),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Logout the current user.
+    Logout the current user (supports refresh token via HttpOnly cookie or JSON body).
     """
-    if refresh_token:
+    resolved_refresh_token = refresh_token or (
+        body.refresh_token if body is not None else None
+    )
+    if resolved_refresh_token:
         try:
-            payload = decode_jwt(refresh_token, expected_type="refresh")
+            payload = decode_jwt(resolved_refresh_token, expected_type="refresh")
             jti = payload.get("jti")
             if jti:
                 await revoke_refresh_token(session, jti)
@@ -530,6 +542,154 @@ async def logout(
     response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
 
     return {"message": t("messages.logged_out")}
+
+
+class GoogleMobileTokenRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    id_token: str = Field(..., alias="idToken", min_length=16)
+
+
+class AppleMobileTokenRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    identity_token: str = Field(..., alias="identityToken", min_length=16)
+    display_name: Optional[str] = Field(default=None, alias="displayName")
+
+
+async def _issue_mobile_tokens_for_identity(
+    *,
+    identity: VerifiedMobileIdentity,
+    request: Request,
+    session: AsyncSession,
+) -> dict:
+    normalized_email = (identity.email or "").strip().lower()
+    if not identity.email_verified and not is_placeholder_email(
+        normalized_email, provider=identity.provider
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=t("errors.email_not_verified"),
+        )
+
+    user = await get_user_by_provider(session, identity.provider, identity.provider_id)
+    if (
+        not user
+        and identity.email_verified
+        and not is_placeholder_email(normalized_email)
+    ):
+        existing_user = await get_user_by_email(session, normalized_email)
+        if existing_user:
+            user = existing_user
+
+    client_ip = request.client.host if request.client else None
+
+    if not user:
+        config_repo = SystemConfigsRepository(session)
+        auth_usercheck_enabled_raw = await config_repo.get_value(
+            "auth_usercheck_enabled", "true"
+        )
+        blocked_domains_raw = await config_repo.get_value(
+            "auth_blocked_email_domains", ""
+        )
+        await session.rollback()
+
+        decision = await evaluate_signup_email_domain(
+            email=normalized_email,
+            provider=identity.provider,
+            email_verified=identity.email_verified,
+            auth_usercheck_enabled_raw=auth_usercheck_enabled_raw,
+            blocked_domains_raw=blocked_domains_raw,
+            client_ip=client_ip,
+        )
+        if decision.status == "reject_policy":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=t("errors.signup_email_domain_rejected"),
+            )
+        if decision.status == "reject_unavailable":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=t("errors.signup_verification_unavailable"),
+            )
+
+        role = UserRole.ADMIN if is_admin_email(normalized_email) else UserRole.READER
+        user = await create_user(
+            session=session,
+            email=normalized_email,
+            display_name=identity.name,
+            provider=identity.provider,
+            provider_id=identity.provider_id,
+            role=role,
+            avatar_url=identity.picture,
+            last_login_ip=client_ip,
+        )
+    else:
+        await update_user_login(session, user.id, identity.picture, client_ip)
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=t("errors.account_disabled"),
+        )
+
+    access_token = create_access_token(user)
+    refresh_token, jti = create_refresh_token(user)
+    user_agent = request.headers.get("User-Agent", "ios-app")
+    await store_refresh_token(session, user.id, jti, refresh_token, user_agent[:200])
+    await session.commit()
+
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+    }
+
+
+@router.post("/google/token")
+@limiter.limit("20/minute")
+async def exchange_google_mobile_token(
+    request: Request,
+    payload: GoogleMobileTokenRequest,
+    session: AsyncSession = Depends(get_session),
+):
+    """Exchange a native Google iOS SDK id_token for Kitabim access + refresh tokens."""
+    try:
+        identity = await verify_google_id_token(payload.id_token)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        )
+    except MobileTokenVerificationError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+
+    return await _issue_mobile_tokens_for_identity(
+        identity=identity, request=request, session=session
+    )
+
+
+@router.post("/apple/token")
+@limiter.limit("20/minute")
+async def exchange_apple_mobile_token(
+    request: Request,
+    payload: AppleMobileTokenRequest,
+    session: AsyncSession = Depends(get_session),
+):
+    """Exchange an Apple Sign-In identityToken for Kitabim access + refresh tokens."""
+    try:
+        identity = await verify_apple_identity_token(
+            payload.identity_token, display_name_hint=payload.display_name
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        )
+    except MobileTokenVerificationError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+
+    return await _issue_mobile_tokens_for_identity(
+        identity=identity, request=request, session=session
+    )
 
 
 @router.get("/health")

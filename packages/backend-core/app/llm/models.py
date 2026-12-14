@@ -487,6 +487,50 @@ def chat_plumbing_thinking_config(model_name: str) -> dict:
     return {}
 
 
+def chat_answer_thinking_config(
+    model_name: str,
+    *,
+    complex_synthesis: bool = False,
+    minimal_lookup: bool = False,
+) -> dict:
+    """Adaptive thinking configuration for `KitabimAnswerAgent`.
+
+    Avoids Gemini's default dynamic/`HIGH` thinking (billed at output rates) on
+    straightforward RAG synthesis while keeping extra reasoning headroom for
+    multi-hop `relationship` and `is_composite` turns:
+    - `minimal_lookup=True` (dictionary, Quran, current_page): uses `MINIMAL`/`LOW`.
+    - `complex_synthesis=True` (relationship, composite): uses `MEDIUM`.
+    - Default (single-topic passage, summary, identity): uses `LOW`.
+    """
+    if minimal_lookup and not complex_synthesis:
+        return chat_plumbing_thinking_config(model_name)
+
+    clean = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    )
+    is_gemini_3_or_4 = any(
+        tag in clean
+        for tag in (
+            "3.1",
+            "3.5",
+            "3.6",
+            "3.7",
+            "3.8",
+            "gemini-4",
+            "3-pro",
+        )
+    )
+    if is_gemini_3_or_4:
+        return {"thinking_level": "MEDIUM" if complex_synthesis else "LOW"}
+    if "gemini-2.5-flash-lite" in clean or "gemini-2.0" in clean:
+        return {"thinking_budget": 0}
+    if "gemini-2.5" in clean:
+        return {"thinking_budget": 1024 if complex_synthesis else 256}
+    return {}
+
+
 async def generate_text_with_image(
     prompt: str, image_bytes: bytes, model_name: str, timeout: float | None = None
 ) -> str:

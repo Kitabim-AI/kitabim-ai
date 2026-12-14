@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, contextmanager
+import errno
 import fcntl
 import json
 import logging
@@ -11,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -293,14 +295,36 @@ def _get_in_process_gpu_lock() -> asyncio.Lock:
     return _IN_PROCESS_GPU_ASYNC_LOCK
 
 
+_FLOCK_UNSUPPORTED_ERRNOS = frozenset(
+    {
+        errno.ENOSYS,
+        errno.EOPNOTSUPP,
+        getattr(errno, "ENOTSUP", errno.EOPNOTSUPP),
+        errno.EINVAL,
+    }
+)
+
+
+def _fallback_local_gpu_lock_path() -> Path:
+    return Path(tempfile.gettempdir()) / "kitabim-ocr-surya-gpu.lock"
+
+
 @contextmanager
 def acquire_surya_gpu_lock(work_root: Path) -> Iterator[Path]:
-    """Acquire process-exclusive flock on ``$KITABIM_WORK_DIR/.surya_gpu.lock``."""
+    """Acquire process-exclusive flock on ``$KITABIM_WORK_DIR/.surya_gpu.lock`` (with local /tmp fallback on FUSE)."""
     work_root.mkdir(parents=True, exist_ok=True)
     lock_path = work_root / ".surya_gpu.lock"
     f = open(lock_path, "a+", encoding="utf-8")
     try:
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        except OSError as exc:
+            if exc.errno not in _FLOCK_UNSUPPORTED_ERRNOS:
+                raise
+            f.close()
+            lock_path = _fallback_local_gpu_lock_path()
+            f = open(lock_path, "a+", encoding="utf-8")
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
         with prevent_macos_sleep():
             yield lock_path
     finally:
@@ -315,7 +339,7 @@ def acquire_surya_gpu_lock(work_root: Path) -> Iterator[Path]:
 async def acquire_surya_gpu_lock_async(
     work_root: Path, poll_interval: float = 0.05
 ) -> AsyncIterator[Path]:
-    """Async-safe GPU lock combining an in-process asyncio.Lock with non-blocking flock."""
+    """Async-safe GPU lock combining an in-process asyncio.Lock with non-blocking flock (FUSE-safe)."""
     async_lock = _get_in_process_gpu_lock()
     async with async_lock:
         work_root.mkdir(parents=True, exist_ok=True)
@@ -328,6 +352,12 @@ async def acquire_surya_gpu_lock_async(
                     break
                 except BlockingIOError:
                     await asyncio.sleep(poll_interval)
+                except OSError as exc:
+                    if exc.errno not in _FLOCK_UNSUPPORTED_ERRNOS:
+                        raise
+                    f.close()
+                    lock_path = _fallback_local_gpu_lock_path()
+                    f = open(lock_path, "a+", encoding="utf-8")
             with prevent_macos_sleep():
                 yield lock_path
         finally:
@@ -336,6 +366,54 @@ async def acquire_surya_gpu_lock_async(
             except Exception:
                 pass
             f.close()
+
+
+@asynccontextmanager
+async def maintain_book_lease_async(
+    client: Any,
+    book_id: str,
+    *,
+    purpose: str = "ocr",
+    ttl_seconds: int = 3600,
+    renew_interval: float = 600.0,
+) -> AsyncIterator[None]:
+    """Periodically renew an acquired server-side Redis book lease during long books and release on exit."""
+    stop_event = asyncio.Event()
+
+    async def _heartbeat() -> None:
+        while not stop_event.is_set():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=renew_interval)
+                return
+            except asyncio.TimeoutError:
+                if hasattr(client, "acquire_book_lease"):
+                    try:
+                        await asyncio.to_thread(
+                            client.acquire_book_lease,
+                            book_id,
+                            purpose=purpose,
+                            ttl_seconds=ttl_seconds,
+                        )
+                    except Exception as exc:
+                        logger.debug(
+                            "Lease renewal warning on book=%s: %s", book_id, exc
+                        )
+
+    hb_task = asyncio.create_task(_heartbeat())
+    try:
+        yield
+    finally:
+        stop_event.set()
+        hb_task.cancel()
+        try:
+            await hb_task
+        except (asyncio.CancelledError, Exception):
+            pass
+        if hasattr(client, "release_book_lease"):
+            try:
+                await asyncio.to_thread(client.release_book_lease, book_id)
+            except Exception:
+                pass
 
 
 def _append_audit_log(audit_log_path: Path, entry: dict[str, Any]) -> None:
@@ -1225,7 +1303,7 @@ async def run_backfill(
 
             skipped_ids = set(load_skipped_books(work_root).keys()) | extra_skipped
             excluded_ids = seen_ids | skipped_ids
-            desired_batch = ((limit - processed) if limit is not None else 100) + len(
+            desired_batch = ((limit - processed) if limit is not None else 1000) + len(
                 excluded_ids
             )
             batch_limit = min(1000, max(1, desired_batch))
@@ -1288,41 +1366,79 @@ async def run_backfill(
                 await asyncio.sleep(poll_interval)
                 continue
 
-            target = remaining[0]
+            target = None
+            target_idx = 0
+            for idx_cand, cand in enumerate(remaining):
+                cand_id = str(cand["id"])
+                if hasattr(client, "acquire_book_lease"):
+                    leased = await _call_with_auth_recovery(
+                        client,
+                        lambda _cid=cand_id: client.acquire_book_lease(
+                            _cid,
+                            purpose=f"backfill:{ocr_version}",
+                            ttl_seconds=3600,
+                        ),
+                        wait_on_auth_error=should_wait_auth,
+                        auth_poll_interval=auth_poll_interval,
+                        on_auth_wait=on_auth_wait,
+                        context_label=f"acquiring lease for book {cand_id}",
+                    )
+                    if not leased:
+                        logger.info(
+                            "Book %s is leased by another worker; trying next candidate",
+                            cand_id,
+                        )
+                        continue
+                target = cand
+                target_idx = idx_cand
+                break
+
+            if target is None:
+                await asyncio.sleep(poll_interval)
+                continue
+
             target_id = str(target["id"])
             seen_ids.add(target_id)
 
             next_prefetch_id: Optional[str] = None
             prefetch_task: Optional[asyncio.Task] = None
-            can_prefetch_next = len(remaining) >= 2 and (
+            can_prefetch_next = len(remaining) > (target_idx + 1) and (
                 limit is None or (processed + 1) < limit
             )
             if can_prefetch_next:
-                next_prefetch_id = str(remaining[1]["id"])
+                next_prefetch_id = str(remaining[target_idx + 1]["id"])
                 prefetch_task = asyncio.create_task(
                     prefetch_book_assets_async(next_prefetch_id, client, work_root)
                 )
 
             try:
-                with acquire_surya_gpu_lock(work_root):
-                    res = await backfill_single_book(
-                        target_id,
-                        client,
-                        work_root,
-                        title=target.get("title"),
-                        engine=engine,
-                        concurrency=concurrency,
-                        audit_log_path=effective_audit_log,
-                        ocr_version=ocr_version,
-                        wait_on_auth_error=should_wait_auth,
-                        auth_poll_interval=auth_poll_interval,
-                        on_auth_wait=on_auth_wait,
-                    )
-                    results.append(res)
-                    processed += 1
+                async with maintain_book_lease_async(
+                    client,
+                    target_id,
+                    purpose=f"backfill:{ocr_version}",
+                    ttl_seconds=3600,
+                ):
+                    with acquire_surya_gpu_lock(work_root):
+                        res = await backfill_single_book(
+                            target_id,
+                            client,
+                            work_root,
+                            title=target.get("title"),
+                            engine=engine,
+                            concurrency=concurrency,
+                            audit_log_path=effective_audit_log,
+                            ocr_version=ocr_version,
+                            wait_on_auth_error=should_wait_auth,
+                            auth_poll_interval=auth_poll_interval,
+                            on_auth_wait=on_auth_wait,
+                        )
+                        results.append(res)
+                        processed += 1
                 if prefetch_task is not None:
                     await prefetch_task
             except Exception as book_exc:
+                if hasattr(client, "release_book_lease"):
+                    client.release_book_lease(target_id)
                 if prefetch_task is not None and not prefetch_task.done():
                     prefetch_task.cancel()
                     try:
