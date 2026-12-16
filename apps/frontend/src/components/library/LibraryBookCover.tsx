@@ -55,6 +55,7 @@ export const LibraryBookCover: React.FC<LibraryBookCoverProps> = ({
         <img
           src={book.coverUrl!}
           alt={book.title}
+          draggable={false}
           loading={priority ? 'eager' : 'lazy'}
           fetchPriority={priority ? 'high' : 'auto'}
           onError={() => setImgFailed(true)}

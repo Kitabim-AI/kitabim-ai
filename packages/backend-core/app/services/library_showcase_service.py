@@ -289,7 +289,7 @@ def _truncate_clean(text_val: str, max_chars: int) -> str:
     return f"{cut or text_val[:max_chars]}…"
 
 
-def extract_book_synopsis(summary_text: Optional[str], max_chars: int = 320) -> str:
+def extract_book_synopsis(summary_text: Optional[str], max_chars: int = 560) -> str:
     """Extract a clean editorial blurb from a structured or plain BookSummary."""
     if not summary_text or not summary_text.strip():
         return ""

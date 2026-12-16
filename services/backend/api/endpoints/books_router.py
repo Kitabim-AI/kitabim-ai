@@ -1543,7 +1543,7 @@ async def get_library_showcase(
 
     version = await cache_service.get_namespace_version("books:list")
     cache_key = cache_config.KEY_BOOKS_LIST.format(
-        hash=f"{version}:showcase_v4:{scope}"
+        hash=f"{version}:showcase_v5:{scope}"
     )
 
     if not skip_cache:

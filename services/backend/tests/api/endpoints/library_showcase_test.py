@@ -150,6 +150,13 @@ def test_extract_book_synopsis_plain_text_fallback():
     assert extract_book_synopsis("") == ""
     assert extract_book_synopsis(None) == ""
 
+    long_overview = (
+        "1. ئومۇمىي بايان:\n" + ("ئۇيغۇر كىلاسسىك ئەدەبىياتى تەتقىقاتى " * 13).strip()
+    )
+    synopsis = extract_book_synopsis(long_overview)
+    assert len(synopsis) > 350
+    assert len(synopsis) <= 561
+
 
 @pytest.mark.asyncio
 async def test_build_library_showcase_populates_all_shelves():

@@ -348,7 +348,7 @@ export const LibraryView: React.FC = () => {
   const hasActiveAllBooksFilter = Boolean(selectedCategory || (searchQuery && searchQuery.trim()));
 
   return (
-    <div className="space-y-6 sm:space-y-8 px-4 sm:px-6 md:px-0 py-4 sm:py-6" dir={dir}>
+    <div className="w-full min-w-0 space-y-6 sm:space-y-8 px-4 sm:px-6 md:px-0 py-4 sm:py-6" dir={dir}>
       {/* Top Tab Bar with Count Badge */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2.5 sm:gap-3 sm:border-b sm:border-slate-200 sm:dark:border-slate-800 pb-0">
         <div className="flex items-end gap-1.5 overflow-x-auto [scrollbar-width:none] border-b border-slate-200 dark:border-slate-800 sm:border-b-0 min-w-0">
