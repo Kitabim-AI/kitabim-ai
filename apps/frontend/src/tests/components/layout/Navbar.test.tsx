@@ -99,3 +99,17 @@ test('Navbar handles file upload trigger', () => {
   fireEvent.change(fileInput, { target: { files: [file] } });
   expect(context.bookActions.handleFileUpload).toHaveBeenCalled();
 });
+
+test('Navbar mobile menu panel is scrollable within the viewport', () => {
+  const context = createContextValue();
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue(context as any);
+
+  const { container } = renderNavbar();
+  const menuToggle = container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+  expect(menuToggle).toBeInTheDocument();
+
+  fireEvent.click(menuToggle);
+
+  const panel = screen.getByTestId('mobile-menu-panel');
+  expect(panel).toHaveClass('overflow-y-auto', 'overscroll-contain', 'max-h-[calc(100dvh-72px)]');
+});

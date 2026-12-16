@@ -3264,6 +3264,7 @@ class GeminiSlotTieBreaker:
                         system_instruction=TIEBREAKER_SYSTEM_INSTRUCTION,
                         input=payload,
                         store=False,
+                        generation_config={"thinking_level": "minimal"},
                         response_format={
                             "type": "text",
                             "mime_type": "application/json",
