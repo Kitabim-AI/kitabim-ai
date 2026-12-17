@@ -4,7 +4,7 @@ import { useAuth } from '@/src/hooks/useAuth';
 import { PersistenceService } from '@/src/services/persistenceService';
 import { renderWithProviders as render } from '@/src/tests/test-utils';
 import { Book, LibraryShowcaseResponse } from '@shared/types';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('@/src/hooks/useAuth', async (importOriginal) => {
@@ -664,4 +664,307 @@ test('BookPreviewModal hydrates via getBookById and hides 0 pages when opened fr
     expect(dialog.textContent).toContain('تارىخىي رومان');
     expect(dialog.textContent).toContain('book.pagesCount');
   });
+});
+
+test('hero spotlight places category tags inline with author and appends summary link at end of 3rd synopsis line', async () => {
+  const setSelectedCategory = vi.fn();
+  const setActiveTab = vi.fn();
+
+  vi.spyOn(PersistenceService, 'getLibraryShowcase').mockResolvedValue({
+    ...mockShowcase,
+    featured: [
+      {
+        book: mockBooks[0],
+        synopsis: Array.from({ length: 40 }, (_, i) => `سۆز${i + 1}`).join(' '),
+        sampleQuestion: 'بۇ كىتابنىڭ يادرولۇق مەزمۇنى نېمە؟',
+        sampleEvalId: 10,
+      },
+    ],
+  });
+
+  const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+  const origGetBCR = HTMLElement.prototype.getBoundingClientRect;
+
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return this.tagName === 'P' ? 500 : 200;
+    },
+  });
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.tagName === 'P') {
+      const len = (this.textContent || '').length;
+      // Simulate ~45 chars per line at 24px line height
+      const lines = Math.max(1, Math.ceil(len / 45));
+      return {
+        width: 500,
+        height: lines * 24,
+        top: 0,
+        left: 0,
+        right: 500,
+        bottom: lines * 24,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    }
+    return origGetBCR.call(this);
+  };
+
+  try {
+    vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+      sortedBooks: mockBooks,
+      totalBooks: 633,
+      totalReady: 631,
+      isLoading: false,
+      isLoadingMoreShelf: false,
+      hasMoreShelf: false,
+      loaderRef: { current: null },
+      bookActions: { openReader: vi.fn() },
+      activeTab: 'discover',
+      setActiveTab,
+      setSelectedCategory,
+    } as any);
+
+    render(<LibraryView />);
+
+    const summaryBtn = await screen.findByRole('button', { name: 'library.showcase.moreInfo' });
+    // Summary link must be inline inside the synopsis paragraph, not a separate CTA button
+    const synopsisPara = summaryBtn.closest('p');
+    expect(synopsisPara).not.toBeNull();
+    expect(synopsisPara!.textContent).toContain('سۆز1');
+    expect(synopsisPara!.textContent).toContain('… ');
+    expect(synopsisPara!.textContent).not.toContain('سۆز40');
+
+    // Only one summary trigger exists (standalone CTA button removed)
+    expect(screen.getAllByRole('button', { name: 'library.showcase.moreInfo' })).toHaveLength(1);
+
+    // Author and category tag share the same inline flex metadata row
+    const heroSection = summaryBtn.closest('section')!;
+    const authorSpan = Array.from(heroSection.querySelectorAll('span')).find(
+      (el) => el.textContent === 'Author 1'
+    );
+    const categoryPill = Array.from(heroSection.querySelectorAll('button')).find(
+      (btn) => btn.textContent === 'تارىخ'
+    );
+    expect(authorSpan).toBeDefined();
+    expect(categoryPill).toBeDefined();
+    expect(authorSpan!.parentElement).toBe(categoryPill!.parentElement);
+
+    fireEvent.click(categoryPill!);
+    expect(setSelectedCategory).toHaveBeenCalledWith('تارىخ');
+    expect(setActiveTab).toHaveBeenCalledWith('all-books');
+  } finally {
+    if (origClientWidth) {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
+    } else {
+      delete (HTMLElement.prototype as any).clientWidth;
+    }
+    HTMLElement.prototype.getBoundingClientRect = origGetBCR;
+  }
+});
+
+test('supports mobile touch swipe with 1:1 drag tracking, infinite wrap, and disabled mobile auto-play', async () => {
+  const origMatchMedia = window.matchMedia;
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: query.includes('max-width: 767px') || query.includes('pointer: coarse'),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as any;
+
+  vi.spyOn(PersistenceService, 'getLibraryShowcase').mockResolvedValue({
+    ...mockShowcase,
+    featured: [
+      {
+        book: mockBooks[0],
+        synopsis: 'First featured book synopsis.',
+        sampleQuestion: 'Question 1?',
+        sampleEvalId: 10,
+      },
+      {
+        book: mockBooks[1],
+        synopsis: 'Second featured book synopsis.',
+        sampleQuestion: 'Question 2?',
+        sampleEvalId: 11,
+      },
+    ],
+    categoryRows: [
+      {
+        category: 'تارىخ',
+        totalCount: 26,
+        books: [
+          { ...mockBooks[0], coverUrl: '/api/covers/1.jpg' },
+          { ...mockBooks[1], coverUrl: '/api/covers/2.jpg' },
+        ],
+      },
+    ],
+  });
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    sortedBooks: mockBooks,
+    totalBooks: 633,
+    totalReady: 631,
+    isLoading: false,
+    isLoadingMoreShelf: false,
+    hasMoreShelf: false,
+    loaderRef: { current: null },
+    bookActions: { openReader: vi.fn() },
+    activeTab: 'discover',
+    setActiveTab: vi.fn(),
+  } as any);
+
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { container } = render(<LibraryView />);
+
+    const dot1 = await screen.findByRole('button', { name: 'Book 1' });
+    const dot2 = screen.getByRole('button', { name: 'Book 2' });
+    expect(dot1).toHaveAttribute('aria-current', 'true');
+    expect(dot2).toHaveAttribute('aria-current', 'false');
+
+    // Pause/Play button is hidden on mobile and auto-play does not advance slides
+    expect(
+      screen.queryByRole('button', { name: 'library.showcase.pauseCarousel' })
+    ).not.toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(dot1).toHaveAttribute('aria-current', 'true');
+
+    const heroTrack = container.querySelector('.hero-spotlight-track') as HTMLElement;
+    expect(heroTrack).not.toBeNull();
+    // 2 real slides + 2 inert boundary clones = 4 track children
+    expect(heroTrack.children).toHaveLength(4);
+
+    // Light 45px left swipe in LTR tracks finger 1:1 and advances cleanly without resistance
+    const heroSection = heroTrack.closest('section')!;
+    fireEvent.touchStart(heroSection, {
+      touches: [{ clientX: 200, clientY: 120 }],
+    });
+    fireEvent.touchMove(heroSection, {
+      touches: [{ clientX: 155, clientY: 122 }],
+    });
+    expect(heroTrack.style.transform).toContain('-45px');
+    fireEvent.touchEnd(heroSection, {
+      changedTouches: [{ clientX: 155, clientY: 122 }],
+    });
+
+    expect(dot2).toHaveAttribute('aria-current', 'true');
+    expect(dot1).toHaveAttribute('aria-current', 'false');
+
+    // Swiping forward again from last slide wraps infinitely to slide 1
+    fireEvent.touchStart(heroSection, {
+      touches: [{ clientX: 200, clientY: 120 }],
+    });
+    fireEvent.touchMove(heroSection, {
+      touches: [{ clientX: 150, clientY: 121 }],
+    });
+    fireEvent.touchEnd(heroSection, {
+      changedTouches: [{ clientX: 150, clientY: 121 }],
+    });
+
+    expect(dot1).toHaveAttribute('aria-current', 'true');
+    expect(dot2).toHaveAttribute('aria-current', 'false');
+
+    // Category shelf row renders horizontally scrollable track with non-draggable cover images
+    const categorySection = container.querySelector('section[aria-label="تارىخ"]')!;
+    expect(categorySection).not.toBeNull();
+    const categoryTrack = categorySection.querySelector('.library-shelf-track')!;
+    expect(categoryTrack).not.toBeNull();
+    const coverImgs = categoryTrack.querySelectorAll('img');
+    expect(coverImgs.length).toBeGreaterThan(0);
+    coverImgs.forEach((img) => {
+      expect(img).toHaveAttribute('draggable', 'false');
+    });
+  } finally {
+    vi.useRealTimers();
+    window.matchMedia = origMatchMedia;
+  }
+});
+
+test('auto-rotates Hero Spotlight slides on desktop in a forward infinite loop without rewinding', async () => {
+  const fourBooks: Book[] = [1, 2, 3, 4].map(
+    (n) =>
+      ({
+        ...mockBooks[0],
+        id: `b${n}`,
+        title: `Spotlight Book ${n}`,
+      } as Book)
+  );
+
+  vi.spyOn(PersistenceService, 'getLibraryShowcase').mockResolvedValue({
+    ...mockShowcase,
+    featured: fourBooks.map((b, i) => ({
+      book: b,
+      synopsis: `Synopsis ${i + 1}`,
+      sampleQuestion: `Q${i + 1}?`,
+      sampleEvalId: 100 + i,
+    })),
+  });
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    sortedBooks: mockBooks,
+    totalBooks: 633,
+    totalReady: 631,
+    isLoading: false,
+    isLoadingMoreShelf: false,
+    hasMoreShelf: false,
+    loaderRef: { current: null },
+    bookActions: { openReader: vi.fn() },
+    activeTab: 'discover',
+    setActiveTab: vi.fn(),
+  } as any);
+
+  vi.useFakeTimers();
+  try {
+    const { container } = render(<LibraryView />);
+    // Flush showcase promise resolution and mount effects at t = 0
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dots = fourBooks.map((b) => screen.getByRole('button', { name: b.title }));
+
+    const heroTrack = container.querySelector('.hero-spotlight-track') as HTMLElement;
+    expect(heroTrack).not.toBeNull();
+    expect(heroTrack.style.transform).toContain('-100%');
+
+    const getActiveIndex = () =>
+      dots.findIndex((d) => d.getAttribute('aria-current') === 'true');
+
+    expect(getActiveIndex()).toBe(0);
+
+    const visitedOrder: number[] = [];
+    const animatedTransforms: string[] = [];
+
+    for (let tick = 0; tick < 8; tick++) {
+      if (tick === 0) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(7000);
+        });
+      } else {
+        // Flush the 400ms silent boundary-clone reset if on Clone(0), then advance remainder of 7s interval
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(500);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(6500);
+        });
+      }
+      visitedOrder.push(getActiveIndex());
+      animatedTransforms.push(heroTrack.style.transform);
+    }
+
+    // Two complete cycles: 1 -> 2 -> 3 -> 0 -> 1 -> 2 -> 3 -> 0
+    expect(visitedOrder).toEqual([1, 2, 3, 0, 1, 2, 3, 0]);
+    // At tick 3 (3 -> 0 wrap-around), track animates forward onto Clone(0) at -500% instead of rewinding to -100%!
+    expect(animatedTransforms[3]).toContain('-500%');
+    expect(animatedTransforms[7]).toContain('-500%');
+  } finally {
+    vi.useRealTimers();
+  }
 });

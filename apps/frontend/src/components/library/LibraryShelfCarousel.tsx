@@ -2,6 +2,116 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 
+/**
+ * Enables click-and-drag horizontal scrolling for mouse pointers while leaving
+ * touch/pen pointers 100% on native browser touch scrolling and CSS scroll-snap.
+ */
+export function useHorizontalDragScroll(
+  trackRef: React.RefObject<HTMLElement | null>,
+  onDragRelease?: (dx: number) => void
+) {
+  const onDragReleaseRef = useRef(onDragRelease);
+  onDragReleaseRef.current = onDragRelease;
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+
+    let pointerId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    let startScrollLeft = 0;
+    let lastDx = 0;
+    let isDragging = false;
+    let suppressNextClick = false;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      startScrollLeft = track.scrollLeft;
+      lastDx = 0;
+      isDragging = false;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      if (!isDragging) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
+        isDragging = true;
+        suppressNextClick = true;
+        track.style.scrollSnapType = 'none';
+        track.style.scrollBehavior = 'auto';
+        track.style.userSelect = 'none';
+        if (typeof track.setPointerCapture === 'function') {
+          try {
+            track.setPointerCapture(pointerId);
+          } catch {
+            // Ignore synthetic events without active pointer
+          }
+        }
+      }
+
+      lastDx = dx;
+      track.scrollLeft = startScrollLeft - dx;
+    };
+
+    const finishDrag = (e: PointerEvent) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const activeId = pointerId;
+      const wasDragging = isDragging;
+      const finalDx = lastDx;
+      pointerId = null;
+      isDragging = false;
+
+      if (wasDragging) {
+        track.style.scrollBehavior = '';
+        track.style.scrollSnapType = '';
+        track.style.userSelect = '';
+        if (typeof track.releasePointerCapture === 'function') {
+          try {
+            if (track.hasPointerCapture?.(activeId)) {
+              track.releasePointerCapture(activeId);
+            }
+          } catch {
+            // Ignore
+          }
+        }
+        onDragReleaseRef.current?.(finalDx);
+        window.setTimeout(() => {
+          suppressNextClick = false;
+        }, 80);
+      }
+    };
+
+    const handleClickCapture = (e: MouseEvent) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    track.addEventListener('pointerdown', handlePointerDown);
+    track.addEventListener('pointermove', handlePointerMove);
+    track.addEventListener('pointerup', finishDrag);
+    track.addEventListener('pointercancel', finishDrag);
+    track.addEventListener('click', handleClickCapture, true);
+
+    return () => {
+      track.removeEventListener('pointerdown', handlePointerDown);
+      track.removeEventListener('pointermove', handlePointerMove);
+      track.removeEventListener('pointerup', finishDrag);
+      track.removeEventListener('pointercancel', finishDrag);
+      track.removeEventListener('click', handleClickCapture, true);
+    };
+  }, [trackRef]);
+}
+
 interface LibraryShelfCarouselProps {
   title: string;
   subtitle?: string;
@@ -29,6 +139,8 @@ export const LibraryShelfCarousel: React.FC<LibraryShelfCarouselProps> = ({
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(itemCount > 1);
   const [liveStatus, setLiveStatus] = useState('');
+
+  useHorizontalDragScroll(trackRef);
 
   const syncControls = useCallback(
     (announce: boolean) => {
@@ -168,7 +280,7 @@ export const LibraryShelfCarousel: React.FC<LibraryShelfCarouselProps> = ({
     <section
       aria-roledescription="carousel"
       aria-label={title}
-      className="space-y-2.5"
+      className="w-full min-w-0 space-y-2.5"
     >
       <div className="flex items-end justify-between gap-4 px-1">
         <div className="min-w-0 space-y-0.5">

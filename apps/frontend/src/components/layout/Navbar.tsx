@@ -189,6 +189,7 @@ export const Navbar: React.FC = () => {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            aria-expanded={mobileMenuOpen}
             className="lg:hidden group relative flex items-center justify-center w-9 h-9 md:w-11 md:h-11 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md border border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-xl md:rounded-2xl hover:border-[#0369a1] dark:hover:border-[#38bdf8] hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 transition-all shadow-sm overflow-hidden active:scale-90 z-10"
           >
             {mobileMenuOpen ? (
@@ -211,8 +212,8 @@ export const Navbar: React.FC = () => {
           />
 
           {/* Menu Panel */}
-          <div className="fixed top-[72px] left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border-b border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-2xl z-[95] lg:hidden animate-fade-in" dir="rtl">
-            <div className="px-4 py-6 space-y-2">
+          <div data-testid="mobile-menu-panel" className="fixed top-[72px] left-0 right-0 max-h-[calc(100dvh-72px)] overflow-y-auto overscroll-contain bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border-b border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-2xl z-[95] lg:hidden animate-fade-in" dir="rtl">
+            <div className="px-4 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-2">
               <MobileNavButton
                 active={view === 'home'}
                 onClick={() => handleNavClick(() => setView('home'))}

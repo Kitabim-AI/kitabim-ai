@@ -1,4 +1,4 @@
-import { UserMenu } from '@/src/components/auth/AuthButton';
+import { OAuthButtonGroup, UserMenu } from '@/src/components/auth/AuthButton';
 import * as AppContextModule from '@/src/context/AppContext';
 import { renderWithProviders as render } from '@/src/tests/test-utils';
 import { fireEvent, screen } from '@testing-library/react';
@@ -49,4 +49,14 @@ test('Bookmarks shortcut navigates to the Library bookmarks tab', () => {
 
   expect(setView).toHaveBeenCalledWith('library');
   expect(setActiveTab).toHaveBeenCalledWith('bookmarks');
+});
+
+test('OAuthButtonGroup renders options in normal flow when inline is true', () => {
+  render(<OAuthButtonGroup inline />);
+  fireEvent.click(screen.getByRole('button'));
+
+  const googleButton = screen.getByText(/Google/i).closest('button');
+  expect(googleButton).toBeInTheDocument();
+  expect(googleButton?.parentElement).not.toHaveClass('absolute');
+  expect(googleButton?.parentElement).toHaveClass('w-full');
 });

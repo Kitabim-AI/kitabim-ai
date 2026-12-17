@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Book as BookDB, BookSummary, RAGEvaluation
+from app.db.models import Book as BookDB, BookSummary, RAGEvaluation, ReadingProgress
 from app.models.schemas import (
     AiTrendingBookItem,
     Book as BookSchema,
@@ -289,7 +289,7 @@ def _truncate_clean(text_val: str, max_chars: int) -> str:
     return f"{cut or text_val[:max_chars]}…"
 
 
-def extract_book_synopsis(summary_text: Optional[str], max_chars: int = 320) -> str:
+def extract_book_synopsis(summary_text: Optional[str], max_chars: int = 560) -> str:
     """Extract a clean editorial blurb from a structured or plain BookSummary."""
     if not summary_text or not summary_text.strip():
         return ""
@@ -410,6 +410,14 @@ SPOTLIGHT_MAX_SLIDES = 5
 SPOTLIGHT_POOL_SIZE_PER_CATEGORY = 25
 SPOTLIGHT_MIN_TIER_POOL = 5
 _EXCLUDED_SHELF_CATEGORIES = {"تور كىتاب"}
+_SPOTLIGHT_BLOCKED_CATEGORIES = {"جىنسىيەت"}
+
+
+def _is_spotlight_blocked(categories: Optional[Sequence[object]]) -> bool:
+    """Return True if a book belongs to any category banned from the spotlight carousel."""
+    return bool(
+        _SPOTLIGHT_BLOCKED_CATEGORIES.intersection(normalize_categories(categories))
+    )
 
 
 def parse_spotlight_categories(raw_value: Optional[str]) -> List[str]:
@@ -462,6 +470,7 @@ def sample_featured_from_pools(
             for item in pool
             if item.book.id not in used_ids
             and _spotlight_work_key(item.book) not in used_works
+            and not _is_spotlight_blocked(item.book.categories)
         ]
         if not available:
             continue
@@ -478,6 +487,7 @@ def sample_featured_from_pools(
             for item in fallback_pool
             if item.book.id not in used_ids
             and _spotlight_work_key(item.book) not in used_works
+            and not _is_spotlight_blocked(item.book.categories)
         ]
         if remaining:
             picker.shuffle(remaining)
@@ -534,7 +544,8 @@ def _build_quality_pool(
 ) -> List[BookDB]:
     """Build a diverse quality-tiered candidate pool of distinct works."""
     picker = rng or random
-    reps = _select_work_representatives(books, summary_ids)
+    eligible_books = [b for b in books if not _is_spotlight_blocked(b.categories)]
+    reps = _select_work_representatives(eligible_books, summary_ids)
 
     tiers: List[List[BookDB]] = [[], [], [], []]
     for b in reps:
@@ -566,22 +577,201 @@ def _build_quality_pool(
     return pool
 
 
+def sample_personalized_featured(
+    category_pools: Dict[str, Sequence[FeaturedBookSpotlight]],
+    *,
+    user_categories: Sequence[str] = (),
+    exclude_book_ids: Optional[set[str]] = None,
+    default_categories: Sequence[str] = (),
+    fallback_pool: Sequence[FeaturedBookSpotlight] = (),
+    target_count: int = SPOTLIGHT_MAX_SLIDES,
+    rng: Optional[random.Random] = None,
+) -> List[FeaturedBookSpotlight]:
+    """Sample spotlight books personalized to a user's recently read categories.
+
+    - If `user_categories` has unread candidates in `category_pools`, fills up to
+      `target_count` slides round-robin across those categories while excluding
+      `exclude_book_ids` and avoiding duplicate works.
+    - If `user_categories` is empty (guest / no history), falls back to one
+      random book per category in `default_categories` (admin-selected or top 5).
+    - If a user's recent categories don't have enough unread books to reach
+      `target_count`, tops up remaining slots from `default_categories` / `fallback_pool`.
+    """
+    picker = rng or random
+    excluded = exclude_book_ids or set()
+
+    # 1. Check for eligible user-personalized category pools (ordered by recency, up to target_count)
+    user_cat_lists: List[List[FeaturedBookSpotlight]] = []
+    seen_user_cats: set[str] = set()
+    for cat in user_categories:
+        if cat in seen_user_cats or cat in _SPOTLIGHT_BLOCKED_CATEGORIES:
+            continue
+        seen_user_cats.add(cat)
+        candidates = [
+            item
+            for item in category_pools.get(cat, ())
+            if item.book.id not in excluded
+            and not _is_spotlight_blocked(item.book.categories)
+        ]
+        if candidates:
+            picker.shuffle(candidates)
+            user_cat_lists.append(candidates)
+        if len(user_cat_lists) >= target_count:
+            break
+
+    if not user_cat_lists:
+        # Guest or empty/exhausted reading history -> default admin/top categories
+        default_pools = [
+            [
+                item
+                for item in category_pools.get(cat, ())
+                if item.book.id not in excluded
+            ]
+            for cat in default_categories
+            if category_pools.get(cat)
+        ]
+        filtered_fallback = [
+            item for item in fallback_pool if item.book.id not in excluded
+        ]
+        # If excluding read books wiped out everything, allow read books as last resort
+        if not any(default_pools) and not filtered_fallback:
+            default_pools = [
+                list(category_pools[cat])
+                for cat in default_categories
+                if category_pools.get(cat)
+            ]
+            filtered_fallback = list(fallback_pool)
+        return sample_featured_from_pools(
+            default_pools,
+            fallback_pool=filtered_fallback,
+            target_count=target_count,
+            rng=picker,
+        )
+
+    # 2. Round-robin across the user's recent categories until target_count or exhausted
+    picked: List[FeaturedBookSpotlight] = []
+    used_ids: set[str] = set(excluded)
+    used_works: set[tuple[str, str]] = set()
+
+    while len(picked) < target_count:
+        progressed = False
+        for candidates in user_cat_lists:
+            if len(picked) >= target_count:
+                break
+            while candidates:
+                candidate = candidates.pop()
+                wk = _spotlight_work_key(candidate.book)
+                if candidate.book.id in used_ids or wk in used_works:
+                    continue
+                picked.append(candidate)
+                used_ids.add(candidate.book.id)
+                used_works.add(wk)
+                progressed = True
+                break
+        if not progressed:
+            break
+
+    # 3. Top up if user's recent categories had fewer than target_count unread works
+    if len(picked) < target_count:
+        topup_pools = [
+            [
+                item
+                for item in category_pools.get(cat, ())
+                if item.book.id not in used_ids
+                and _spotlight_work_key(item.book) not in used_works
+            ]
+            for cat in default_categories
+            if category_pools.get(cat)
+        ]
+        extra = sample_featured_from_pools(
+            topup_pools,
+            fallback_pool=[
+                item
+                for item in fallback_pool
+                if item.book.id not in used_ids
+                and _spotlight_work_key(item.book) not in used_works
+            ],
+            target_count=target_count - len(picked),
+            rng=picker,
+        )
+        for item in extra:
+            wk = _spotlight_work_key(item.book)
+            if item.book.id in used_ids or wk in used_works:
+                continue
+            picked.append(item)
+            used_ids.add(item.book.id)
+            used_works.add(wk)
+
+    if len(picked) > 1:
+        picker.shuffle(picked)
+
+    return picked
+
+
+async def get_user_recent_reading_context(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    recent_category_books: int = 15,
+    history_limit: int = 200,
+) -> Tuple[List[str], set[str]]:
+    """Return (recent_categories, read_book_ids) for a logged-in user.
+
+    - `read_book_ids`: all books in the user's recent reading progress (up to `history_limit`)
+      so they can be excluded from spotlight recommendations.
+    - `recent_categories`: normalized categories from the user's most recently read books,
+      ordered by recency (excluding `_EXCLUDED_SHELF_CATEGORIES`).
+    """
+    stmt = (
+        select(ReadingProgress.book_id, BookDB.categories)
+        .join(BookDB, BookDB.id == ReadingProgress.book_id)
+        .where(ReadingProgress.user_id == user_id)
+        .order_by(ReadingProgress.updated_at.desc())
+        .limit(history_limit)
+    )
+    res = await session.execute(stmt)
+    rows = res.fetchall()
+
+    read_book_ids: set[str] = set()
+    recent_categories: List[str] = []
+    seen_cats: set[str] = set()
+
+    for idx, (book_id, raw_cats) in enumerate(rows):
+        if book_id:
+            read_book_ids.add(str(book_id))
+        if idx < recent_category_books and raw_cats:
+            for cat in normalize_categories(raw_cats):
+                if (
+                    cat in _EXCLUDED_SHELF_CATEGORIES
+                    or cat in _SPOTLIGHT_BLOCKED_CATEGORIES
+                    or cat in seen_cats
+                ):
+                    continue
+                seen_cats.add(cat)
+                recent_categories.append(cat)
+
+    return recent_categories, read_book_ids
+
+
 async def build_library_showcase_with_pools(
     session: AsyncSession,
     *,
     is_staff: bool = False,
     spotlight_categories: Optional[Sequence[str]] = None,
+    user_categories: Optional[Sequence[str]] = None,
+    exclude_book_ids: Optional[set[str]] = None,
     rng: Optional[random.Random] = None,
 ) -> Tuple[
     LibraryShowcaseResponse,
-    List[List[FeaturedBookSpotlight]],
+    Dict[str, List[FeaturedBookSpotlight]],
+    List[str],
     List[FeaturedBookSpotlight],
 ]:
     """Build the Library showcase response along with per-category spotlight pools.
 
-    The returned pools can be cached in Redis so every page load can randomly
-    sample a fresh set of 5 spotlight books (one per selected category) in O(1)
-    without hitting PostgreSQL.
+    Returns `(showcase, category_pools, default_categories, fallback_pool)`.
+    Caching `category_pools` in Redis lets every page load sample fresh
+    personalized (or default-category) spotlight books in O(1) without heavy DB queries.
     """
     ready_conditions = [BookDB.status == "ready"]
     if not is_staff:
@@ -630,6 +820,7 @@ async def build_library_showcase_with_pools(
                 total_books=total_books,
                 total_ready=total_ready,
             ),
+            {},
             [],
             [],
         )
@@ -759,37 +950,54 @@ async def build_library_showcase_with_pools(
         key=lambda bid: (-eval_counts[bid], -latest_ts_by_book.get(bid, 0.0)),
     )[:10]
 
-    # 7. Featured Spotlight pools: one random book per selected category (up to 5)
-    configured_cats = normalize_categories(spotlight_categories)
-    selected_spotlight_cats = [
+    # 7. Featured Spotlight pools: build quality-tiered pools for ALL categories so
+    #    both personalized (reading-history) and default (admin/top-5) sampling work from cache.
+    configured_cats = [
+        cat
+        for cat in normalize_categories(spotlight_categories)
+        if cat not in _SPOTLIGHT_BLOCKED_CATEGORIES
+    ]
+    default_spotlight_cats = [
         cat for cat in configured_cats if books_by_category.get(cat)
     ][:SPOTLIGHT_MAX_SLIDES]
-    using_configured_cats = bool(selected_spotlight_cats)
+    using_configured_cats = bool(default_spotlight_cats)
 
-    if not selected_spotlight_cats:
-        selected_spotlight_cats = [
+    if not default_spotlight_cats:
+        default_spotlight_cats = [
             cat
             for cat, _ in sorted_categories
-            if cat not in _EXCLUDED_SHELF_CATEGORIES and books_by_category.get(cat)
+            if cat not in _EXCLUDED_SHELF_CATEGORIES
+            and cat not in _SPOTLIGHT_BLOCKED_CATEGORIES
+            and books_by_category.get(cat)
         ][:SPOTLIGHT_MAX_SLIDES]
-    if not selected_spotlight_cats:
-        selected_spotlight_cats = [
-            cat for cat, _ in sorted_categories if books_by_category.get(cat)
+    if not default_spotlight_cats:
+        default_spotlight_cats = [
+            cat
+            for cat, _ in sorted_categories
+            if cat not in _SPOTLIGHT_BLOCKED_CATEGORIES and books_by_category.get(cat)
         ][:SPOTLIGHT_MAX_SLIDES]
 
-    raw_featured_pools: List[List[BookDB]] = [
-        _build_quality_pool(
-            books_by_category[cat],
+    raw_category_pools: Dict[str, List[BookDB]] = {}
+    for cat_name, cat_books in books_by_category.items():
+        if cat_name in _SPOTLIGHT_BLOCKED_CATEGORIES:
+            continue
+        if (
+            cat_name in _EXCLUDED_SHELF_CATEGORIES
+            and cat_name not in default_spotlight_cats
+        ):
+            continue
+        pool = _build_quality_pool(
+            cat_books,
             summary_ids,
             max_pool=SPOTLIGHT_POOL_SIZE_PER_CATEGORY,
             min_tier_pool=SPOTLIGHT_MIN_TIER_POOL,
             rng=rng,
         )
-        for cat in selected_spotlight_cats
-    ]
+        if pool:
+            raw_category_pools[cat_name] = pool
 
     raw_fallback_pool: List[BookDB] = []
-    if not using_configured_cats and len(raw_featured_pools) < SPOTLIGHT_MAX_SLIDES:
+    if not using_configured_cats and len(default_spotlight_cats) < SPOTLIGHT_MAX_SLIDES:
         raw_fallback_pool = _build_quality_pool(
             all_ready_books,
             summary_ids,
@@ -800,7 +1008,11 @@ async def build_library_showcase_with_pools(
 
     # Fetch summary text ONLY for the unique candidate books across all pools
     pool_book_ids = list(
-        {str(b.id) for pool in (*raw_featured_pools, raw_fallback_pool) for b in pool}
+        {
+            str(b.id)
+            for pool in (*raw_category_pools.values(), raw_fallback_pool)
+            for b in pool
+        }
     )
     featured_summaries: Dict[str, str] = {}
     if pool_book_ids:
@@ -913,9 +1125,14 @@ async def build_library_showcase_with_pools(
             break
 
     # 10. Assemble Featured pools & sample initial Featured + Trending items
+    spotlight_by_id: Dict[str, FeaturedBookSpotlight] = {}
+
     def _to_spotlight(fb: BookDB) -> FeaturedBookSpotlight:
         bid = str(fb.id)
-        return FeaturedBookSpotlight(
+        cached_item = spotlight_by_id.get(bid)
+        if cached_item is not None:
+            return cached_item
+        item = FeaturedBookSpotlight(
             book=serialize_showcase_book(fb, summary_ids=summary_ids),
             synopsis=extract_book_synopsis(featured_summaries.get(bid)),
             sample_question=(
@@ -925,15 +1142,22 @@ async def build_library_showcase_with_pools(
                 best_eval_by_book[bid][2] if bid in best_eval_by_book else None
             ),
         )
+        spotlight_by_id[bid] = item
+        return item
 
-    featured_pools_out: List[List[FeaturedBookSpotlight]] = [
-        [_to_spotlight(fb) for fb in pool] for pool in raw_featured_pools if pool
-    ]
+    category_pools_out: Dict[str, List[FeaturedBookSpotlight]] = {
+        cat: [_to_spotlight(fb) for fb in pool]
+        for cat, pool in raw_category_pools.items()
+        if pool
+    }
     fallback_pool_out: List[FeaturedBookSpotlight] = [
         _to_spotlight(fb) for fb in raw_fallback_pool
     ]
-    featured_out = sample_featured_from_pools(
-        featured_pools_out,
+    featured_out = sample_personalized_featured(
+        category_pools_out,
+        user_categories=user_categories or (),
+        exclude_book_ids=exclude_book_ids,
+        default_categories=default_spotlight_cats,
         fallback_pool=fallback_pool_out,
         target_count=SPOTLIGHT_MAX_SLIDES,
         rng=rng,
@@ -971,7 +1195,12 @@ async def build_library_showcase_with_pools(
             for b in quick_reads_objs
         ],
     )
-    return showcase_response, featured_pools_out, fallback_pool_out
+    return (
+        showcase_response,
+        category_pools_out,
+        default_spotlight_cats,
+        fallback_pool_out,
+    )
 
 
 async def build_library_showcase(
@@ -979,13 +1208,17 @@ async def build_library_showcase(
     *,
     is_staff: bool = False,
     spotlight_categories: Optional[Sequence[str]] = None,
+    user_categories: Optional[Sequence[str]] = None,
+    exclude_book_ids: Optional[set[str]] = None,
     rng: Optional[random.Random] = None,
 ) -> LibraryShowcaseResponse:
     """Build the full Netflix-style Library showcase response."""
-    showcase, _, _ = await build_library_showcase_with_pools(
+    showcase, _, _, _ = await build_library_showcase_with_pools(
         session,
         is_staff=is_staff,
         spotlight_categories=spotlight_categories,
+        user_categories=user_categories,
+        exclude_book_ids=exclude_book_ids,
         rng=rng,
     )
     return showcase

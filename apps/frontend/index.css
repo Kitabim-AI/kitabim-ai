@@ -467,34 +467,45 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-/* Library Showcase Carousel & Scrollability Affordance Fades */
+/* Hero Spotlight & Library Showcase Carousels */
+.hero-spotlight-track {
+  touch-action: pan-y pinch-zoom;
+  will-change: transform;
+}
+
 .library-shelf-track {
   display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   gap: 0.75rem;
   overflow-x: auto;
-  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: none;
   overscroll-behavior-x: contain;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
   scrollbar-width: none;
   padding-block: 0.5rem 1.35rem;
   padding-inline: 0.5rem;
+  scroll-padding-inline: 0.5rem;
   --fade-size: 2.5rem;
-  scroll-padding-inline: var(--fade-size);
   --fade-dir: right;
   --fade-start-pos: 0;
   --fade-end-pos: 100%;
-  mask:
-    linear-gradient(black, black) no-clip subtract,
-    linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
-    linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
-  animation: library-reveal-fade-start linear both, library-hide-fade-end linear both;
-  animation-timeline: scroll(self inline);
-  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
 }
 
 @media (min-width: 640px) {
   .library-shelf-track {
     gap: 1.375rem;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--fade-size);
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: library-reveal-fade-start linear both, library-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
   }
 }
 

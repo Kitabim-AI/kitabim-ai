@@ -74,7 +74,7 @@ export function TwitterLoginButton({ className = '' }: LoginButtonProps) {
   );
 }
 
-export function OAuthButtonGroup({ className = '', align = 'down', side = 'left' }: { className?: string; align?: 'up' | 'down'; side?: 'left' | 'right' | 'center' }) {
+export function OAuthButtonGroup({ className = '', align = 'down', side = 'left', inline = false }: { className?: string; align?: 'up' | 'down'; side?: 'left' | 'right' | 'center'; inline?: boolean }) {
   const { loginWithGoogle, loginWithFacebook, isLoading } = useAuth();
   const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
@@ -133,7 +133,7 @@ export function OAuthButtonGroup({ className = '', align = 'down', side = 'left'
       </button>
 
       {isOpen && (
-        <div className={`absolute ${align === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'} ${side === 'right' ? 'right-0' : side === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0'} min-w-max bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-[#0369a1]/20 dark:border-slate-800 rounded-2xl shadow-[0_16px_64px_rgba(3,105,161,0.15)] dark:shadow-black/35 overflow-hidden animate-fade-in z-50`}>
+        <div className={`${inline ? 'mt-2 w-full' : `absolute ${align === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'} ${side === 'right' ? 'right-0' : side === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0'} min-w-max z-50`} bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-[#0369a1]/20 dark:border-slate-800 rounded-2xl shadow-[0_16px_64px_rgba(3,105,161,0.15)] dark:shadow-black/35 overflow-hidden animate-fade-in`}>
           {loginOptions.map((option, index) => (
             <button
               key={option.name}
@@ -320,7 +320,7 @@ export function AuthButton({ onLogout, dropdownSide = 'left', inline = false }: 
     );
   }
 
-  return isAuthenticated ? <UserMenu onLogout={onLogout} side={dropdownSide} inline={inline} /> : <OAuthButtonGroup side={dropdownSide} />;
+  return isAuthenticated ? <UserMenu onLogout={onLogout} side={dropdownSide} inline={inline} /> : <OAuthButtonGroup side={dropdownSide} inline={inline} />;
 }
 
 export default AuthButton;
