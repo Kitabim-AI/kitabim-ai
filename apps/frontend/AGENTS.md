@@ -10,9 +10,10 @@ React 19 / Vite / TypeScript SPA. Provides the Uyghur Digital Library UI: book b
 
 ## Structure
 ```
-apps/frontend/src/
-  App.tsx                        ← Root component and routing
-  index.tsx                      ← React entry point
+apps/frontend/
+  index.tsx                      ← React entry point & initAppConfig bootstrap
+  src/
+    App.tsx                      ← Root component and routing
   components/
     auth/                        ← AuthButton (login/logout)
     admin/

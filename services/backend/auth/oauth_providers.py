@@ -311,17 +311,26 @@ def decode_oauth_state_token(token: str) -> Optional[OAuthState]:
     """
     try:
         header = jwt.get_unverified_header(token)
-        kid = header.get("kid", "v1")
     except JWTError:
         return None
 
-    secret = settings.jwt_secrets.get(kid)
+    if "kid" in header:
+        secret = settings.jwt_secrets.get(header["kid"])
+    else:
+        secret = settings.jwt_secrets.get(
+            settings.jwt_active_kid, settings.jwt_secret_key
+        )
     if not secret:
-        # Fallback to default secret key
-        secret = settings.jwt_secret_key
+        return None
+
+    allowed_algs = (
+        ["HS256", "HS384", "HS512"]
+        if settings.jwt_algorithm in ("HS256", "HS384", "HS512")
+        else [settings.jwt_algorithm]
+    )
 
     try:
-        payload = jwt.decode(token, secret, algorithms=[settings.jwt_algorithm])
+        payload = jwt.decode(token, secret, algorithms=allowed_algs)
         if payload.get("type") not in (None, "oauth_state"):
             return None
         if not isinstance(payload.get("state"), str) or not isinstance(

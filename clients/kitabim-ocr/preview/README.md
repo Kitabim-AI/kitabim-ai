@@ -9,7 +9,7 @@ Web application and preview server providing a local browser-based GUI for manag
 - `[app_server.py:create_landing_app]`: Constructs the unified FastAPI landing, review, and backfill monitor web application.
 - `[app_server.py:serve_app]`: Starts the Uvicorn web server and opens the browser to the application landing page.
 - `[app_server.py:list_local_sessions]`: Discovers and enumerates existing OCR session directories and metadata.
-- `[app_server.py:get_app_html]`: Returns HTML template populated with localized translation bundles.
+- `[app_server.py:get_app_html]`: Returns HTML template populated with localized translation bundles (pinning `@oddbird/popover-polyfill@0.7.3` with SHA-384 Subresource Integrity).
 - `[server.py:create_app]`: Constructs FastAPI application for reviewing and correcting a single session.
 - `[server.py:serve]`: Starts the single-session review server on localhost.
 - `[server.py:RedoRequest]`: Request payload schema for re-processing selected pages.

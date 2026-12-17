@@ -56,7 +56,7 @@ def _verify_google_sync(id_token: str, allowed_audiences: list[str]) -> dict:
     return jwt.decode(
         id_token,
         signing_key.key,
-        algorithms=["RS256"],
+        algorithms=list(settings.oidc_algorithms),
         audience=allowed_audiences,
         issuer=["https://accounts.google.com", "accounts.google.com"],
     )
@@ -67,7 +67,7 @@ def _verify_apple_sync(identity_token: str, bundle_id: str) -> dict:
     return jwt.decode(
         identity_token,
         signing_key.key,
-        algorithms=["RS256"],
+        algorithms=list(settings.oidc_algorithms),
         audience=bundle_id,
         issuer="https://appleid.apple.com",
     )

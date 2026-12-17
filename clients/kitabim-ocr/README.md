@@ -17,7 +17,7 @@ Set the required environment variables in shell or `.env`:
 ```bash
 export KITABIM_BASE_URL=https://kitabim.ai/api    # Kitabim backend endpoint
 export KITABIM_WORK_DIR=~/kitabim-ocr-work        # Directory where local OCR sessions are stored
-export SECURITY_APP_ID=<your-app-id>              # App-ID header required by /api/books/* endpoints
+export KITABIM_CLI_KEY=<your-cli-key>             # Optional named CLI worker key (or authenticate via Admin/Editor OAuth login)
 export KITABIM_OCR_CONCURRENCY=4                  # Parallel pages (default: 4, max: 4 for Surya)
 ```
 

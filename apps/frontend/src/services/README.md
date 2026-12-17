@@ -4,7 +4,7 @@
 Provides API client services communicating with backend REST endpoints, handling authenticated HTTP communications, token refresh cycles, client-side PDF rendering, streaming AI chat completions, full-text search, and admin user management.
 
 ## Interface
-- `[authService.ts:initAppConfig]`: Asynchronously retrieves runtime application settings (`collectionPageSize`, `showChatCost`, `maxUploadMb`) from `/api/config`.
+- `[authService.ts:initAppConfig]`: Asynchronously retrieves runtime application settings (`collectionPageSize`, `showChatCost`, `ttsEnabled`, `maxUploadMb`, `turnstileEnabled`, `turnstileSiteKey`) from `/api/config`.
 - `[authService.ts:getCollectionPageSize]`: Returns configured book collection page size.
 - `[authService.ts:getShowChatCost]`: Returns boolean flag determining whether chat cost is displayed.
 - `[authService.ts:getMaxUploadMb]`: Returns maximum file upload limit in megabytes.
@@ -17,7 +17,7 @@ Provides API client services communicating with backend REST endpoints, handling
 - `[authService.ts:setAccessToken]`: Updates active in-memory JWT access token.
 - `[authService.ts:clearAccessToken]`: Resets active in-memory JWT access token to `null`.
 - `[authService.ts:recoverSessionToken]`: Reads and immediately removes one-time token from `sessionStorage` fallback.
-- `[authService.ts:getAuthHeaders]`: Returns headers object containing `Authorization`, `X-Kitabim-App-Id`, and `Accept-Language`.
+- `[authService.ts:getAuthHeaders]`: Returns headers object containing `Authorization`, `X-Kitabim-Client: web`, and `Accept-Language`.
 - `[authService.ts:authFetch]`: Fetch wrapper injecting auth headers and attempting automatic token refresh on 401 errors.
 - `[authService.ts:AuthService]`: Service providing user profile retrieval, OAuth popup flows, and logout operations.
 - `[authService.ts:refreshAccessToken]`: Dispatches refresh request to `/api/auth/refresh` using httpOnly cookie credentials.
@@ -67,7 +67,7 @@ Provides API client services communicating with backend REST endpoints, handling
 ## Side Effects
 - `[authService.ts:recoverSessionToken]`: Mutates `sessionStorage` by deleting `'kitabim_access_token_session'`.
 - `[authService.ts:consumeRedirectAuthError]`: Strips `?auth_error=` from the browser URL bar via `window.history.replaceState` and caches the validated `AuthErrorCode` in module state.
-- `[pdfService.ts:loadPdfJs]`: Appends `<script>` tags to `document.head` to fetch PDF.js from external CDN.
+- `[pdfService.ts:loadPdfJs]`: Appends `<script>` tags with SHA-384 Subresource Integrity (`integrity`) to `document.head` to fetch PDF.js from external CDN.
 - `[pdfService.ts:convertPageToBase64Image]`: Instantiates off-screen `<canvas>` elements and invokes 2D rendering contexts.
 - All service modules: Dispatch HTTP network requests across `/api/*` endpoints.
 

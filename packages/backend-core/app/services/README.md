@@ -21,6 +21,9 @@ Houses core business logic and domain processing pipelines for Kitabim AI, inclu
 - `[storage_service.py:StorageProvider]` / `[storage_service.py:storage]` — Unified file storage provider abstraction (`FileSystemStorageProvider`, `GCSStorageProvider`).
 - `[cache_service.py:CacheService]` / `[cache_service.py:cache_service]` — Redis caching service providing get, set, delete, and pattern invalidation.
 - `[chat_limit_service.py:ChatLimitService]` — Enforces daily query limits per user or IP address using Redis Lua atomic counters.
+- `[tts_service.py:tts_service]` — Gemini Text-to-Speech synthesis and streaming PCM/cached 64 kbps MP3 pipeline strictly scoped to Global and Reader Q&A answers.
+- `[tts_limit_service.py:TtsLimitService]` / `[tts_limit_service.py:tts_limit_service]` — Enforces role-based daily quotas on uncached Gemini TTS syntheses (cached MP3 playback is free and unlimited).
+- `[library_showcase_service.py:build_library_showcase]` / `[library_showcase_service.py:clean_book_summary]` — Builds curated shelves for the Library Discover view and normalizes/validates structured book summaries (`is_latest_book_summary_format`).
 - `[token_service.py:store_refresh_token]` / `[token_service.py:validate_refresh_token]` — Refresh token hashing, validation, and revocation.
 - `[user_service.py:get_user_by_id]` / `[user_service.py:create_user]` / `[user_service.py:update_user_role]` — User account management and role administration.
 - `[book_milestone_service.py:BookMilestoneService]` — Manages lifecycle milestone transitions for books across pipeline stages.
@@ -31,7 +34,7 @@ Houses core business logic and domain processing pipelines for Kitabim AI, inclu
 - `[token_service.py:hash_token]` — Refresh tokens are stored strictly as SHA-256 hashes and never in plaintext.
 - `[chunking_service.py:ChunkingService]` — Respects heading hierarchy and avoids splitting mid-sentence across chunk boundaries.
 - `[spell_check_service.py:run_spell_check_for_page]` — Skips standalone numerals, punctuation, and known entity names during spell checking.
-- `[storage_service.py:get_storage_provider]` — Instantiates `GCSStorageProvider` when `GCS_BUCKET_NAME` is configured, otherwise falls back to `FileSystemStorageProvider`.
+- `[storage_service.py:get_storage_provider]` — Instantiates `GCSStorageProvider` when `STORAGE_BACKEND=gcs` (requiring `GCS_DATA_BUCKET` and `GCS_MEDIA_BUCKET`), otherwise falls back to `FileSystemStorageProvider`; under keyless GCE Metadata Server credentials without a local private key, `generate_signed_url` returns `None` so download routes fall back to short-lived symmetric HMAC download tickets.
 
 ## Side Effects
 - Reads and writes uploaded files and rendered page images to local disk (`./data/`) or Google Cloud Storage.

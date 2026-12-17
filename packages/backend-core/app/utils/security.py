@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 from typing import Optional
 from app.core.config import settings
 
@@ -11,32 +12,29 @@ def hash_ip_address(ip_address: str) -> str:
     """
     Hash an IP address for privacy-compliant storage.
 
-    Uses SHA-256 with a salt to create a one-way hash of IP addresses,
-    preventing reconstruction while allowing for rate limiting and abuse detection.
+    Uses keyed HMAC-SHA256 with IP_SALT to create a one-way digest of IP addresses,
+    preventing reconstruction and length-extension weaknesses while allowing for
+    rate limiting and abuse detection.
 
     Args:
         ip_address: Raw IP address string (IPv4 or IPv6)
 
     Returns:
-        Hexadecimal hash string (first 16 characters for storage efficiency)
+        Hexadecimal HMAC-SHA256 prefix (first 16 characters for storage efficiency)
 
     Note:
-        Requires IP_SALT environment variable to be set for production use.
-        Uses empty salt in development (less secure but functional).
+        Requires a >=256-bit IP_SALT environment variable in production for post-quantum
+        Grover key-search resilience. Uses empty key only in local development/tests.
     """
     if not ip_address:
         return ""
 
-    # Use configured salt or empty string for development
-    salt = settings.ip_salt or ""
-
-    # Create salted hash
-    salted_value = f"{ip_address}{salt}".encode("utf-8")
-    hash_obj = hashlib.sha256(salted_value)
+    salt = (settings.ip_salt or "").encode("utf-8")
+    digest = hmac.new(salt, ip_address.encode("utf-8"), hashlib.sha256).hexdigest()
 
     # Return first 16 characters (64 bits) - sufficient for uniqueness
-    # while being compact for database storage
-    return hash_obj.hexdigest()[:16]
+    # while matching existing compact database column expectations
+    return digest[:16]
 
 
 def hash_ip_if_present(ip_address: Optional[str]) -> Optional[str]:

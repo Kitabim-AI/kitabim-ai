@@ -17,12 +17,14 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import difflib
+import hashlib
 import json
 import logging
 import math
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import threading
 import unicodedata
@@ -68,6 +70,7 @@ MODEL_SPECS: dict[str, dict[str, Any]] = {
     "putukcnn48": {
         "filename": "putukcnn48.onnx",
         "hash": "d165836d3188c314",
+        "sha384": "0a961d8b1260fce5bfbd870b8c7bfcc419bec599b573e4a420eb896eca4f59a277d1496dfc8b465886b9c887d4ca9ae2",
         "total_bytes": 26_937_730,
         "chunks": [
             ("putukcnn48.part00.bin", 16_777_216),
@@ -77,6 +80,7 @@ MODEL_SPECS: dict[str, dict[str, Any]] = {
     "rfdetr_text_line": {
         "filename": "rfdetr_text_line.onnx",
         "hash": "7aa0242680133228",
+        "sha384": "52df99192e57d30ee6385e98ebaee09511397d06ad995134f614abef80b62c7a3248e20b582bac9b0396eeae7868147c",
         "total_bytes": 62_249_195,
         "chunks": [
             ("rfdetr_text_line.part00.bin", 16_777_216),
@@ -86,6 +90,30 @@ MODEL_SPECS: dict[str, dict[str, Any]] = {
         ],
     },
 }
+
+_VERIFIED_ONNX_DIGESTS: set[tuple[str, int, int]] = set()
+
+
+def _verify_file_sha384(path: Path, expected_sha384: str) -> None:
+    """Verify quantum-resistant SHA-384 digest of an assembled ONNX model (cached by path/size/mtime_ns)."""
+    st = path.stat()
+    cache_token = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+    if cache_token in _VERIFIED_ONNX_DIGESTS:
+        return
+    hasher = hashlib.sha384()
+    with path.open("rb") as f:
+        while True:
+            block = f.read(1024 * 1024)
+            if not block:
+                break
+            hasher.update(block)
+    actual = hasher.hexdigest()
+    if not secrets.compare_digest(actual, expected_sha384.lower()):
+        raise RuntimeError(
+            f"SHA-384 integrity check failed for {path.name}: expected {expected_sha384}, got {actual}"
+        )
+    _VERIFIED_ONNX_DIGESTS.add(cache_token)
+
 
 # Exact 127 characters of `Ri` (`Mi[1..127]`) extracted from Pütük OCR v1.0.0.
 _RI_CODEPOINTS: tuple[int, ...] = (
@@ -266,13 +294,18 @@ def ensure_putuk_model(
     model_dir.mkdir(parents=True, exist_ok=True)
     dest = model_dir / spec["filename"]
     expected = int(spec["total_bytes"])
+    expected_sha384 = str(spec.get("sha384") or "").strip()
     if dest.is_file() and dest.stat().st_size == expected:
+        if expected_sha384:
+            _verify_file_sha384(dest, expected_sha384)
         return dest
     if not auto_download:
         raise FileNotFoundError(f"Missing Pütük ONNX model: {dest}")
 
     with _MODEL_DOWNLOAD_LOCK:
         if dest.is_file() and dest.stat().st_size == expected:
+            if expected_sha384:
+                _verify_file_sha384(dest, expected_sha384)
             return dest
         logger.info(
             "Downloading & assembling %s (%d bytes)...", spec["filename"], expected
@@ -301,6 +334,8 @@ def ensure_putuk_model(
                 raise RuntimeError(
                     f"Assembled {spec['filename']} size mismatch: expected {expected}"
                 )
+            if expected_sha384:
+                _verify_file_sha384(tmp_dest, expected_sha384)
             tmp_dest.replace(dest)
         finally:
             tmp_dest.unlink(missing_ok=True)
@@ -2547,9 +2582,6 @@ class OpticalWitnessAligner:
             return None
 
         p_min_conf = putuk_tok.min_conf
-        if p_min_conf < self.dispute_min_conf:
-            return None
-
         base_src = (
             None if match_kind == "base_merge" else self.check_word_valid(base_tok.norm)
         )
@@ -2562,6 +2594,13 @@ class OpticalWitnessAligner:
 
         # Case A: Unverified or medium-confidence OOV pair not yet auto-healed in Tier 1
         if base_src is None:
+            req_dispute_conf = (
+                min(self.dispute_min_conf, 0.40)
+                if putuk_src is not None
+                else self.dispute_min_conf
+            )
+            if p_min_conf < req_dispute_conf:
+                return None
             if self.require_lexicon_for_putuk and putuk_src is None:
                 return None
             if not _passes_anti_clipping_guard(
@@ -2584,6 +2623,8 @@ class OpticalWitnessAligner:
             return cands, float(p_min_conf)
 
         # Case B: `base_tok` is a known/morphological word
+        if p_min_conf < self.dispute_min_conf:
+            return None
         if self.require_lexicon_for_putuk and putuk_src is None:
             return None
 
