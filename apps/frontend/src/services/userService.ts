@@ -12,6 +12,7 @@ export interface UserPublic {
   display_name: string;
   avatar_url?: string;
   role: 'admin' | 'editor' | 'reader';
+  provider?: string | null;
   is_active: boolean;
   created_at?: string;
   last_login_at?: string;

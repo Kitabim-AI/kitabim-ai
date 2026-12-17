@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import re
 from typing import Any, AsyncIterator, List, Optional
@@ -27,6 +28,7 @@ _OCR_LIMITER = RedisRateLimiter("gemini_ocr", limit=settings.gemini_ocr_rpm, win
 _EMBED_LIMITER = RedisRateLimiter(
     "gemini_embed", limit=settings.gemini_embed_rpm, window=60
 )
+_TTS_LIMITER = RedisRateLimiter("gemini_tts", limit=settings.gemini_tts_rpm, window=60)
 
 _TEXT_BREAKER = CircuitBreaker(
     "llm_generate",
@@ -61,19 +63,36 @@ _EMBED_BREAKER = CircuitBreaker(
 )
 
 
+_TTS_BREAKER = CircuitBreaker(
+    "llm_tts",
+    CircuitBreakerConfig(
+        failure_threshold=settings.llm_cb_failure_threshold,
+        recovery_timeout=float(settings.llm_cb_recovery_seconds),
+        half_open_max_calls=settings.llm_cb_half_open_max_calls,
+        cooling_period=float(settings.llm_cb_cooling_period),
+    ),
+)
+
+
 async def is_llm_available() -> bool:
     """Check if the LLM circuit breakers are fully available (closed)."""
     text_st = (await _TEXT_BREAKER._get_state()).get("state")
     ocr_st = (await _OCR_BREAKER._get_state()).get("state")
     embed_st = (await _EMBED_BREAKER._get_state()).get("state")
-    return text_st == "closed" and ocr_st == "closed" and embed_st == "closed"
+    tts_st = (await _TTS_BREAKER._get_state()).get("state")
+    return (
+        text_st == "closed"
+        and ocr_st == "closed"
+        and embed_st == "closed"
+        and tts_st == "closed"
+    )
 
 
 def update_breaker_config(
     failure_threshold: int | None = None, recovery_timeout: float | None = None
 ) -> None:
     """Update defaults for all circuit breakers."""
-    for breaker in [_TEXT_BREAKER, _OCR_BREAKER, _EMBED_BREAKER]:
+    for breaker in [_TEXT_BREAKER, _OCR_BREAKER, _EMBED_BREAKER, _TTS_BREAKER]:
         if failure_threshold is not None:
             breaker.config.failure_threshold = failure_threshold
         if recovery_timeout is not None:
@@ -82,7 +101,7 @@ def update_breaker_config(
 
 async def reset_circuit_breakers(name: Optional[str] = None) -> dict:
     """Manually reset (close) circuit breakers. Admin control."""
-    breakers = [_TEXT_BREAKER, _OCR_BREAKER, _EMBED_BREAKER]
+    breakers = [_TEXT_BREAKER, _OCR_BREAKER, _EMBED_BREAKER, _TTS_BREAKER]
     if name:
         breakers = [b for b in breakers if b.name == name]
 
@@ -94,7 +113,7 @@ async def reset_circuit_breakers(name: Optional[str] = None) -> dict:
 
 async def force_open_circuit_breakers(name: Optional[str] = None) -> dict:
     """Manually open circuit breakers. Admin control."""
-    breakers = [_TEXT_BREAKER, _OCR_BREAKER, _EMBED_BREAKER]
+    breakers = [_TEXT_BREAKER, _OCR_BREAKER, _EMBED_BREAKER, _TTS_BREAKER]
     if name:
         breakers = [b for b in breakers if b.name == name]
 
@@ -109,9 +128,15 @@ async def get_circuit_breaker_status() -> dict:
     text_info = await _TEXT_BREAKER.get_info()
     ocr_info = await _OCR_BREAKER.get_info()
     embed_info = await _EMBED_BREAKER.get_info()
+    tts_info = await _TTS_BREAKER.get_info()
 
     # Determine overall state
-    states = [text_info["state"], ocr_info["state"], embed_info["state"]]
+    states = [
+        text_info["state"],
+        ocr_info["state"],
+        embed_info["state"],
+        tts_info["state"],
+    ]
     if "open" in states:
         overall_state = "open"
     elif "half_open" in states:
@@ -123,6 +148,7 @@ async def get_circuit_breaker_status() -> dict:
         "text_breaker": text_info,
         "ocr_breaker": ocr_info,
         "embed_breaker": embed_info,
+        "tts_breaker": tts_info,
         "overall_available": overall_state == "closed",
         "overall_state": overall_state,
     }
@@ -130,6 +156,7 @@ async def get_circuit_breaker_status() -> dict:
 
 _text_client: genai.Client | None = None
 _ocr_client: genai.Client | None = None
+_tts_client: genai.Client | None = None
 
 
 def _get_text_client() -> genai.Client:
@@ -152,6 +179,16 @@ def _get_ocr_client() -> genai.Client:
     return _ocr_client
 
 
+def _get_tts_client() -> genai.Client:
+    global _tts_client
+    if _tts_client is None:
+        _tts_client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options={"api_version": "v1beta"},
+        )
+    return _tts_client
+
+
 def _record_usage(
     model: str,
     usage_metadata: Any,
@@ -166,9 +203,12 @@ def _record_usage(
     still gets the usage back."""
     if usage_metadata is None:
         return
-    input_tokens = getattr(usage_metadata, "prompt_token_count", None) or 0
-    output_tokens = getattr(usage_metadata, "candidates_token_count", None) or 0
-    if input_tokens <= 0 and output_tokens <= 0:
+    from app.llm.cost_tracker import extract_genai_usage
+
+    input_tokens, output_tokens, cached_tokens, thinking_tokens = extract_genai_usage(
+        usage_metadata
+    )
+    if input_tokens <= 0 and output_tokens <= 0 and thinking_tokens <= 0:
         return
 
     from app.services.rag.context import get_current_query_context
@@ -181,10 +221,18 @@ def _record_usage(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             estimated=estimated,
+            cached_input_tokens=cached_tokens,
+            thinking_tokens=thinking_tokens,
         )
     if usage_out is not None:
         usage_out["input_tokens"] = usage_out.get("input_tokens", 0) + input_tokens
         usage_out["output_tokens"] = usage_out.get("output_tokens", 0) + output_tokens
+        usage_out["cached_input_tokens"] = (
+            usage_out.get("cached_input_tokens", 0) + cached_tokens
+        )
+        usage_out["thinking_tokens"] = (
+            usage_out.get("thinking_tokens", 0) + thinking_tokens
+        )
 
 
 def _normalize_prompt_value(value: Any) -> str:
@@ -238,6 +286,8 @@ async def _call_with_breaker(
         await _OCR_LIMITER.wait()
     elif breaker.name == "llm_embed":
         await _EMBED_LIMITER.wait()
+    elif breaker.name == "llm_tts":
+        await _TTS_LIMITER.wait()
     else:
         await _TEXT_LIMITER.wait()
     effective_timeout = timeout or _INVOKE_TIMEOUT
@@ -364,7 +414,8 @@ async def generate_text(prompt: str, model_name: str) -> str:
 _BREAKER_TIMEOUT_CONFIGS = {
     "llm_ocr": ("ocr_gemini_timeout", 300.0),
     "llm_generate": ("rag_gemini_chat_timeout", 60.0),
-    "llm_embed": ("embed_gemini_timeout", 15.0),
+    "llm_embed": ("embed_gemini_timeout", 45.0),
+    "llm_tts": ("tts_gemini_timeout", 90.0),
 }
 
 
@@ -397,9 +448,87 @@ def disabled_thinking_config(model_name: str) -> dict:
     """
     if "3.7" in model_name:
         return {"thinking_level": "MEDIUM"}
-    if "3.1" in model_name or "3.6" in model_name:
+    if (
+        "3.1" in model_name
+        or "3.6" in model_name
+        or "3.8" in model_name
+        or "gemini-4" in model_name
+    ):
         return {"thinking_level": "LOW"}
     return {"thinking_budget": 0}
+
+
+def chat_plumbing_thinking_config(model_name: str) -> dict:
+    """Minimal/low thinking configuration for structured routing, tool selection,
+    reranking, and judge stages where deep hidden reasoning wastes output tokens.
+
+    - Flash-Lite (3.1/3.5) and 3.6-flash support 'MINIMAL' (near-off).
+    - 3.7/3.8-flash, 3.1-pro, and Gemini 4 models reject 'MINIMAL' and support 'LOW'.
+    - Gemini 2.0/2.5 models use thinking_budget=0.
+    - Unrecognized model names return {} so custom/mocked models don't fail validation.
+    """
+    clean = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    )
+    if "3.1-flash-lite" in clean or "3.5-flash-lite" in clean or "3.6-flash" in clean:
+        return {"thinking_level": "MINIMAL"}
+    if (
+        "3.7" in clean
+        or "3.8" in clean
+        or "gemini-4" in clean
+        or "3.1-pro" in clean
+        or "3-pro" in clean
+    ):
+        return {"thinking_level": "LOW"}
+    if "gemini-2." in clean:
+        return {"thinking_budget": 0}
+    return {}
+
+
+def chat_answer_thinking_config(
+    model_name: str,
+    *,
+    complex_synthesis: bool = False,
+    minimal_lookup: bool = False,
+) -> dict:
+    """Adaptive thinking configuration for `KitabimAnswerAgent`.
+
+    Avoids Gemini's default dynamic/`HIGH` thinking (billed at output rates) on
+    straightforward RAG synthesis while keeping extra reasoning headroom for
+    multi-hop `relationship` and `is_composite` turns:
+    - `minimal_lookup=True` (dictionary, Quran, current_page): uses `MINIMAL`/`LOW`.
+    - `complex_synthesis=True` (relationship, composite): uses `MEDIUM`.
+    - Default (single-topic passage, summary, identity): uses `LOW`.
+    """
+    if minimal_lookup and not complex_synthesis:
+        return chat_plumbing_thinking_config(model_name)
+
+    clean = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    )
+    is_gemini_3_or_4 = any(
+        tag in clean
+        for tag in (
+            "3.1",
+            "3.5",
+            "3.6",
+            "3.7",
+            "3.8",
+            "gemini-4",
+            "3-pro",
+        )
+    )
+    if is_gemini_3_or_4:
+        return {"thinking_level": "MEDIUM" if complex_synthesis else "LOW"}
+    if "gemini-2.5-flash-lite" in clean or "gemini-2.0" in clean:
+        return {"thinking_budget": 0}
+    if "gemini-2.5" in clean:
+        return {"thinking_budget": 1024 if complex_synthesis else 256}
+    return {}
 
 
 async def generate_text_with_image(
@@ -491,14 +620,9 @@ class ProtectedLLM:
         if timeout is None:
             if timeout_config_key:
                 default_val = (
-                    180.0
-                    if "spell" in timeout_config_key
-                    else (
-                        300.0
-                        if "summary" in timeout_config_key
-                        or "ocr" in timeout_config_key
-                        else 30.0
-                    )
+                    300.0
+                    if "summary" in timeout_config_key or "ocr" in timeout_config_key
+                    else 30.0
                 )
                 timeout = await get_system_config_timeout(
                     timeout_config_key, default_val
@@ -562,14 +686,9 @@ class ProtectedLLM:
         if timeout is None:
             if timeout_config_key:
                 default_val = (
-                    180.0
-                    if "spell" in timeout_config_key
-                    else (
-                        300.0
-                        if "summary" in timeout_config_key
-                        or "ocr" in timeout_config_key
-                        else 30.0
-                    )
+                    300.0
+                    if "summary" in timeout_config_key or "ocr" in timeout_config_key
+                    else 30.0
                 )
                 timeout = await get_system_config_timeout(
                     timeout_config_key, default_val
@@ -622,6 +741,135 @@ def build_text_llm(model_name: str) -> ProtectedLLM:
     return ProtectedLLM(model_name, _TEXT_BREAKER)
 
 
+def _extract_interaction_usage(usage_obj: Any) -> tuple[int, int]:
+    """Extract (input_tokens, output_tokens) from an Interactions API usage object."""
+    if usage_obj is None:
+        return 0, 0
+
+    def _get(obj: Any, *names: str) -> int:
+        for name in names:
+            val = obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+            if val is not None:
+                try:
+                    return int(val)
+                except (ValueError, TypeError):
+                    pass
+        return 0
+
+    inp = _get(
+        usage_obj,
+        "total_input_tokens",
+        "input_tokens",
+        "prompt_token_count",
+    )
+    out = _get(
+        usage_obj,
+        "total_output_tokens",
+        "output_tokens",
+        "candidates_token_count",
+    )
+    return inp, out
+
+
+async def stream_tts_pcm(
+    text: str,
+    *,
+    model_name: str,
+    voice: str,
+    style: str = "",
+    sample_rate: int = 24000,
+    timeout: float | None = None,
+    usage_out: dict[str, int] | None = None,
+) -> AsyncIterator[bytes]:
+    """Stream raw 16-bit signed little-endian mono PCM chunks from Gemini TTS.
+
+    Protected by `_TTS_LIMITER` and `_TTS_BREAKER`. Uses the Gemini Interactions API
+    (v1beta) with `store=False` and `stream=True` so playback can start in ~1-2s.
+    """
+    client = _get_tts_client()
+    model = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    )
+    effective_timeout = timeout or await get_system_config_timeout(
+        "tts_gemini_timeout", 90.0
+    )
+
+    content_item: dict[str, Any] = {"type": "text", "text": text}
+    if style:
+        content_item["annotations"] = [{"type": "speech_metadata", "style": style}]
+
+    await _TTS_LIMITER.wait()
+
+    async def _get_stream():
+        return await client.aio.interactions.create(
+            api_version="v1beta",
+            model=model,
+            store=False,
+            input=[{"type": "user_input", "content": [content_item]}],
+            response_format={
+                "type": "audio",
+                "mime_type": "audio/l16",
+                "sample_rate": sample_rate,
+            },
+            generation_config={"speech_config": [{"voice": voice}]},
+            stream=True,
+            timeout=effective_timeout,
+        )
+
+    chunk_count = 0
+    total_bytes = 0
+    async for event in _stream_with_breaker(_TTS_BREAKER, _get_stream):
+        event_type = getattr(event, "event_type", None)
+        if event_type == "step.delta":
+            delta = getattr(event, "delta", None)
+            if delta is not None and getattr(delta, "type", None) == "audio":
+                b64_data = getattr(delta, "data", None)
+                if b64_data:
+                    raw = base64.b64decode(b64_data)
+                    if raw:
+                        chunk_count += 1
+                        total_bytes += len(raw)
+                        yield raw
+        elif event_type == "interaction.completed":
+            interaction = getattr(event, "interaction", None)
+            usage = getattr(interaction, "usage", None) if interaction else None
+            inp, out = _extract_interaction_usage(usage)
+            if usage_out is not None:
+                usage_out["input_tokens"] = usage_out.get("input_tokens", 0) + inp
+                usage_out["output_tokens"] = usage_out.get("output_tokens", 0) + out
+
+    log_json(
+        _logger,
+        logging.INFO,
+        "Gemini TTS stream completed",
+        model=model,
+        voice=voice,
+        chunks=chunk_count,
+        pcm_bytes=total_bytes,
+    )
+
+
+_embed_http_sessions: dict[int, tuple[Any, Any]] = {}
+
+
+def _get_embed_http_session():
+    """Return a reusable aiohttp.ClientSession bound to the current event loop."""
+    import aiohttp
+
+    loop = asyncio.get_running_loop()
+    loop_id = id(loop)
+    entry = _embed_http_sessions.get(loop_id)
+    if entry is not None:
+        cached_loop, session = entry
+        if cached_loop is loop and not getattr(session, "closed", False):
+            return session
+    session = aiohttp.ClientSession()
+    _embed_http_sessions[loop_id] = (loop, session)
+    return session
+
+
 class GeminiEmbeddings:
     def __init__(self, model_name: str | None = None) -> None:
         if not model_name:
@@ -641,30 +889,43 @@ class GeminiEmbeddings:
 
         model_name = self.model_name
         dimensions = 3072 if "gemini-embedding-2" in model_name else 768
+        timeout = await get_system_config_timeout("embed_gemini_batch_timeout", 45.0)
+        sub_batch_size = 64
 
-        async def _call():
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:batchEmbedContents?key={settings.gemini_api_key}"
-            requests = []
-            for t in texts:
-                req = {
-                    "model": f"models/{model_name}",
-                    "content": {"parts": [{"text": t}]},
-                }
-                if dimensions:
-                    req["outputDimensionality"] = dimensions
-                requests.append(req)
+        all_vectors: List[List[float]] = []
+        for idx in range(0, len(texts), sub_batch_size):
+            batch_texts = texts[idx : idx + sub_batch_size]
 
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=15.0)
-            ) as session:
-                async with session.post(url, json={"requests": requests}) as resp:
+            async def _call(slice_texts: List[str] = batch_texts):
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:batchEmbedContents"
+                headers = {"x-goog-api-key": settings.gemini_api_key or ""}
+                requests = []
+                for t in slice_texts:
+                    req = {
+                        "model": f"models/{model_name}",
+                        "content": {"parts": [{"text": t}]},
+                    }
+                    if dimensions:
+                        req["outputDimensionality"] = dimensions
+                    requests.append(req)
+
+                session = _get_embed_http_session()
+                async with session.post(
+                    url,
+                    json={"requests": requests},
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=timeout),
+                ) as resp:
                     resp.raise_for_status()
                     data = await resp.json()
                     if "embeddings" not in data:
                         raise ValueError(f"No embeddings returned from API: {data}")
                     return [e["values"] for e in data["embeddings"]]
 
-        return await _call_with_breaker(_EMBED_BREAKER, _call)
+            vectors = await _call_with_breaker(_EMBED_BREAKER, _call, timeout=timeout)
+            all_vectors.extend(vectors)
+
+        return all_vectors
 
     async def aembed_query(self, text: str) -> List[float]:
         if not text:
@@ -674,28 +935,42 @@ class GeminiEmbeddings:
         from app.core.config import settings
 
         model_name = self.model_name
-        dimensions = 3072 if "gemini-embedding-2" in model_name else 768
+        is_embed_v2 = "gemini-embedding-2" in model_name
+        dimensions = 3072 if is_embed_v2 else 768
+        timeout = await get_system_config_timeout("embed_gemini_timeout", 15.0)
+
+        stripped_text = text.strip()
+        if is_embed_v2 and not stripped_text.lower().startswith("task:"):
+            formatted_query = f"task: question answering | query: {stripped_text}"
+        else:
+            formatted_query = text
 
         async def _call():
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:embedContent?key={settings.gemini_api_key}"
-            req = {
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:embedContent"
+            headers = {"x-goog-api-key": settings.gemini_api_key or ""}
+            req: dict[str, Any] = {
                 "model": f"models/{model_name}",
-                "content": {"parts": [{"text": text}]},
+                "content": {"parts": [{"text": formatted_query}]},
             }
             if dimensions:
                 req["outputDimensionality"] = dimensions
+            if not is_embed_v2:
+                req["taskType"] = "RETRIEVAL_QUERY"
 
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=15.0)
-            ) as session:
-                async with session.post(url, json=req) as resp:
-                    resp.raise_for_status()
-                    data = await resp.json()
-                    if "embedding" not in data:
-                        raise ValueError(f"No embedding returned from API: {data}")
-                    return data["embedding"]["values"]
+            session = _get_embed_http_session()
+            async with session.post(
+                url,
+                json=req,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=timeout),
+            ) as resp:
+                resp.raise_for_status()
+                data = await resp.json()
+                if "embedding" not in data:
+                    raise ValueError(f"No embedding returned from API: {data}")
+                return data["embedding"]["values"]
 
-        values = await _call_with_breaker(_EMBED_BREAKER, _call)
+        values = await _call_with_breaker(_EMBED_BREAKER, _call, timeout=timeout)
         # Gemini's embedContent response carries no usage_metadata — estimate
         # from input length (~4 chars/token) rather than leave it uncounted.
         from app.services.rag.context import get_current_query_context

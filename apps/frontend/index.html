@@ -14,6 +14,23 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Kitabim.AI">
   <meta name="theme-color" content="#FF9800">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    (function () {
+      var t = 'dark';
+      try {
+        var saved = localStorage.getItem('theme');
+        if (saved === 'light' || saved === 'dark') t = saved;
+      } catch (e) {}
+      if (t === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.setAttribute('content', t);
+    })();
+  </script>
   <style>
     .book-cover {
       position: relative;
@@ -104,7 +121,7 @@
   <link rel="stylesheet" href="/index.css">
 </head>
 
-<body class="bg-slate-50 text-slate-900 notranslate" dir="rtl" translate="no">
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 notranslate" dir="rtl" translate="no">
   <div id="root"></div>
   <script type="module" src="/index.tsx"></script>
 </body>

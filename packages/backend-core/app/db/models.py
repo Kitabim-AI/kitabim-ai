@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     ARRAY,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     Integer,
     JSON,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -76,6 +78,9 @@ class Book(Base):
     ocr_milestone: Mapped[str] = mapped_column(
         String(20), default="idle", server_default="idle", nullable=False
     )
+    structure_milestone: Mapped[str] = mapped_column(
+        String(20), default="idle", server_default="idle", nullable=False
+    )
     chunking_milestone: Mapped[str] = mapped_column(
         String(20), default="idle", server_default="idle", nullable=False
     )
@@ -85,9 +90,42 @@ class Book(Base):
     spell_check_milestone: Mapped[str] = mapped_column(
         String(20), default="idle", server_default="idle", nullable=False
     )
+    auto_correct_milestone: Mapped[str] = mapped_column(
+        String(20), default="idle", server_default="idle", nullable=False
+    )
     graph_milestone: Mapped[str] = mapped_column(
         String(20), default="idle", server_default="idle", nullable=False
     )
+
+    # Book-scoped retry counters and claim timestamps
+    structure_retry_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    structure_claimed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    chunking_retry_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    chunking_claimed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    embedding_retry_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    embedding_claimed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    summary_retry_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+
+    # OCR Backfill provenance
+    ocr_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    ocr_backfill_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    gcs_ocr_backup_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Arrays (PostgreSQL)
     categories: Mapped[List[str]] = mapped_column(
@@ -131,6 +169,9 @@ class Book(Base):
     pages: Mapped[List["Page"]] = relationship(
         "Page", back_populates="book", cascade="all, delete-orphan"
     )
+    sections: Mapped[List["BookSection"]] = relationship(
+        "BookSection", back_populates="book", cascade="all, delete-orphan"
+    )
     chunks: Mapped[List["Chunk"]] = relationship(
         "Chunk", back_populates="book", cascade="all, delete-orphan"
     )
@@ -156,6 +197,10 @@ class Book(Base):
         CheckConstraint(
             "visibility IN ('public', 'private')", name="books_visibility_check"
         ),
+        CheckConstraint(
+            "structure_milestone IN ('idle', 'in_progress', 'complete', 'partial_failure', 'failed')",
+            name="books_structure_milestone_check",
+        ),
     )
 
 
@@ -174,6 +219,10 @@ class Page(Base):
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     content_page_number: Mapped[Optional[str]] = mapped_column(
         String(20), nullable=True
+    )
+    detected_page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    content_page_number_manual: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
     )
 
     text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -208,12 +257,6 @@ class Page(Base):
     )
     spell_check_milestone: Mapped[Optional[str]] = mapped_column(
         String(20), default="idle", server_default="idle", nullable=True
-    )
-    llm_spell_check_status: Mapped[str] = mapped_column(
-        String(20), default="idle", server_default="idle", nullable=False
-    )
-    llm_spell_check_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
     )
     prev_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -262,10 +305,6 @@ class Page(Base):
         CheckConstraint(
             "status IN ('pending', 'ocr_processing', 'ocr_done', 'chunked', 'indexing', 'indexed', 'error')",
             name="pages_status_check",
-        ),
-        CheckConstraint(
-            "llm_spell_check_status IN ('idle', 'in_progress', 'succeeded', 'failed')",
-            name="pages_llm_spell_check_status_check",
         ),
     )
 
@@ -397,10 +436,10 @@ class BatchEmbeddingJob(Base):
     )
 
 
-class BatchHistoryExtractionJob(Base):
-    """Batch History Extraction Job model tracking Gemini Batch API history extraction requests"""
+class BatchSummaryJob(Base):
+    """Batch Summary Job model tracking Gemini Batch API book summary requests"""
 
-    __tablename__ = "batch_history_extraction_jobs"
+    __tablename__ = "batch_summary_jobs"
 
     id: Mapped[str] = mapped_column(
         String(64),
@@ -410,12 +449,7 @@ class BatchHistoryExtractionJob(Base):
     gemini_batch_id: Mapped[Optional[str]] = mapped_column(
         String(255), unique=True, nullable=True
     )
-    book_id: Mapped[str] = mapped_column(
-        String(64),
-        ForeignKey("books.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-    )
+    book_ids: Mapped[List[str]] = mapped_column(ARRAY(String(64)), nullable=False)
     status: Mapped[str] = mapped_column(
         String(20),
         default="submitting",
@@ -427,15 +461,8 @@ class BatchHistoryExtractionJob(Base):
     gcs_input_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     gcs_output_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
-    total_batches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    min_significance: Mapped[int] = mapped_column(
-        Integer, default=5, server_default="5"
-    )
-    model_name: Mapped[str] = mapped_column(
-        String(100),
-        default="gemini-3.5-flash-lite",
-        server_default="gemini-3.5-flash-lite",
-    )
+    total_books: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    processed_books: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     submitted_at: Mapped[Optional[datetime]] = mapped_column(
@@ -458,52 +485,58 @@ class BatchHistoryExtractionJob(Base):
         nullable=False,
     )
 
-    # Relationships
-    book: Mapped["Book"] = relationship("Book")
-
     __table_args__ = (
         CheckConstraint(
             "status IN ('submitting', 'submitted', 'running', 'succeeded', 'failed', 'cancelled')",
-            name="check_batch_history_jobs_status",
+            name="check_batch_summary_jobs_status",
         ),
     )
 
 
-class BatchLlmSpellCheckJob(Base):
-    """Batch LLM Spell Check Job model tracking Gemini Batch API LLM-based
-    spell-correction requests"""
+class BookSection(Base):
+    """Two-tier book structure section (chapter -> work) for section-stream chunking and ToC lookup"""
 
-    __tablename__ = "batch_llm_spell_check_jobs"
+    __tablename__ = "book_sections"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    gemini_batch_id: Mapped[str] = mapped_column(
-        String(255), unique=True, nullable=False
-    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     book_id: Mapped[str] = mapped_column(
         String(64),
         ForeignKey("books.id", ondelete="CASCADE"),
         index=True,
         nullable=False,
     )
-    page_ids: Mapped[List[int]] = mapped_column(ARRAY(Integer), nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(20), default="submitting", server_default="submitting", nullable=False
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("book_sections.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
     )
-
-    gcs_input_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    gcs_output_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
-    total_batches: Mapped[int] = mapped_column(
-        Integer, default=1, server_default="1", nullable=False
+    section_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    level: Mapped[int] = mapped_column(
+        SmallInteger, default=1, server_default="1", nullable=False
     )
-    model_name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
-    submitted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    section_type: Mapped[str] = mapped_column(
+        String(32), default="chapter", server_default="chapter", nullable=False
     )
-    completed_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_title: Mapped[str] = mapped_column(Text, index=True, nullable=False)
+    toc_printed_page: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    start_page: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_block_index: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    end_page: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_block_index: Mapped[int] = mapped_column(
+        Integer, default=999999, server_default="999999", nullable=False
+    )
+    source: Mapped[str] = mapped_column(
+        String(32),
+        default="header_detected",
+        server_default="header_detected",
+        nullable=False,
+    )
+    confidence: Mapped[float] = mapped_column(
+        Float, default=1.0, server_default="1.0", nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -511,18 +544,27 @@ class BatchLlmSpellCheckJob(Base):
         server_default=func.now(),
         nullable=False,
     )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=func.now(),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
+
+    book: Mapped["Book"] = relationship("Book", back_populates="sections")
+
+    @validates("title", "normalized_title")
+    def _validate_clean_strings(self, key: str, value: Optional[str]) -> Optional[str]:
+        if isinstance(value, str):
+            return value.replace("\x00", "")
+        return value
 
     __table_args__ = (
+        UniqueConstraint(
+            "book_id", "section_index", name="book_sections_book_id_section_index_key"
+        ),
+        CheckConstraint("level IN (1, 2)", name="book_sections_level_check"),
         CheckConstraint(
-            "status IN ('submitting', 'running', 'succeeded', 'failed', 'cancelled', 'expired')",
-            name="batch_llm_spell_check_jobs_status_check",
+            "section_type IN ('chapter', 'work', 'front_matter', 'back_matter', 'synthetic_body')",
+            name="book_sections_type_check",
+        ),
+        CheckConstraint(
+            "source IN ('toc_matched', 'toc_interpolated', 'header_detected', 'synthetic_body')",
+            name="book_sections_source_check",
         ),
     )
 
@@ -540,9 +582,19 @@ class Chunk(Base):
         nullable=False,
     )
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    section_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger,
+        ForeignKey("book_sections.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     chunk_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    text_hash: Mapped[Optional[str]] = mapped_column(
+        String(64), index=True, nullable=True
+    )
     embedding: Mapped[Optional[List[float]]] = mapped_column(
         Vector(3072),  # pgvector type
         nullable=True,
@@ -556,6 +608,7 @@ class Chunk(Base):
 
     # Relationships
     book: Mapped["Book"] = relationship("Book", back_populates="chunks")
+    section: Mapped[Optional["BookSection"]] = relationship("BookSection")
 
     __table_args__ = (
         UniqueConstraint(
@@ -565,6 +618,24 @@ class Chunk(Base):
             name="chunks_book_id_page_number_chunk_index_key",
         ),
     )
+
+
+class ChunkBM25(Base):
+    """1:1 sidecar storing morphology-lemmatized Uyghur BM25 text for `pg_textsearch`."""
+
+    __tablename__ = "chunk_bm25"
+
+    chunk_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("chunks.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    book_id: Mapped[str] = mapped_column(
+        String(64),
+        index=True,
+        nullable=False,
+    )
+    bm25_text: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class User(Base):
@@ -953,6 +1024,83 @@ class UserChatUsage(Base):
     )
 
 
+class UserTtsUsage(Base):
+    """Daily uncached TTS synthesis counter per user"""
+
+    __tablename__ = "user_tts_usage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    usage_date: Mapped[datetime.date] = mapped_column(
+        Date,
+        default=func.current_date(),
+        server_default=func.current_date(),
+        index=True,
+        nullable=False,
+    )
+    count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "usage_date", name="user_tts_usage_user_id_date_key"
+        ),
+    )
+
+
+class TtsAudioCache(Base):
+    """Content-addressed cache for synthesized TTS audio files"""
+
+    __tablename__ = "tts_audio_cache"
+
+    content_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    storage_path: Mapped[str] = mapped_column(Text, nullable=False)
+    mime_type: Mapped[str] = mapped_column(
+        String(64), default="audio/mpeg", server_default="audio/mpeg", nullable=False
+    )
+    model: Mapped[str] = mapped_column(String(100), nullable=False)
+    voice: Mapped[str] = mapped_column(String(100), nullable=False)
+    style: Mapped[str] = mapped_column(
+        Text, default="", server_default="", nullable=False
+    )
+    text_chars: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    duration_sec: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    size_bytes: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    input_tokens: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    output_tokens: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    cost_usd: Mapped[float] = mapped_column(
+        Numeric(12, 6), default=0, server_default="0", nullable=False
+    )
+    hit_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        nullable=False,
+    )
+    last_accessed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        index=True,
+        nullable=False,
+    )
+
+
 class BookSummary(Base):
     """LLM-generated semantic summary + embedding for each ready book, used for hierarchical RAG retrieval."""
 
@@ -1070,52 +1218,6 @@ class HistoryDictionary(Base):
     )
 
 
-class HistoryDictionaryStaging(Base):
-    """Staging queue for extracted history dictionary candidates awaiting admin review"""
-
-    __tablename__ = "history_dictionary_staging"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    existing_dictionary_id: Mapped[Optional[int]] = mapped_column(
-        Integer, ForeignKey("history_dictionary.id", ondelete="SET NULL"), nullable=True
-    )
-    book_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    term: Mapped[str] = mapped_column(String(500), nullable=False, index=True)
-    transliteration: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    definition: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    original_definition: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    category: Mapped[str] = mapped_column(String(30), default="general", nullable=False)
-    significance_score: Mapped[int] = mapped_column(
-        Integer, default=5, nullable=False, index=True
-    )
-    significance_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    is_ai_generated: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    entry_type: Mapped[str] = mapped_column(
-        String(20), default="new", nullable=False, index=True
-    )
-    letter_group: Mapped[str] = mapped_column(String(10), nullable=False)
-    facts: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
-    aliases: Mapped[list] = mapped_column(
-        JSON, default=list, server_default=text("'[]'::jsonb"), nullable=False
-    )
-    status: Mapped[str] = mapped_column(
-        String(20), default="pending", nullable=False, index=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=func.now(),
-        server_default=func.now(),
-        nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=func.now(),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
-
-
 class NamesDictionary(Base):
     """Uyghur person names dictionary"""
 
@@ -1139,6 +1241,19 @@ class EnglishUyghurDictionary(Base):
     )
     uyghur: Mapped[str] = mapped_column(Text, nullable=False)
     letter_group: Mapped[str] = mapped_column(String(5), nullable=False, index=True)
+
+
+class UyghurEnglishDictionary(Base):
+    """Uyghur-English bilingual dictionary"""
+
+    __tablename__ = "uyghur_english_dictionary"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    uyghur: Mapped[str] = mapped_column(
+        String(500), nullable=False, unique=True, index=True
+    )
+    english: Mapped[str] = mapped_column(Text, nullable=False)
+    letter_group: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
 
 
 class PipelineEvent(Base):
@@ -1418,4 +1533,35 @@ class GraphMergeLog(Base):
     )
     reverted_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class IosAppAttestKey(Base):
+    """Registered Apple App Attest hardware public key and monotonic assertion counter."""
+
+    __tablename__ = "ios_app_attest_keys"
+
+    key_id: Mapped[str] = mapped_column(String(128), primary_key=True, nullable=False)
+    public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    sign_count: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default="0", nullable=False
+    )
+    environment: Mapped[str] = mapped_column(
+        String(32), default="production", server_default="production", nullable=False
+    )
+    app_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_revoked: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        nullable=False,
+    )
+    last_asserted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+        nullable=False,
     )

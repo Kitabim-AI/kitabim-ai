@@ -1,5 +1,5 @@
 
-import { Book, PaginatedBooks, Bookmark, ReadingProgressEntry } from '@shared/types';
+import { Book, BookStoredAnswerResponse, PaginatedBooks, Bookmark, ReadingProgressEntry, ChunkInspectorResponse, ChunkInspectorFilterType, ChunkInspectorSearchMode, FeaturedQuestionItem, FeaturedQuestionAnswerResponse, LibraryShowcaseResponse, BookGraphNode } from '@shared/types';
 import { authFetch } from './authService';
 
 const API_BASE = '/api';
@@ -12,6 +12,19 @@ export const PersistenceService = {
       const data = await response.json();
       return data.summary ? { summary: data.summary, generatedAt: data.generated_at || null } : null;
     } catch {
+      return null;
+    }
+  },
+
+  async getBookStoredAnswer(bookId: string, evalId: number): Promise<BookStoredAnswerResponse | null> {
+    try {
+      const response = await authFetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/qa/${evalId}`);
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (!data?.answer) return null;
+      return data as BookStoredAnswerResponse;
+    } catch (error) {
+      console.error("Failed to fetch stored book answer", error);
       return null;
     }
   },
@@ -245,6 +258,37 @@ export const PersistenceService = {
     }
   },
 
+  async reprocessStructure(bookId: string): Promise<void> {
+    const response = await authFetch(`${API_BASE}/books/${bookId}/reprocess/structure`, {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      if (response.status === 403) {
+        throw new Error("Permission denied: Editor access required");
+      }
+      throw new Error("Failed to start structure re-extraction");
+    }
+  },
+
+  async setStartPage(bookId: string, pageNum: number, startContentPage: number = 1): Promise<{
+    status: string;
+    contentPageOffset: number;
+    contentPageMap?: Record<string, number>;
+  }> {
+    const response = await authFetch(`${API_BASE}/books/${bookId}/pages/${pageNum}/set-start-page`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ startContentPage }),
+    });
+    if (!response.ok) {
+      if (response.status === 403) {
+        throw new Error("Permission denied: Editor access required");
+      }
+      throw new Error("Failed to set start page");
+    }
+    return response.json();
+  },
+
   async reprocessChunking(bookId: string): Promise<void> {
     const response = await authFetch(`${API_BASE}/books/${bookId}/reprocess/chunking`, {
       method: 'POST',
@@ -282,31 +326,16 @@ export const PersistenceService = {
     }
   },
 
-  async reprocessLlmSpellCheck(bookId: string): Promise<void> {
-    const response = await authFetch(`${API_BASE}/books/${bookId}/reprocess/llm-spell-check`, {
+  async autoCorrectBook(bookId: string): Promise<void> {
+    const response = await authFetch(`${API_BASE}/books/${bookId}/auto-correct`, {
       method: 'POST',
     });
     if (!response.ok) {
       if (response.status === 403) {
         throw new Error("Permission denied: Admin access required");
       }
-      throw new Error("Failed to start LLM spell check");
+      throw new Error("Failed to start book auto-correction");
     }
-  },
-
-  async previewLlmSpellCheck(bookId: string, pageNum: number, text: string, signal?: AbortSignal): Promise<string> {
-    const response = await authFetch(`${API_BASE}/books/${bookId}/pages/${pageNum}/llm-spell-check/preview`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal,
-    });
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(err.detail || "Failed to run LLM spell check");
-    }
-    const data = await response.json();
-    return data.corrected_text;
   },
 
   async reprocessGraph(bookId: string, scope: 'fiction' | 'nonfiction'): Promise<void> {
@@ -320,20 +349,6 @@ export const PersistenceService = {
         throw new Error("Permission denied: Editor access required");
       }
       throw new Error("Failed to start reprocessing graph");
-    }
-  },
-
-  async reprocessHistory(bookId: string, minSignificance = 5): Promise<void> {
-    const response = await authFetch(`${API_BASE}/admin/books/${bookId}/extract-history`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ min_significance: minSignificance }),
-    });
-    if (!response.ok) {
-      if (response.status === 403) {
-        throw new Error("Permission denied: Admin access required");
-      }
-      throw new Error("Failed to start history extraction");
     }
   },
 
@@ -375,11 +390,11 @@ export const PersistenceService = {
     return response.json();
   },
 
-  async updatePage(bookId: string, pageNum: number, text: string, llmSpellChecked: boolean = false): Promise<void> {
+  async updatePage(bookId: string, pageNum: number, text: string): Promise<void> {
     const response = await authFetch(`${API_BASE}/books/${bookId}/pages/${pageNum}/update`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, llm_spell_checked: llmSpellChecked })
+      body: JSON.stringify({ text })
     });
     if (!response.ok) {
       throw new Error("Failed to update page text");
@@ -572,14 +587,148 @@ export const PersistenceService = {
     }
   },
 
-  async getFeaturedQuestions(limit: number = 20): Promise<string[]> {
+  async getFeaturedQuestions(limit: number = 20): Promise<FeaturedQuestionItem[]> {
     try {
       const response = await authFetch(`${API_BASE}/questions/featured?limit=${limit}`);
       if (!response.ok) throw new Error("Failed to fetch featured questions");
-      return await response.json();
+      const data = await response.json();
+      if (!Array.isArray(data)) return [];
+      return data
+        .map((item: unknown): FeaturedQuestionItem | null => {
+          if (typeof item === 'string') {
+            return { question: item };
+          }
+          if (item && typeof item === 'object' && typeof (item as any).question === 'string') {
+            return {
+              id: typeof (item as any).id === 'number' ? (item as any).id : undefined,
+              question: (item as any).question,
+            };
+          }
+          return null;
+        })
+        .filter((item): item is FeaturedQuestionItem => item !== null);
     } catch (error) {
       console.error("Failed to fetch featured questions", error);
       return [];
+    }
+  },
+
+  async getFeaturedQuestionAnswer(question: string, evalId?: number): Promise<FeaturedQuestionAnswerResponse | null> {
+    try {
+      const params = new URLSearchParams({ question });
+      if (typeof evalId === 'number') {
+        params.set('eval_id', String(evalId));
+      }
+      const response = await authFetch(`${API_BASE}/questions/featured/answer?${params.toString()}`);
+      if (!response.ok) return null;
+      return await response.json();
+    } catch (error) {
+      console.error("Failed to fetch featured question answer", error);
+      return null;
+    }
+  },
+
+  async getBookChunksInspector(
+    bookId: string,
+    params: {
+      page?: number | null;
+      sectionId?: number | null;
+      filterType?: ChunkInspectorFilterType;
+      mode?: ChunkInspectorSearchMode;
+      q?: string;
+      rerank?: boolean;
+      skip?: number;
+      limit?: number;
+    } = {}
+  ): Promise<ChunkInspectorResponse> {
+    const query = new URLSearchParams();
+    if (params.page !== undefined && params.page !== null && params.page >= 1) {
+      query.set('page', String(params.page));
+    }
+    if (params.sectionId !== undefined && params.sectionId !== null) {
+      query.set('sectionId', String(params.sectionId));
+    }
+    if (params.filterType) {
+      query.set('filterType', params.filterType);
+    }
+    if (params.mode) {
+      query.set('mode', params.mode);
+    }
+    if (params.q && params.q.trim()) {
+      query.set('q', params.q.trim());
+    }
+    if (params.rerank) {
+      query.set('rerank', 'true');
+    }
+    if (params.skip !== undefined) {
+      query.set('skip', String(params.skip));
+    }
+    if (params.limit !== undefined) {
+      query.set('limit', String(params.limit));
+    }
+    const qs = query.toString();
+    const response = await authFetch(`${API_BASE}/books/${bookId}/chunks${qs ? `?${qs}` : ''}`);
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(errText || `Failed to load chunks (${response.status})`);
+    }
+    return await response.json();
+  },
+
+  async getLibraryShowcase(): Promise<LibraryShowcaseResponse | null> {
+    const hydrateBook = (b: any): Book => ({
+      ...b,
+      pages: b.pages || [],
+      uploadDate: new Date(b.uploadDate),
+      lastUpdated: b.lastUpdated ? new Date(b.lastUpdated) : null,
+    });
+
+    try {
+      const response = await authFetch(`${API_BASE}/books/library-showcase`);
+      if (!response.ok) return null;
+      const data = await response.json();
+      return {
+        totalBooks: data.totalBooks ?? 0,
+        totalReady: data.totalReady ?? 0,
+        categories: data.categories || [],
+        featured: (data.featured || []).map((item: any) => ({
+          ...item,
+          book: hydrateBook(item.book),
+        })),
+        mostViewed: (data.mostViewed || []).map(hydrateBook),
+        recentlyAdded: (data.recentlyAdded || []).map(hydrateBook),
+        trendingInAi: (data.trendingInAi || []).map((item: any) => ({
+          ...item,
+          book: hydrateBook(item.book),
+        })),
+        collections: (data.collections || []).map((col: any) => ({
+          ...col,
+          previewBooks: (col.previewBooks || []).map(hydrateBook),
+        })),
+        categoryRows: (data.categoryRows || []).map((row: any) => ({
+          ...row,
+          books: (row.books || []).map(hydrateBook),
+        })),
+        quickReads: (data.quickReads || []).map(hydrateBook),
+      };
+    } catch (error) {
+      console.error("Failed to fetch library showcase", error);
+      return null;
+    }
+  },
+
+  async getBookGraph(bookId: string): Promise<{ nodes: BookGraphNode[]; links: any[] }> {
+    try {
+      const response = await authFetch(`${API_BASE}/books/graph?book_id=${encodeURIComponent(bookId)}`);
+      if (!response.ok) return { nodes: [], links: [] };
+      const data = await response.json();
+      return {
+        nodes: Array.isArray(data.nodes) ? data.nodes : [],
+        links: Array.isArray(data.links) ? data.links : [],
+      };
+    } catch (error) {
+      console.error("Failed to fetch book graph", error);
+      return { nodes: [], links: [] };
     }
   }
 };

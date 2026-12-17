@@ -175,4 +175,12 @@ describe('BookmarksTab', () => {
       expect(screen.queryByText('Book With Bookmarks')).not.toBeInTheDocument();
     });
   });
+
+  it('focuses the search box by default on mount', () => {
+    vi.mocked(PersistenceService.listBookmarks).mockReturnValue(new Promise(() => {}));
+    renderTab();
+
+    const searchInput = screen.getByPlaceholderText('library.readingBookmarks.searchPlaceholder');
+    expect(searchInput).toHaveFocus();
+  });
 });

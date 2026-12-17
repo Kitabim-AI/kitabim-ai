@@ -130,7 +130,7 @@ test('switching between library and admin updates activeTab properly', () => {
   const { result } = renderHook(() => useAppContext(), { wrapper });
 
   expect(result.current.view).toBe('library');
-  expect(result.current.activeTab).toBe('all-books');
+  expect(result.current.activeTab).toBe('discover');
 
   act(() => {
     result.current.setView('admin');
@@ -142,6 +142,14 @@ test('switching between library and admin updates activeTab properly', () => {
   act(() => {
     result.current.setView('library');
   });
+
+  expect(result.current.view).toBe('library');
+  expect(result.current.activeTab).toBe('discover');
+});
+
+test('direct /library/all-books route opens the preserved full list view tab', () => {
+  window.history.pushState({}, '', '/library/all-books');
+  const { result } = renderHook(() => useAppContext(), { wrapper });
 
   expect(result.current.view).toBe('library');
   expect(result.current.activeTab).toBe('all-books');

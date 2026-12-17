@@ -43,27 +43,44 @@ const renderSummary = (text: string): React.ReactNode =>
     const headingMatch = trimmedLine.match(/^(#{1,6})\s+(.*)/);
     const content = headingMatch ? headingMatch[2] : trimmedLine;
 
-    // 2. Check for numbered sections (likely the major summary headers)
-    const listMatch = content.match(/^(\d+)\.\s+(.*)/);
+    // 2. Check for numbered sections (handles "1. Title:", "**1. Title:**", "1. **Title**:", "**1. Title**")
+    const listMatch = content.match(/^\*{0,2}(\d+)\.\s+(.*)/);
     if (listMatch) {
-      const parts = listMatch[2].split(':');
-      if (parts.length > 1) {
+      const sectionNum = listMatch[1];
+      const rawRest = listMatch[2].trim();
+      const colonIdx = rawRest.search(/[:：]/);
+      if (colonIdx !== -1 && colonIdx < 80) {
+        const headerTitle = rawRest.slice(0, colonIdx).replace(/\*\*/g, '').trim();
+        const inlineBody = rawRest.slice(colonIdx + 1).replace(/^\*\*+\s*/, '').trim();
         return (
-          <div key={i} className="mb-6 last:mb-0">
+          <div key={i} className="mb-5 last:mb-0 mt-6 first:mt-0">
             <h4 className="text-[#0369a1] dark:text-[#38bdf8] font-bold text-base sm:text-lg mb-2 flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 flex items-center justify-center text-xs shrink-0">{listMatch[1]}</span>
-              {parseBold(parts[0])}
+              <span className="w-6 h-6 rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 flex items-center justify-center text-xs shrink-0">{sectionNum}</span>
+              {headerTitle}
             </h4>
-            <div className="text-slate-700 dark:text-slate-300 leading-relaxed pr-1 sm:pr-2">
-              {parseBold(parts.slice(1).join(':').trim())}
-            </div>
+            {inlineBody && (
+              <div className="text-slate-700 dark:text-slate-300 leading-relaxed pr-1 sm:pr-2">
+                {parseBold(inlineBody)}
+              </div>
+            )}
+          </div>
+        );
+      }
+      const strippedRest = rawRest.replace(/\*\*/g, '').trim();
+      if (headingMatch || (rawRest.endsWith('**') && strippedRest.length < 80) || strippedRest.length < 55) {
+        return (
+          <div key={i} className="mb-3 last:mb-0 mt-6 first:mt-0">
+            <h4 className="text-[#0369a1] dark:text-[#38bdf8] font-bold text-base sm:text-lg flex items-center gap-2">
+              <span className="w-6 h-6 rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 flex items-center justify-center text-xs shrink-0">{sectionNum}</span>
+              {strippedRest}
+            </h4>
           </div>
         );
       }
       return (
         <div key={i} className="flex gap-3 mb-4">
-          <span className="text-[#0369a1] dark:text-[#38bdf8] font-bold shrink-0 mt-0.5">{listMatch[1]}.</span>
-          <span className="text-slate-700 dark:text-slate-300">{parseBold(listMatch[2])}</span>
+          <span className="text-[#0369a1] dark:text-[#38bdf8] font-bold shrink-0 mt-0.5">{sectionNum}.</span>
+          <span className="text-slate-700 dark:text-slate-300">{parseBold(rawRest)}</span>
         </div>
       );
     }
@@ -132,69 +149,73 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
     <>
       <div
         onClick={() => onClick(book)}
-        className="group relative w-full max-w-[300px] bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-3 sm:p-5 cursor-pointer transition-all duration-300 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 hover:border-[#0369a1]/30 dark:hover:border-[#38bdf8]/30 hover:-translate-y-1 hover:shadow-[0_12px_24px_rgba(3,105,161,0.1)] dark:hover:shadow-[0_12px_24px_rgba(56,189,248,0.15)] active:-translate-y-3 shadow-md"
+        className="group relative w-full max-w-[232px] bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl sm:rounded-[24px] p-2.5 sm:p-4 cursor-pointer transition-all duration-300 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 hover:border-[#0369a1]/35 dark:hover:border-[#38bdf8]/40 hover:-translate-y-1.5 hover:shadow-[0_12px_24px_rgba(3,105,161,0.12)] dark:hover:shadow-[0_12px_24px_rgba(56,189,248,0.16)] active:-translate-y-2 shadow-md flex flex-col justify-between"
       >
-        {/* Book Cover */}
-        <div className="relative w-full aspect-[5/7] mb-3 sm:mb-5 rounded-xl sm:rounded-2xl overflow-hidden shadow-lg transition-transform duration-300 group-hover:scale-[1.03] group-hover:shadow-xl">
-          {book.coverUrl ? (
-            <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${book.coverUrl})` }} />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-[#FFD54F] via-[#FF9800] to-[#F06292] flex items-center justify-center">
-              <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 20px, rgba(255,255,255,0.1) 20px, rgba(255,255,255,0.1) 40px)' }} />
-              <span className="text-5xl drop-shadow-lg">📖</span>
-            </div>
-          )}
+        <div>
+          {/* Book Cover */}
+          <div className="relative w-full aspect-[5/7] mb-2.5 sm:mb-4 rounded-lg sm:rounded-xl overflow-hidden shadow-lg transition-transform duration-300 group-hover:scale-[1.03] group-hover:shadow-xl">
+            {book.coverUrl ? (
+              <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${book.coverUrl})` }} />
+            ) : (
+              <div className="absolute inset-0 bg-gradient-to-br from-[#FFD54F] via-[#FF9800] to-[#F06292] flex items-center justify-center">
+                <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 20px, rgba(255,255,255,0.1) 20px, rgba(255,255,255,0.1) 40px)' }} />
+                <span className="text-4xl sm:text-5xl drop-shadow-lg">📖</span>
+              </div>
+            )}
 
-          {/* Action icons — only for ready books */}
-          {book.status === 'ready' && (
-            <div className="absolute top-2 left-2 flex flex-col gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-10">
-              <button
-                onClick={handleSummaryClick}
-                title={t('bookCard.summary.title')}
-                className="p-1.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-full text-[#0369a1] dark:text-[#38bdf8] hover:bg-white dark:hover:bg-slate-800 shadow-sm"
-              >
-                <Wand2 size={14} strokeWidth={2.5} />
-              </button>
-              <button
-                onClick={e => { e.stopPropagation(); setShowShare(true); }}
-                title={t('share.shareBook')}
-                className="p-1.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-full text-[#1877F2] dark:text-[#38bdf8] hover:bg-white dark:hover:bg-slate-800 shadow-sm"
-              >
-                <Share2 size={14} strokeWidth={2.5} />
-              </button>
-            </div>
-          )}
-        </div>
+            {/* Action icons — only for ready books */}
+            {book.status === 'ready' && (
+              <div className="absolute top-2 left-2 flex flex-col gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20">
+                <button
+                  onClick={handleSummaryClick}
+                  title={t('bookCard.summary.title')}
+                  className="p-1.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-full text-[#0369a1] dark:text-[#38bdf8] hover:bg-white dark:hover:bg-slate-800 shadow-sm"
+                >
+                  <Wand2 size={14} strokeWidth={2.5} />
+                </button>
+                <button
+                  onClick={e => { e.stopPropagation(); setShowShare(true); }}
+                  title={t('share.shareBook')}
+                  className="p-1.5 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm rounded-full text-[#1877F2] dark:text-[#38bdf8] hover:bg-white dark:hover:bg-slate-800 shadow-sm"
+                >
+                  <Share2 size={14} strokeWidth={2.5} />
+                </button>
+              </div>
+            )}
+          </div>
 
-        {/* Book Info */}
-        <div className="text-right space-y-1 sm:space-y-4" dir="rtl">
-          <h3 className="font-bold text-[#1a1a1a] dark:text-slate-100 text-sm sm:text-lg leading-snug line-clamp-2 min-h-[2.5rem] sm:min-h-[3.5rem]" title={titleWithVolume}>
+          {/* Book Title */}
+          <h3
+            dir="rtl"
+            className="text-right font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] uyghur-text"
+            title={titleWithVolume}
+          >
             {titleWithVolume}
           </h3>
-          <div className="flex items-center justify-between text-[10px] sm:text-sm pt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-            {/* Right side: Author (in RTL) */}
-            <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[60%]">
-              {displayAuthor && displayAuthor !== 'Unknown Author' ? displayAuthor : ''}
-            </div>
+        </div>
 
-            {/* Left side: Stats & Status (in RTL) */}
-            <div className="flex items-center gap-2 sm:gap-3 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
+        {/* Book Footer Metadata */}
+        <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10" dir="rtl">
+          {/* Right side: Author (in RTL) */}
+          <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] uyghur-text">
+            {displayAuthor && displayAuthor !== 'Unknown Author' ? displayAuthor : ''}
+          </div>
 
-
-              {book.status === 'ready' && (book.readCount ?? 0) > 0 && (
-                <span className="flex items-center gap-1 text-[10px] sm:text-xs">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="sm:w-3.5 sm:h-3.5">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  {book.readCount}
-                </span>
-              )}
-
-              <span className="text-[10px] sm:text-xs">
-                {t('book.pagesCount', { count: book.totalPages || (book as any).total_pages || 0 })}
+          {/* Left side: Stats & Status (in RTL) */}
+          <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
+            {book.status === 'ready' && (book.readCount ?? 0) > 0 && (
+              <span className="flex items-center gap-1 text-[10px] sm:text-xs">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                {book.readCount}
               </span>
-            </div>
+            )}
+
+            <span className="text-[10px] sm:text-xs uyghur-text">
+              {t('book.pagesCount', { count: book.totalPages || (book as any).total_pages || 0 })}
+            </span>
           </div>
         </div>
       </div>

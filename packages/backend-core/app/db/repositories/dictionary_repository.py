@@ -4,27 +4,42 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Text, func, literal, select
+from sqlalchemy import Text, func, literal, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
     Dictionary,
     EnglishUyghurDictionary,
     HistoryDictionary,
-    HistoryDictionaryStaging,
     NamesDictionary,
     Word,
 )
 from app.services.rag.utils import normalize_uyghur_spelling, is_who_is_query
+from app.services.uyghur_morphology import (
+    analyze_uyghur_word,
+    collect_lexicon_probes,
+    is_word_verified_by_lexicon,
+)
+from app.utils.text import normalize_uyghur_chars
 
 
 def _sql_normalize_uyghur(column):
-    # Standard replacement: ې (\u06d0) -> ى (\u06cc), ى arabic (\u0649) -> ى (\u06cc), ي (\u064a) -> ى (\u06cc)
-    normalized = func.replace(column, "\u06d0", "\u06cc")
-    normalized = func.replace(normalized, "\u0649", "\u06cc")
-    normalized = func.replace(normalized, "\u064a", "\u06cc")
-    # Collapse double-y: ىى -> ى
-    normalized = func.replace(normalized, "\u06cc\u06cc", "\u06cc")
+    # Standard replacement: ې (\u06d0) -> ی (\u06cc), ى arabic (\u0649) -> ی (\u06cc), ي (\u064a) -> ی (\u06cc)
+    # Use inline SQL string literals (not bind parameters) so PostgreSQL matches
+    # expression indexes like idx_words_norm_trgm even under asyncpg prepared plans.
+    normalized = func.replace(
+        column, literal_column("'\u06d0'"), literal_column("'\u06cc'")
+    )
+    normalized = func.replace(
+        normalized, literal_column("'\u0649'"), literal_column("'\u06cc'")
+    )
+    normalized = func.replace(
+        normalized, literal_column("'\u064a'"), literal_column("'\u06cc'")
+    )
+    # Collapse double-y: یی -> ی
+    normalized = func.replace(
+        normalized, literal_column("'\u06cc\u06cc'"), literal_column("'\u06cc'")
+    )
     return normalized
 
 
@@ -95,6 +110,36 @@ class DictionaryRepository:
         if rows:
             return rows
 
+        # Morphological lemma lookup: resolve inflected verbs/nouns/pronouns
+        # (e.g. `كۆڭلىدىكىسىنى` -> `كۆڭۈل`, `ئوقۇۋاتقانلار` -> `ئوقۇماق`) directly
+        # to their base headword in `dictionary` before falling back to pg_trgm.
+        norm_chars = normalize_uyghur_chars(term)
+        if " " not in norm_chars:
+            morph_reqs = analyze_uyghur_word(norm_chars)
+            candidate_roots = list(
+                dict.fromkeys(
+                    req.root for req in morph_reqs if req.root and req.root != term
+                )
+            )
+            if candidate_roots:
+                lemma_stmt = (
+                    select(
+                        Dictionary.id,
+                        Dictionary.word,
+                        Dictionary.definition,
+                        Dictionary.audio,
+                        literal(0.95).label("score"),
+                    )
+                    .where(Dictionary.word.in_(candidate_roots))
+                    .limit(limit)
+                )
+                lemma_res = await self.session.execute(lemma_stmt)
+                lemma_rows = [dict(r._mapping) for r in lemma_res.all()]
+                if lemma_rows:
+                    root_rank = {r: idx for idx, r in enumerate(candidate_roots)}
+                    lemma_rows.sort(key=lambda row: root_rank.get(row["word"], 999))
+                    return lemma_rows
+
         norm_term = normalize_uyghur_spelling(term)
         stmt = (
             select(
@@ -145,6 +190,37 @@ class DictionaryRepository:
         rows = [dict(r._mapping) for r in exact.all()]
         if rows:
             return rows
+
+        # Morphological lemma lookup for inflected historical terms/names
+        # (e.g. `سەئىدخاننىڭ` -> `سەئىدخان`, `قومۇلغا` -> `قومۇل`, `ھۇنلارنىڭ` -> `ھۇنلار`/`ھۇن`).
+        norm_chars = normalize_uyghur_chars(term)
+        if " " not in norm_chars:
+            morph_reqs = analyze_uyghur_word(norm_chars)
+            candidate_roots = list(
+                dict.fromkeys(
+                    req.root for req in morph_reqs if req.root and req.root != term
+                )
+            )
+            if candidate_roots:
+                lemma_stmt = (
+                    select(
+                        HistoryDictionary.id,
+                        HistoryDictionary.term,
+                        HistoryDictionary.transliteration,
+                        HistoryDictionary.definition,
+                        HistoryDictionary.letter_group,
+                        HistoryDictionary.aliases,
+                        literal(0.95).label("score"),
+                    )
+                    .where(HistoryDictionary.term.in_(candidate_roots))
+                    .limit(limit)
+                )
+                lemma_res = await self.session.execute(lemma_stmt)
+                lemma_rows = [dict(r._mapping) for r in lemma_res.all()]
+                if lemma_rows:
+                    root_rank = {r: idx for idx, r in enumerate(candidate_roots)}
+                    lemma_rows.sort(key=lambda row: root_rank.get(row["term"], 999))
+                    return lemma_rows
 
         norm_term = normalize_uyghur_spelling(term)
         stmt = (
@@ -228,7 +304,11 @@ class DictionaryRepository:
         if not word:
             return {"is_known": False, "suggestions": []}
 
-        exact_stmt = select(Word.id, Word.word).where(Word.word == word).limit(1)
+        norm_chars = normalize_uyghur_chars(word)
+        lookup_forms = list(dict.fromkeys([word, norm_chars]))
+        exact_stmt = (
+            select(Word.id, Word.word).where(Word.word.in_(lookup_forms)).limit(1)
+        )
         exact = await self.session.execute(exact_stmt)
         exact_row = exact.first()
         if exact_row:
@@ -238,25 +318,76 @@ class DictionaryRepository:
                 "suggestions": [],
             }
 
+        # Dynamic morphological check for valid agglutinative Uyghur inflections
+        reqs = analyze_uyghur_word(norm_chars)
+        if reqs:
+            probes = list(collect_lexicon_probes({norm_chars: reqs}))
+            if probes:
+                probe_res = await self.session.execute(
+                    select(Word.word).where(Word.word.in_(probes))
+                )
+                known_probes = set(probe_res.scalars().all())
+                if is_word_verified_by_lexicon(reqs, known_probes):
+                    return {
+                        "is_known": True,
+                        "word": norm_chars,
+                        "suggestions": [],
+                    }
+
         norm_word = normalize_uyghur_spelling(word)
-        suggestions_stmt = (
-            select(
-                Word.id,
-                Word.word,
-                func.similarity(_sql_normalize_uyghur(Word.word), norm_word).label(
-                    "score"
-                ),
-            )
-            .where(
-                _sql_normalize_uyghur(Word.word).ilike(f"%{norm_word}%")
-                | (func.similarity(_sql_normalize_uyghur(Word.word), norm_word) > 0.3)
-            )
-            .order_by(
-                func.similarity(_sql_normalize_uyghur(Word.word), norm_word).desc(),
-                func.length(Word.word),
-            )
-            .limit(limit)
+        if not norm_word:
+            return {
+                "is_known": False,
+                "word": word,
+                "suggestions": [],
+            }
+
+        escaped_norm = (
+            norm_word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         )
+        norm_col = _sql_normalize_uyghur(Word.word)
+        if len(norm_word) < 3:
+            # 1–2 char `%q%` substrings cannot extract pg_trgm trigrams and force a
+            # sequential scan over 1.4M+ rows. Use a bounded prefix match (`q%`) that
+            # hits idx_words_norm_trgm for 2-char prefixes and stops early for 1-char.
+            candidates = (
+                select(Word.id, Word.word)
+                .where(norm_col.like(f"{escaped_norm}%", escape="\\"))
+                .limit(200)
+                .subquery()
+            )
+            cand_norm_col = _sql_normalize_uyghur(candidates.c.word)
+            suggestions_stmt = (
+                select(
+                    candidates.c.id,
+                    candidates.c.word,
+                    func.similarity(cand_norm_col, norm_word).label("score"),
+                )
+                .order_by(
+                    func.similarity(cand_norm_col, norm_word).desc(),
+                    func.length(candidates.c.word),
+                )
+                .limit(limit)
+            )
+        else:
+            # Use pg_trgm's `%` operator (not `similarity(...) > 0.3`) so PostgreSQL
+            # uses the idx_words_norm_trgm GIN expression index for both branches.
+            suggestions_stmt = (
+                select(
+                    Word.id,
+                    Word.word,
+                    func.similarity(norm_col, norm_word).label("score"),
+                )
+                .where(
+                    norm_col.ilike(f"%{escaped_norm}%", escape="\\")
+                    | norm_col.op("%")(norm_word)
+                )
+                .order_by(
+                    func.similarity(norm_col, norm_word).desc(),
+                    func.length(Word.word),
+                )
+                .limit(limit)
+            )
         suggestions = await self.session.execute(suggestions_stmt)
         return {
             "is_known": False,
@@ -297,6 +428,11 @@ class DictionaryRepository:
         query = query.strip()
         if not query:
             return []
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        norm_q = normalize_uyghur_spelling(query)
+        escaped_norm = (
+            norm_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
         stmt = (
             select(
                 Proverb.id,
@@ -304,7 +440,12 @@ class DictionaryRepository:
                 Proverb.volume,
                 Proverb.page_number,
             )
-            .where(Proverb.text.op("~*")(query))
+            .where(
+                Proverb.text.ilike(f"%{escaped}%", escape="\\")
+                | _sql_normalize_uyghur(Proverb.text).ilike(
+                    f"%{escaped_norm}%", escape="\\"
+                )
+            )
             .limit(limit)
         )
         res = await self.session.execute(stmt)
@@ -355,106 +496,6 @@ class DictionaryRepository:
             "synonyms_dictionary": await self.lookup_synonyms(query, limit_per_source),
         }
 
-    async def create_staging_term(
-        self,
-        book_id: str,
-        term: str,
-        letter_group: str,
-        definition: str | None = None,
-        transliteration: str | None = None,
-        original_definition: str | None = None,
-        category: str = "general",
-        significance_score: int = 5,
-        significance_reason: str | None = None,
-        is_ai_generated: bool = True,
-        entry_type: str = "new",
-        existing_dictionary_id: int | None = None,
-        facts: list[dict[str, Any]] | None = None,
-    ) -> HistoryDictionaryStaging:
-        """Create a new staging candidate entry."""
-        staging = HistoryDictionaryStaging(
-            book_id=book_id,
-            term=term.strip(),
-            transliteration=transliteration.strip() if transliteration else None,
-            definition=definition.strip() if definition else None,
-            original_definition=original_definition.strip()
-            if original_definition
-            else None,
-            category=category,
-            significance_score=significance_score,
-            significance_reason=significance_reason,
-            is_ai_generated=is_ai_generated,
-            entry_type=entry_type,
-            existing_dictionary_id=existing_dictionary_id,
-            letter_group=letter_group,
-            facts=facts or [],
-            status="pending",
-        )
-        self.session.add(staging)
-        await self.session.flush()
-        return staging
-
-    async def get_staging_terms(
-        self,
-        status: str = "pending",
-        category: str | None = None,
-        min_significance: int | None = None,
-        book_id: str | None = None,
-        page: int = 1,
-        page_size: int = 20,
-    ) -> dict[str, Any]:
-        """Fetch paginated staging terms ordered by significance_score DESC."""
-        from app.models.schemas import HistoryStagingItem
-
-        stmt = select(HistoryDictionaryStaging).where(
-            HistoryDictionaryStaging.status == status
-        )
-        if category:
-            stmt = stmt.where(HistoryDictionaryStaging.category == category)
-        if min_significance is not None:
-            stmt = stmt.where(
-                HistoryDictionaryStaging.significance_score >= min_significance
-            )
-        if book_id:
-            stmt = stmt.where(HistoryDictionaryStaging.book_id == book_id)
-
-        # Count total
-        count_stmt = select(func.count()).select_from(stmt.subquery())
-        total_res = await self.session.execute(count_stmt)
-        total = total_res.scalar() or 0
-
-        # Order by significance_score DESC, then created_at DESC
-        stmt = (
-            stmt.order_by(
-                HistoryDictionaryStaging.significance_score.desc(),
-                HistoryDictionaryStaging.created_at.desc(),
-            )
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-
-        res = await self.session.execute(stmt)
-        rows = res.scalars().all()
-        items = [
-            HistoryStagingItem.model_validate(r).model_dump(by_alias=True) for r in rows
-        ]
-
-        return {
-            "items": items,
-            "total": total,
-            "page": page,
-            "pageSize": page_size,
-        }
-
-    async def get_staging_term_by_id(
-        self, staging_id: int
-    ) -> HistoryDictionaryStaging | None:
-        stmt = select(HistoryDictionaryStaging).where(
-            HistoryDictionaryStaging.id == staging_id
-        )
-        res = await self.session.execute(stmt)
-        return res.scalar_one_or_none()
-
     async def find_matching_history_term(self, term: str) -> HistoryDictionary | None:
         """Find an existing published HistoryDictionary entry using normalized spelling, aliases, and similarity.
 
@@ -475,35 +516,6 @@ class DictionaryRepository:
             .order_by(
                 func.similarity(
                     _sql_normalize_uyghur(HistoryDictionary.term), norm_term
-                ).desc()
-            )
-            .limit(1)
-        )
-        res = await self.session.execute(stmt)
-        return res.scalar_one_or_none()
-
-    async def find_matching_staging_term(
-        self, term: str
-    ) -> HistoryDictionaryStaging | None:
-        """Find an existing pending staging term using normalized spelling, aliases, and similarity.
-
-        Uses the strict matcher, not the search-tolerant one — see
-        _build_strict_term_where."""
-        norm_term = normalize_uyghur_spelling(term)
-        stmt = (
-            select(HistoryDictionaryStaging)
-            .where(
-                HistoryDictionaryStaging.status == "pending",
-                _build_strict_term_where(HistoryDictionaryStaging.term, norm_term)
-                | (
-                    _sql_normalize_uyghur(
-                        HistoryDictionaryStaging.aliases.cast(Text)
-                    ).ilike(f"%{norm_term}%")
-                ),
-            )
-            .order_by(
-                func.similarity(
-                    _sql_normalize_uyghur(HistoryDictionaryStaging.term), norm_term
                 ).desc()
             )
             .limit(1)
@@ -543,18 +555,3 @@ class DictionaryRepository:
             setattr(entry, key, value)
         await self.session.flush()
         return entry
-
-    async def update_staging_term(
-        self, staging: HistoryDictionaryStaging, **fields: Any
-    ) -> HistoryDictionaryStaging:
-        """Apply field updates to an existing pending staging record."""
-        for key, value in fields.items():
-            setattr(staging, key, value)
-        await self.session.flush()
-        return staging
-
-    async def set_staging_status(
-        self, staging: HistoryDictionaryStaging, status: str
-    ) -> None:
-        staging.status = status
-        await self.session.flush()

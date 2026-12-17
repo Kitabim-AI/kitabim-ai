@@ -34,13 +34,14 @@ describe('ThemeContext', () => {
     });
   });
 
-  it('defaults to light theme', () => {
+  it('defaults to dark theme', () => {
     render(
       <ThemeProvider>
         <TestComponent />
       </ThemeProvider>
     );
-    expect(screen.getByTestId('theme-val').textContent).toBe('light');
+    expect(screen.getByTestId('theme-val').textContent).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
   it('sets theme to light and dark', () => {
@@ -49,15 +50,15 @@ describe('ThemeContext', () => {
         <TestComponent />
       </ThemeProvider>
     );
-    
-    fireEvent.click(screen.getByText('Set Dark'));
-    expect(screen.getByTestId('theme-val').textContent).toBe('dark');
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem('theme')).toBe('dark');
 
     fireEvent.click(screen.getByText('Set Light'));
     expect(screen.getByTestId('theme-val').textContent).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(localStorage.getItem('theme')).toBe('light');
+
+    fireEvent.click(screen.getByText('Set Dark'));
+    expect(screen.getByTestId('theme-val').textContent).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('theme')).toBe('dark');
   });
 });

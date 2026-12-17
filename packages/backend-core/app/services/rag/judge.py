@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from google.genai import types
 
 from app.core.prompts import RAG_JUDGE_PROMPT
-from app.llm.models import build_text_llm
+from app.llm.models import build_text_llm, chat_plumbing_thinking_config
 from app.utils.observability import log_json
 
 logger = logging.getLogger("app.services.rag.judge")
@@ -42,12 +42,21 @@ async def score_answer(
     usage isn't auto-attributed via the ContextVar the way it is for the
     reranker/agents — pass a dict via usage_out to read the token counts
     back (see rag_eval_job, which uses this to backfill judge_cost_usd)."""
-    prompt = RAG_JUDGE_PROMPT.format(question=question, context=context, answer=answer)
+    safe_q = (question or "").replace("</question>", "&lt;/question&gt;")
+    safe_c = (context or "").replace("</context>", "&lt;/context&gt;")
+    safe_a = (answer or "").replace("</answer>", "&lt;/answer&gt;")
+    prompt = RAG_JUDGE_PROMPT.format(question=safe_q, context=safe_c, answer=safe_a)
 
     llm = build_text_llm(model)
+    thinking_kwargs = chat_plumbing_thinking_config(model)
     res_text = await llm.ainvoke(
         prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            thinking_config=(
+                types.ThinkingConfig(**thinking_kwargs) if thinking_kwargs else None
+            ),
+        ),
         stage="judge",
         usage_out=usage_out,
     )

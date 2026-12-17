@@ -197,7 +197,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
       if (query) params.set('q', query);
       if (initialBookId) params.set('book_id', initialBookId);
       const paramStr = params.toString();
-      const res = await fetch(`/api/books/graph${paramStr ? `?${paramStr}` : ''}`);
+      const res = await authFetch(`/api/books/graph${paramStr ? `?${paramStr}` : ''}`);
       const graphData: GraphData = await res.json();
 
       // Color-code the nodes based on type
@@ -261,6 +261,18 @@ export const GraphView: React.FC<GraphViewProps> = ({
   useEffect(() => {
     fetchGraphData();
   }, []);
+
+  // Zoom in by default when graph data loads so node and relationship labels are immediately readable
+  useEffect(() => {
+    if (rawGraphData.nodes.length === 0) return;
+    const timer = setTimeout(() => {
+      if (fgRef.current) {
+        fgRef.current.centerAt(0, 0, 300);
+        fgRef.current.zoom(2.2, 400);
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [rawGraphData]);
 
   const navigateToEntity = async (entityId: string, entityName?: string) => {
     const normName = entityName ? entityName.trim().toLowerCase() : '';
@@ -1515,30 +1527,34 @@ export const GraphView: React.FC<GraphViewProps> = ({
             <button
               onClick={zoomIn}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title="Zoom In"
+              aria-label={t('graph.zoomIn')}
+              title={t('graph.zoomIn')}
             >
-              <ZoomIn size={18} />
+              <ZoomIn size={18} aria-hidden="true" />
             </button>
             <button
               onClick={zoomOut}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title="Zoom Out"
+              aria-label={t('graph.zoomOut')}
+              title={t('graph.zoomOut')}
             >
-              <ZoomOut size={18} />
+              <ZoomOut size={18} aria-hidden="true" />
             </button>
             <button
               onClick={resetZoom}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title="Reset View"
+              aria-label={t('graph.resetView')}
+              title={t('graph.resetView')}
             >
-              <Maximize2 size={18} />
+              <Maximize2 size={18} aria-hidden="true" />
             </button>
             <button
               onClick={() => setIsFullScreen(!isFullScreen)}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
-              title={isFullScreen ? t('graph.exitFullscreen') || 'Exit Fullscreen' : t('graph.enterFullscreen') || 'Fullscreen'}
+              aria-label={isFullScreen ? t('graph.exitFullscreen') : t('graph.enterFullscreen')}
+              title={isFullScreen ? t('graph.exitFullscreen') : t('graph.enterFullscreen')}
             >
-              {isFullScreen ? <Minimize size={18} /> : <Maximize size={18} />}
+              {isFullScreen ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
             </button>
           </div>
 

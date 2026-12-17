@@ -56,6 +56,7 @@ class UserPublic(BaseModel):
     display_name: str
     avatar_url: Optional[str] = None
     role: UserRole
+    provider: Optional[str] = None
     is_active: bool = True
     created_at: Optional[datetime] = None
     last_login_at: Optional[datetime] = None
@@ -70,6 +71,7 @@ class UserPublic(BaseModel):
             display_name=user.display_name,
             avatar_url=user.avatar_url,
             role=user.role,
+            provider=user.provider,
             is_active=user.is_active,
             created_at=user.created_at,
             last_login_at=user.last_login_at,

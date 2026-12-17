@@ -374,9 +374,10 @@ export const HomeView: React.FC = () => {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => { setLocalSearch(''); setSearchQuery(''); setHomeSearchText(''); }}
                 className="w-9 h-9 rounded-full flex items-center justify-center text-[#94a3b8] hover:text-[#0369a1] hover:bg-slate-100/50 transition-colors"
-                title="Clear"
+                aria-label={t('common.clear')}
+                title={t('common.clear')}
               >
-                <X size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={3} />
+                <X size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={3} aria-hidden="true" />
               </button>
             )}
 
@@ -491,9 +492,10 @@ export const HomeView: React.FC = () => {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handleBackspaceClick}
                   className="h-12 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-300 transition-all active:scale-95 cursor-pointer select-none"
-                  title="Backspace"
+                  aria-label={t('home.backspaceKey')}
+                  title={t('home.backspaceKey')}
                 >
-                  <Delete size={16} />
+                  <Delete size={16} aria-hidden="true" />
                 </button>
               </div>
               
@@ -526,8 +528,12 @@ export const HomeView: React.FC = () => {
           <QuestionRotator
             className="mt-8 sm:mt-10"
             isActive={view === 'home'}
-            onQuestionClick={(q) => {
-              chat.setChatInput(q);
+            onQuestionClick={(q, evalId) => {
+              if (chat.prepareSampleQuestion) {
+                chat.prepareSampleQuestion(q, evalId);
+              } else {
+                chat.setChatInput(q);
+              }
               setView('global-chat');
             }}
           />
@@ -547,7 +553,7 @@ export const HomeView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-x-3 sm:gap-x-8 gap-y-8 sm:gap-y-12 justify-items-center">
+            <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
               {books.map(book => (
                 <BookCard
                   key={book.id}

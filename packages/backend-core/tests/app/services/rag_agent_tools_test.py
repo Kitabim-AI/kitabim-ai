@@ -1283,3 +1283,158 @@ async def test_title_is_common_word_uses_cache():
     ):
         assert await agent_tools._title_is_common_word("قۇتادغۇبىلىك") is False
     mentioning.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "ئابدۇرېھىم ئۆتكۈرنىڭ «ئىز» ناملىق رومانى",
+        "ئابدۇرېھىم ئ\u200dۆتكۈرنىڭ «ئىز» ناملىق رومانىنىڭ باشلىنىشىدىكى شېئىرنىڭ تولۇق تېكىستى نېمە؟",
+        "«ئىز» دا قانداق ۋەقەلەر بولىدۇ؟",
+        "ئىز رومانىنىڭ باشلىنىشىدىكى شېئىر قايسى؟",
+    ],
+)
+async def test_explicitly_signaled_common_one_word_title_not_dropped(question):
+    """Common single-word titles like 'ئىز' must NOT be dropped when explicitly
+    signaled via quotes, a strong title indicator, or the book's author."""
+    from app.services.rag.agent import tools as agent_tools
+
+    book = {
+        "id": "5c60c5a06848",
+        "title": "ئىز",
+        "author": "ئابدۇرېھىم ئۆتكۈر",
+        "volume": None,
+    }
+    common_check = AsyncMock(return_value=True)
+    with (
+        patch.object(
+            agent_tools,
+            "find_books_by_title_in_question",
+            AsyncMock(return_value=[book]),
+        ),
+        patch.object(agent_tools, "_title_is_common_word", common_check),
+    ):
+        result = await agent_tools._run_find_books_by_title(
+            {"question": question}, _title_ctx()
+        )
+
+    assert len(result) == 1
+    assert result[0]["id"] == "5c60c5a06848"
+    common_check.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_find_books_by_title_fuzzy_fallback_handles_filler_suffix_and_zwj():
+    """Fallback matching in _run_find_books_by_title ignores bibliographic filler
+    words (ناملىق، رومانى), matches suffixed Uyghur author/title tokens (ئۆتكۈرنىڭ),
+    strips ZWJ, and does not falsely match prefix collisions like 'ئىزدىنىش'."""
+    from app.services.rag.agent import tools as agent_tools
+
+    ctx = _global_ctx()
+    res = MagicMock()
+    res.fetchall.return_value = [
+        ("5c60c5a06848", "ئىز", "ئابدۇرېھىم ئۆتكۈر", None),
+        ("376a0059097a", "ئويغانغان زېمىن", "ئابدۇرېھىم ئۆتكۈر", 1),
+        ("b9323a069c0e", "ئىزدىنىش", "زوردۇن سابىر", 1),
+        ("b508dd2437c9", "قانلىق ئىز", "مۇھەممەتئېلى ھېلىم", None),
+    ]
+    ctx.session.execute = AsyncMock(return_value=res)
+
+    with patch.object(
+        agent_tools, "find_books_by_title_in_question", AsyncMock(return_value=None)
+    ):
+        result = await agent_tools._run_find_books_by_title(
+            {"question": "ئابدۇرېھىم ئ\u200dۆتكۈرنىڭ «ئىز» ناملىق رومانى"}, ctx
+        )
+
+    assert [b["id"] for b in result] == ["5c60c5a06848"]
+
+
+@pytest.mark.asyncio
+async def test_execute_and_record_tool_returns_compact_digest_and_records_full_observation():
+    """ADK receives a compact, non-duplicated digest while ctx.tool_observations
+    preserves the full payload for context grading and answer synthesis."""
+    from app.services.rag.agent.tools import (
+        _compact_tool_response_for_agent,
+        _execute_and_record_tool,
+    )
+
+    ctx = MagicMock()
+    ctx.tool_observations = []
+    tool_ctx = MagicMock()
+    tool_ctx.state = {"query_context": ctx, "observations": []}
+
+    big_summary = "ئۇزۇن مەزمۇن " * 500
+    full_summary_res = {
+        "ok": True,
+        "found_count": 1,
+        "context": f"[BookID: b1, Book: قىيامەت, SUMMARY]\n{big_summary}",
+        "summaries": [
+            {
+                "book_id": "b1",
+                "title": "قىيامەت",
+                "author": "چىنگىز ئايتماتوۋ",
+                "volume": None,
+                "summary": big_summary,
+            }
+        ],
+    }
+
+    with patch(
+        "app.services.rag.agent.tools._dispatch_tool_with_retry",
+        AsyncMock(return_value=full_summary_res),
+    ):
+        agent_digest = await _execute_and_record_tool(
+            tool_ctx, "get_book_summary", {"book_ids": ["b1"]}
+        )
+
+    # ADK gets compact metadata + short preview (no 2x full summary duplication)
+    assert agent_digest["ok"] is True
+    assert agent_digest["found_count"] == 1
+    assert agent_digest["books"] == [
+        {
+            "book_id": "b1",
+            "title": "قىيامەت",
+            "author": "چىنگىز ئايتماتوۋ",
+            "volume": None,
+        }
+    ]
+    assert len(agent_digest["summary_preview"]) <= 400
+    assert "summaries" not in agent_digest
+    assert "context" not in agent_digest
+
+    # Full payload is preserved verbatim on ctx.tool_observations for Answer Agent
+    assert len(ctx.tool_observations) == 1
+    assert ctx.tool_observations[0]["tool"] == "get_book_summary"
+    assert ctx.tool_observations[0]["result"] is full_summary_res
+
+    # Chunk search compaction keeps found_count, top_score, matched_books, and top 8 snippets
+    chunks_res = {
+        "ok": True,
+        "found_count": 12,
+        "chunks": [
+            {
+                "book_id": f"book-{i % 2}",
+                "title": "ئانا يۇرت",
+                "author": "زوردۇن سابىر",
+                "volume": 1,
+                "page": i + 1,
+                "score": round(0.8 - i * 0.02, 4),
+                "text": "پ" * 1500,
+            }
+            for i in range(12)
+        ],
+    }
+    chunk_digest = _compact_tool_response_for_agent("search_chunks", chunks_res)
+    assert chunk_digest["found_count"] == 12
+    assert chunk_digest["top_score"] == 0.8
+    assert chunk_digest["saturated"] is True
+    assert len(chunk_digest["matched_books"]) == 2
+    assert len(chunk_digest["top_passages_preview"]) == 8
+    assert all(
+        len(p["snippet"]) == 350 for p in chunk_digest["top_passages_preview"][:5]
+    )
+    assert all(
+        len(p["snippet"]) == 180 for p in chunk_digest["top_passages_preview"][5:]
+    )

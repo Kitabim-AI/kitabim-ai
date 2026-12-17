@@ -2,11 +2,12 @@
  * Admin Questions Panel — shows all RAG questions with a home-page visibility toggle.
  */
 
-import { AlertCircle, BookOpen, Globe, Loader, MessageSquare, RefreshCw, Search, X } from 'lucide-react';
+import { AlertCircle, BookOpen, Globe, Loader, MessageSquare, RefreshCw, Search, Volume2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { authFetch } from '../../services/authService';
 import { formatAnswerCost } from '../../utils/costUtils';
+import { formatLocalizedDateTime } from '../../utils/dateUtils';
 import { QuestionDetailModal } from './QuestionDetailModal';
 
 const PAGE_SIZE = 25;
@@ -32,6 +33,8 @@ interface RagQuestion {
   inputTokens?: number;
   outputTokens?: number;
   costUsd?: number;
+  hasCachedAudio?: boolean;
+  ttsDurationSec?: number | null;
 }
 
 interface QuestionsPage {
@@ -41,19 +44,8 @@ interface QuestionsPage {
   limit: number;
 }
 
-function formatDate(iso: string) {
-  const d = new Date(iso);
-  return d.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 export function AdminQuestions() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [questions, setQuestions] = useState<RagQuestion[]>([]);
   const [total, setTotal] = useState(0);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -259,15 +251,26 @@ export function AdminQuestions() {
                     {/* Question text */}
                     <td className="px-2.5 sm:px-6 py-4 md:py-6">
                       <div className="flex items-start gap-2.5">
-                        <div
-                          title={q.isGlobal ? t('admin.questions.scopeGlobal') : t('admin.questions.scopeBook')}
-                          className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
-                            q.isGlobal
-                              ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400'
-                              : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {q.isGlobal ? <Globe size={14} /> : <BookOpen size={14} />}
+                        <div className="flex flex-col items-center gap-1 shrink-0 mt-0.5">
+                          <div
+                            title={q.isGlobal ? t('admin.questions.scopeGlobal') : t('admin.questions.scopeBook')}
+                            className={`p-1.5 rounded-lg ${
+                              q.isGlobal
+                                ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {q.isGlobal ? <Globe size={14} /> : <BookOpen size={14} />}
+                          </div>
+                          {q.hasCachedAudio && (
+                            <div
+                              title={t('chat.tts.listen')}
+                              data-testid="admin-question-has-audio"
+                              className="p-1 rounded-md bg-sky-50 dark:bg-sky-950/40 text-[#0369a1] dark:text-[#38bdf8]"
+                            >
+                              <Volume2 size={12} />
+                            </div>
+                          )}
                         </div>
                         <div
                           className="flex-1 min-w-0 flex flex-col gap-1 text-right cursor-pointer group/title"
@@ -313,9 +316,23 @@ export function AdminQuestions() {
                     {/* User feedback */}
                     <td className="hidden lg:table-cell px-3 md:px-6 py-4 md:py-6 text-center text-[15px] md:text-[16px]">
                       {q.userFeedback === 'positive' ? (
-                        <span title="Positive" className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/50 shadow-sm">👍</span>
+                        <span
+                          role="img"
+                          aria-label={t('admin.questions.feedbackPositive')}
+                          title={t('admin.questions.feedbackPositive')}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/50 shadow-sm"
+                        >
+                          👍
+                        </span>
                       ) : q.userFeedback === 'negative' ? (
-                        <span title="Negative" className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-50 dark:bg-red-950/30 text-red-650 dark:text-red-400 border border-red-100 dark:border-red-900/50 shadow-sm">👎</span>
+                        <span
+                          role="img"
+                          aria-label={t('admin.questions.feedbackNegative')}
+                          title={t('admin.questions.feedbackNegative')}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-red-50 dark:bg-red-950/30 text-red-650 dark:text-red-400 border border-red-100 dark:border-red-900/50 shadow-sm"
+                        >
+                          👎
+                        </span>
                       ) : (
                         <span className="text-slate-300 dark:text-slate-650">—</span>
                       )}
@@ -364,8 +381,8 @@ export function AdminQuestions() {
                     </td>
 
                     {/* Date */}
-                    <td className="hidden lg:table-cell px-3 md:px-6 py-4 md:py-6 text-center text-xs md:text-sm text-slate-500 dark:text-slate-400 font-normal whitespace-nowrap">
-                      {formatDate(q.ts)}
+                    <td className="hidden lg:table-cell px-3 md:px-6 py-4 md:py-6 text-center text-xs md:text-sm text-slate-500 dark:text-slate-400 font-normal whitespace-nowrap" dir="ltr">
+                      {formatLocalizedDateTime(q.ts, language)}
                     </td>
 
                     {/* Toggle */}

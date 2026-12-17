@@ -6,22 +6,6 @@ set -e
 
 COMPONENT=${1:-all}
 
-# Auto-generate secure App ID for all/full deployments
-if [ "$COMPONENT" = "all" ]; then
-  NEW_APP_ID=$(openssl rand -hex 16)
-  echo "🔐 Rotating App ID: $NEW_APP_ID"
-  
-  # Update local .env — SECURITY_APP_ID is used by backend, worker, and frontend build args
-  if [ -f .env ]; then
-    if grep -q "^SECURITY_APP_ID=" .env; then
-      sed -i.bak "s/^SECURITY_APP_ID=.*/SECURITY_APP_ID=$NEW_APP_ID/" .env
-    else
-      echo "SECURITY_APP_ID=$NEW_APP_ID" >> .env
-    fi
-    rm -f .env.bak
-  fi
-fi
-
 rebuild_component() {
   local comp=$1
   echo "🔨 Rebuilding $comp..."

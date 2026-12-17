@@ -11,6 +11,7 @@ logger = logging.getLogger("kitabim_ocr_client.engine.dictionary")
 
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "kitabim-ocr"
 WORDS_CACHE_FILE = DEFAULT_CACHE_DIR / "words_dict.txt"
+PROTECTED_WORDS_CACHE_FILE = DEFAULT_CACHE_DIR / "protected_words.txt"
 CACHE_TTL_SECONDS = 7 * 86400  # 7 days
 # The full words bundle (~1.5M words) routinely takes longer than 15s.
 FETCH_TIMEOUT_SECONDS = 120.0
@@ -19,6 +20,7 @@ FETCH_TIMEOUT_SECONDS = 120.0
 FETCH_RETRY_SECONDS = 300
 
 _MEMORY_WORDS: set[str] | None = None
+_MEMORY_PROTECTED_WORDS: set[str] | None = None
 _LAST_FAILED_FETCH: float | None = None
 
 
@@ -26,6 +28,12 @@ def get_default_words_cache_path() -> Path:
     cache_dir = os.environ.get("KITABIM_CACHE_DIR")
     if cache_dir:
         return Path(cache_dir).expanduser() / "words_dict.txt"
+    if not WORDS_CACHE_FILE.exists():
+        putuk_dir = os.environ.get("KITABIM_PUTUK_MODEL_DIR")
+        if putuk_dir:
+            cand = Path(putuk_dir).expanduser() / "words_dict.txt"
+            if cand.exists():
+                return cand
     return WORDS_CACHE_FILE
 
 
@@ -46,10 +54,34 @@ def fetch_and_cache_words(
         url = f"{raw_base}/api/dictionary/words-bundle"
 
     logger.info("Fetching words bundle from %s...", url)
-    headers = {}
+    headers: dict[str, str] = {}
+    cli_key = os.environ.get("KITABIM_CLI_KEY")
+    if cli_key:
+        headers["X-Kitabim-CLI-Key"] = cli_key.strip()
     app_id = os.environ.get("SECURITY_APP_ID")
     if app_id:
         headers["X-Kitabim-App-Id"] = app_id
+
+    if "X-Kitabim-CLI-Key" not in headers:
+        try:
+            from kitabim_client.auth import get_valid_token, read_valid_cached_token
+
+            raw_token_path = os.environ.get("KITABIM_TOKEN_PATH", "").strip()
+            token_cfg = (
+                Path(raw_token_path).expanduser()
+                if raw_token_path
+                else (Path.home() / ".config" / "kitabim-ocr-client" / "token.json")
+            )
+            api_base = url.rsplit("/dictionary/words-bundle", 1)[0]
+            tok = read_valid_cached_token(token_cfg)
+            if not tok and token_cfg.exists():
+                tok = get_valid_token(api_base, token_cfg, headless=True)
+            if tok:
+                headers["Authorization"] = f"Bearer {tok}"
+        except Exception as exc:
+            logger.debug(
+                "Proceeding without cached Bearer token for words-bundle: %s", exc
+            )
 
     response = httpx.get(url, headers=headers, timeout=timeout, follow_redirects=True)
     if response.status_code != 200:
@@ -135,4 +167,42 @@ def get_valid_words(
             FETCH_RETRY_SECONDS,
         )
         _LAST_FAILED_FETCH = time.time()
+        return set()
+
+
+def load_cached_protected_words(cache_path: Path | None = None) -> set[str]:
+    """Load optional protected names & historical terms from local cache file."""
+    global _MEMORY_PROTECTED_WORDS
+    if cache_path is None and _MEMORY_PROTECTED_WORDS is not None:
+        return _MEMORY_PROTECTED_WORDS
+
+    dest = cache_path
+    if dest is None:
+        cache_dir = os.environ.get("KITABIM_CACHE_DIR")
+        if cache_dir:
+            dest = Path(cache_dir).expanduser() / "protected_words.txt"
+        elif PROTECTED_WORDS_CACHE_FILE.is_file():
+            dest = PROTECTED_WORDS_CACHE_FILE
+        else:
+            putuk_dir = os.environ.get("KITABIM_PUTUK_MODEL_DIR")
+            dest = (
+                Path(putuk_dir).expanduser() / "protected_words.txt"
+                if putuk_dir
+                else PROTECTED_WORDS_CACHE_FILE
+            )
+    if not dest.is_file():
+        if cache_path is None:
+            _MEMORY_PROTECTED_WORDS = set()
+        return set()
+    try:
+        items = {
+            ln.strip()
+            for ln in dest.read_text(encoding="utf-8").splitlines()
+            if ln.strip()
+        }
+        if cache_path is None:
+            _MEMORY_PROTECTED_WORDS = items
+        return items
+    except Exception as exc:
+        logger.warning("Failed to read protected words cache at %s: %s", dest, exc)
         return set()

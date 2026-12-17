@@ -55,9 +55,6 @@ class Settings:
 
     # Parallel Processing
     max_parallel_spell_check: int = int(os.getenv("MAX_PARALLEL_SPELL_CHECK", "6"))
-    max_parallel_llm_spell_check: int = int(
-        os.getenv("MAX_PARALLEL_LLM_SPELL_CHECK", "6")
-    )
     max_concurrent_spell_check_books: int = int(
         os.getenv("MAX_CONCURRENT_SPELL_CHECK_BOOKS", "3")
     )
@@ -92,9 +89,9 @@ class Settings:
     # their footnotes) are atomic and never split below the embedding-safety
     # ceiling, so a large paragraph yields one large chunk while multi-paragraph
     # regions yield several smaller ones. chunk_min_size folds away tiny chunks.
-    chunk_size: int = int(os.getenv("CHUNK_SIZE", "1000"))
-    chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "150"))
-    chunk_min_size: int = int(os.getenv("CHUNK_MIN_SIZE", "300"))
+    chunk_size: int = int(os.getenv("CHUNK_SIZE", "1500"))
+    chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "200"))
+    chunk_min_size: int = int(os.getenv("CHUNK_MIN_SIZE", "350"))
 
     # Logging
     log_level: str = os.getenv("LOG_LEVEL", "WARNING")  # DEBUG, INFO, WARNING, ERROR
@@ -111,6 +108,7 @@ class Settings:
     gemini_text_rpm: int = int(os.getenv("GEMINI_TEXT_RPM", "10"))
     gemini_ocr_rpm: int = int(os.getenv("GEMINI_OCR_RPM", "30"))
     gemini_embed_rpm: int = int(os.getenv("GEMINI_EMBED_RPM", "100"))
+    gemini_tts_rpm: int = int(os.getenv("GEMINI_TTS_RPM", "15"))
 
     # Queue / Workers
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
@@ -138,6 +136,7 @@ class Settings:
 
     # Google OAuth
     google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    ios_google_client_id: str = os.getenv("IOS_GOOGLE_CLIENT_ID", "")
     google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
     google_redirect_uri: str = os.getenv(
         "GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback"
@@ -239,6 +238,26 @@ class Settings:
     security_app_id: str = os.getenv("SECURITY_APP_ID", "")
     operator_token: str = os.getenv("OPERATOR_TOKEN", "")
 
+    # Multi-Client Attestation & CLI Worker Auth
+    apple_team_id: str = os.getenv("APPLE_TEAM_ID", "").strip()
+    ios_bundle_id: str = os.getenv("IOS_BUNDLE_ID", "ai.kitabim.app").strip()
+    ios_allow_sandbox_attest: bool = os.getenv(
+        "IOS_ALLOW_SANDBOX_ATTEST", "false"
+    ).strip().lower() in ("true", "1", "yes")
+    ios_attest_debug_token: str = os.getenv("IOS_ATTEST_DEBUG_TOKEN", "").strip()
+    client_attest_token_expire_minutes: int = int(
+        os.getenv("CLIENT_ATTEST_TOKEN_EXPIRE_MINUTES", "30")
+    )
+    cli_api_keys: str = os.getenv("CLI_API_KEYS", "")
+    ocr_lease_ttl_seconds: int = int(os.getenv("OCR_LEASE_TTL_SECONDS", "1800"))
+    turnstile_site_key: str = os.getenv("TURNSTILE_SITE_KEY", "").strip()
+    turnstile_secret_key: str = os.getenv("TURNSTILE_SECRET_KEY", "").strip()
+
+    trusted_proxy_hosts: str = os.getenv(
+        "TRUSTED_PROXY_HOSTS",
+        "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
+    )
+
     # Providers
     embedding_provider: str = os.getenv("EMBEDDING_PROVIDER", "gemini")
     llm_provider: str = os.getenv("LLM_PROVIDER", "gemini")
@@ -259,9 +278,31 @@ class Settings:
 
         object.__setattr__(self, "_jwt_secrets_cache", secrets_map)
 
+        # Parse named CLI worker keys ("worker_a:secret1,worker_b:secret2" or bare "secret")
+        cli_pairs: list[tuple[str, str]] = []
+        if self.cli_api_keys:
+            for idx, entry in enumerate(self.cli_api_keys.split(","), start=1):
+                raw = entry.strip()
+                if not raw:
+                    continue
+                if ":" in raw:
+                    w_name, w_secret = raw.split(":", 1)
+                    w_name = w_name.strip()
+                    w_secret = w_secret.strip()
+                else:
+                    w_name = f"worker-{idx}"
+                    w_secret = raw
+                if w_name and w_secret:
+                    cli_pairs.append((w_name, w_secret))
+        object.__setattr__(self, "_cli_api_key_pairs", tuple(cli_pairs))
+
     @property
     def jwt_secrets(self) -> dict[str, str]:
         return self._jwt_secrets_cache
+
+    @property
+    def cli_api_key_pairs(self) -> tuple[tuple[str, str], ...]:
+        return self._cli_api_key_pairs
 
 
 settings = Settings()

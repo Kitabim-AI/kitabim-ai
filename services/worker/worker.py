@@ -14,6 +14,7 @@ Cron schedule:
   auto_correct_scanner daily at 3AM — apply auto-corrections in bulk
   stale_watchdog       every 30 min — reset in_progress pages past timeout → idle
   summary_scanner      every 5 min  — backfill/retry book_summaries for ready books
+  batch_summary_poller every 1 min  — poll active Gemini Batch API summary jobs + ingest
   graph_scanner        every 5 min  — backfill/retry book knowledge graphs for ready books
                                       (NOTE: written but not registered below — extraction
                                       is manual-only per reprocess_graph, see design v2 §3)
@@ -33,6 +34,7 @@ from app.utils.observability import track_request_id, log_json
 from scanners.gcs_discovery_scanner import run_gcs_discovery_scanner
 from scanners.pipeline_driver import run_pipeline_driver
 from scanners.ocr_scanner import run_ocr_scanner
+from scanners.structure_scanner import run_structure_scanner
 from scanners.chunking_scanner import run_chunking_scanner
 from scanners.embedding_scanner import run_embedding_scanner
 from scanners.spell_check_scanner import run_spell_check_scanner
@@ -45,22 +47,21 @@ from scanners.batch_ocr_poller_scanner import run_batch_ocr_poller_scanner
 from scanners.batch_embedding_poller_scanner import (
     run_batch_embedding_poller_scanner,
 )
-from scanners.batch_history_poller_scanner import run_batch_history_poller_scanner
-from scanners.batch_llm_spell_check_poller_scanner import (
-    run_batch_llm_spell_check_poller_scanner,
+from scanners.batch_summary_poller_scanner import (
+    run_batch_summary_poller_scanner,
 )
 from scanners.graph_resolution_scanner import run_graph_resolution_scanner
 from jobs.ocr_job import ocr_job
+from jobs.structure_job import structure_job
 from jobs.chunking_job import chunking_job
 from jobs.embedding_job import embedding_job
 from jobs.spell_check_job import spell_check_job
-from jobs.llm_spell_check_job import llm_spell_check_job
 from jobs.summary_job import summary_job
 from jobs.auto_correct_job import auto_correct_job
+from jobs.book_auto_correct_job import book_auto_correct_job
 from jobs.knowledge_graph_job import knowledge_graph_job
 from jobs.graph_resolution_job import graph_resolution_job
 from jobs.rag_eval_job import rag_eval_job
-from jobs.history_extraction_job import extract_book_history_terms_task
 
 
 class WorkerSettings:
@@ -68,16 +69,16 @@ class WorkerSettings:
 
     functions = [
         ocr_job,
+        structure_job,
         chunking_job,
         embedding_job,
         spell_check_job,
-        llm_spell_check_job,
         summary_job,
         auto_correct_job,
+        book_auto_correct_job,
         knowledge_graph_job,
         graph_resolution_job,
         rag_eval_job,
-        extract_book_history_terms_task,
     ]
 
     # Build cron jobs list conditionally based on feature flags
@@ -90,16 +91,16 @@ class WorkerSettings:
         cron(run_pipeline_driver, run_at_startup=True),
         cron(run_ocr_scanner),
         cron(run_batch_ocr_poller_scanner),
+        cron(run_structure_scanner),
         cron(run_chunking_scanner),
         cron(run_embedding_scanner),
         cron(run_batch_embedding_poller_scanner),
         cron(run_spell_check_scanner),
-        cron(run_batch_history_poller_scanner),
-        cron(run_batch_llm_spell_check_poller_scanner),
         cron(run_stale_watchdog, minute={0, 30}),
         cron(
             run_summary_scanner, minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55}
         ),
+        cron(run_batch_summary_poller_scanner),
         cron(
             run_graph_resolution_scanner,
             minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
@@ -110,6 +111,7 @@ class WorkerSettings:
 
     max_jobs = settings.queue_max_jobs
     job_timeout = settings.queue_job_timeout
+    keep_result = 0
     on_startup = worker_startup
     on_shutdown = worker_shutdown
 

@@ -19,6 +19,107 @@ interface UserRowProps {
   isOwnRecord: boolean;
 }
 
+const ProviderBadge: React.FC<{ provider?: string | null; size?: 'sm' | 'md'; unknownLabel: string }> = ({
+  provider,
+  size = 'md',
+  unknownLabel,
+}) => {
+  const normalized = (provider || '').trim().toLowerCase();
+  const boxClass = size === 'sm' ? 'w-5 h-5 rounded-md' : 'w-8 h-8 rounded-xl';
+  const iconPx = size === 'sm' ? 12 : 16;
+
+  if (normalized === 'google') {
+    return (
+      <span
+        role="img"
+        aria-label="Google"
+        title="Google"
+        className={`inline-flex items-center justify-center ${boxClass} bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-sm shrink-0`}
+      >
+        <svg width={iconPx} height={iconPx} viewBox="0 0 18 18" aria-hidden="true">
+          <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z" />
+          <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 009 18z" />
+          <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 013.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 000 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" />
+          <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 00.957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (normalized === 'facebook') {
+    return (
+      <span
+        role="img"
+        aria-label="Facebook"
+        title="Facebook"
+        className={`inline-flex items-center justify-center ${boxClass} bg-[#1877F2] text-white shadow-sm shrink-0`}
+      >
+        <svg width={iconPx} height={iconPx} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (normalized === 'apple') {
+    return (
+      <span
+        role="img"
+        aria-label="Apple"
+        title="Apple"
+        className={`inline-flex items-center justify-center ${boxClass} bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm shrink-0`}
+      >
+        <svg width={iconPx} height={iconPx} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (normalized === 'twitter' || normalized === 'x') {
+    return (
+      <span
+        role="img"
+        aria-label="X (Twitter)"
+        title="X (Twitter)"
+        className={`inline-flex items-center justify-center ${boxClass} bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm shrink-0`}
+      >
+        <svg width={iconPx - 2} height={iconPx - 2} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (normalized === 'instagram') {
+    return (
+      <span
+        role="img"
+        aria-label="Instagram"
+        title="Instagram"
+        className={`inline-flex items-center justify-center ${boxClass} bg-gradient-to-tr from-[#f9ce34] via-[#ee2a7b] to-[#6228d7] text-white shadow-sm shrink-0`}
+      >
+        <svg width={iconPx} height={iconPx} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+          <circle cx="12" cy="12" r="4" />
+          <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      role="img"
+      aria-label={provider || unknownLabel}
+      title={provider || unknownLabel}
+      className={`inline-flex items-center justify-center ${boxClass} bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-[11px] font-medium uppercase shrink-0`}
+    >
+      {normalized ? normalized.slice(0, 2) : '—'}
+    </span>
+  );
+};
+
 const UserRow: React.FC<UserRowProps> = ({
   user,
   isEditing,
@@ -71,8 +172,9 @@ const UserRow: React.FC<UserRowProps> = ({
             <div className="font-normal text-[#1a1a1a] dark:text-slate-100 text-[14px] md:text-[16px] lg:text-[18px]">{user.display_name}</div>
             <div className="text-[11px] md:text-[13px] font-normal text-[#94a3b8] dark:text-slate-400 uppercase truncate max-w-[150px] md:max-w-none">{user.email}</div>
 
-            {/* Mobile Role & Status Section */}
+            {/* Mobile Provider, Role & Status Section */}
             <div className="flex lg:hidden items-center gap-2 mt-1.5 flex-wrap">
+              <ProviderBadge provider={user.provider} size="sm" unknownLabel={t('admin.users.unknown')} />
               <div className="relative">
                 {isEditing ? (
                   <button
@@ -148,6 +250,10 @@ const UserRow: React.FC<UserRowProps> = ({
             </div>
           </div>
         </div>
+      </td>
+
+      <td className="hidden lg:table-cell px-4 md:px-6 py-3 md:py-5 text-center">
+        <ProviderBadge provider={user.provider} unknownLabel={t('admin.users.unknown')} />
       </td>
 
       <td className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5">
@@ -497,8 +603,9 @@ export function UserManagementPanel() {
           <table className="w-full text-right lg:min-w-[700px]" dir="rtl">
             <thead>
               <tr className="bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 text-[12px] md:text-[14px] lg:text-[16px] font-normal text-[#0369a1] dark:text-[#38bdf8] uppercase border-b border-[#0369a1]/10 dark:border-slate-800">
-                <th className="px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.user')}</th>
-                <th className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">
+                <th scope="col" className="px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.user')}</th>
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-6 py-3 md:py-5 text-center font-normal">{t('admin.users.provider')}</th>
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">
                   <div className="flex items-center gap-1 md:gap-2 relative">
                     {t('admin.users.role')}
                     <button
@@ -536,7 +643,7 @@ export function UserManagementPanel() {
                     )}
                   </div>
                 </th>
-                <th className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">
                   <div className="flex items-center gap-1 md:gap-2 relative">
                     {t('admin.users.status')}
                     <button
@@ -573,21 +680,21 @@ export function UserManagementPanel() {
                     )}
                   </div>
                 </th>
-                <th className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.joinedDate')}</th>
-                <th className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.lastLogin')}</th>
-                <th className="px-4 md:px-8 py-3 md:py-5 text-left font-normal">{t('admin.table.actions')}</th>
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.joinedDate')}</th>
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.lastLogin')}</th>
+                <th scope="col" className="px-4 md:px-8 py-3 md:py-5 text-left font-normal">{t('admin.table.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#0369a1]/5 dark:divide-slate-800/30">
               {isLoading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-20 text-center">
+                  <td colSpan={7} className="py-20 text-center">
                     <div className="w-10 h-10 border-4 border-[#0369a1]/5 dark:border-[#38bdf8]/5 border-t-[#0369a1] dark:border-t-[#38bdf8] rounded-full animate-spin mx-auto text-[#0369a1] dark:text-[#38bdf8]"></div>
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-20 text-center font-bold text-[#94a3b8] dark:text-slate-500">{t('admin.users.notFound')}</td>
+                  <td colSpan={7} className="py-20 text-center font-bold text-[#94a3b8] dark:text-slate-500">{t('admin.users.notFound')}</td>
                 </tr>
               ) : (
                 users.map((user) => (

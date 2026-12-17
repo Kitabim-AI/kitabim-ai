@@ -75,7 +75,14 @@
     "visibilityUpdated": "Book made {{visibility}}.",
     "retryStartedSuccess": "{{count}} page(s) retry started.",
     "reprocessStarted": "Reprocessing started.",
-    "enterContent": "Enter content..."
+    "autoCorrectStarted": "Book auto-correction started.",
+    "enterContent": "Enter content...",
+    "ok": "OK",
+    "clearFilter": "Clear search",
+    "noResults": "No results found",
+    "retryFailedError": "Failed to retry failed pages.",
+    "suspended": "Suspended",
+    "untitled": "Untitled Book"
   },
   "book": {
     "volume": "Volume {{volume}}",
@@ -175,7 +182,8 @@
       "known": "\"{{word}}\" is spelled correctly.",
       "unknown": "\"{{word}}\" was not found in the spelling word list.",
       "suggestions": "Similar spellings"
-    }
+    },
+    "backspaceKey": "Backspace"
   },
   "library": {
     "title": "Public Library",
@@ -193,9 +201,78 @@
     "loadingMore": "Loading more books...",
     "searchPlaceholder": "Search books...",
     "tabs": {
+      "discover": "Discover",
       "allBooks": "All Books",
       "reading": "Reading History",
       "bookmarks": "Bookmarks"
+    },
+    "showcase": {
+      "featuredBadge": "Featured Masterpiece",
+      "topRankBadge": "#{{rank}} in Most Viewed",
+      "readNow": "Read Now",
+      "askAi": "Ask Zérekchaq AI",
+      "moreInfo": "AI Summary",
+      "pauseCarousel": "Pause spotlight",
+      "playCarousel": "Play spotlight",
+      "addBookmark": "Save Bookmark",
+      "bookmarked": "Bookmarked",
+      "newBadge": "NEW",
+      "addedToday": "Today",
+      "addedYesterday": "Yesterday",
+      "addedDaysAgo": "{{days}}d ago",
+      "readTimeHours": "~{{hours}} hr read",
+      "viewsCount": "{{count}} views",
+      "seeAll": "See All",
+      "backToDiscover": "Back to Discover",
+      "filterByCategory": "Categories",
+      "browseCategories": "Browse All Categories",
+      "searchCategoriesPlaceholder": "Search categories...",
+      "sortCategoriesCount": "Most Books",
+      "sortCategoriesAlpha": "A–Z",
+      "noCategoriesFound": "No matching categories found",
+      "allCategories": "All",
+      "searchInLibrary": "Filter library by title or author...",
+      "sortBy": "Sort:",
+      "sortNewest": "Recently Added",
+      "sortMostViewed": "Most Viewed",
+      "sortShortest": "Shortest First",
+      "sortTitle": "Title (A–Z)",
+      "previousSlide": "Previous",
+      "nextSlide": "Next",
+      "slidePosition": "{{current}} of {{total}}",
+      "continueReadingTitle": "Continue Reading",
+      "continueReadingSub": "Pick up right on the exact page where you left off",
+      "resumeAtPage": "Resume p. {{page}}",
+      "pageProgress": "Page {{current}} of {{total}} ({{pct}}%)",
+      "mostViewedTitle": "Top 10 Most Viewed",
+      "mostViewedSub": "The most-read classics and historical works in Kitabim.AI",
+      "recentlyAddedTitle": "Recently Added",
+      "recentlyAddedSub": "Freshly digitized, spell-checked, and AI-indexed arrivals",
+      "aiTrendingTitle": "Trending in Zérekchaq AI",
+      "aiTrendingSub": "Books sparking the most reader questions and grounded citations",
+      "aiQuestionsCount": "{{count}} questions",
+      "askThisQuestion": "Ask Zérekchaq",
+      "collectionsTitle": "Multi-Volume Series & Author Collections",
+      "collectionsSub": "Complete multi-volume sets and prolific author anthologies",
+      "seriesBadge": "{{count}}-Volume Series",
+      "authorCollectionBadge": "{{count}} Works",
+      "exploreCollection": "View Collection",
+      "categoryRowSub": "Most popular titles in {{category}} ({{count}} books)",
+      "quickReadsTitle": "Short Weekend Reads",
+      "quickReadsSub": "Concise works under 200 pages you can finish in one or two sittings",
+      "modalSummaryTab": "AI Summary",
+      "modalAskTab": "Ask Zérekchaq",
+      "modalGraphTab": "Knowledge Graph & Similar",
+      "modalAskHint": "Ask Zérekchaq AI a question grounded directly in this book:",
+      "modalAskPlaceholder": "e.g., What are the main arguments and historical context?",
+      "modalOpenBookChat": "Open in Reader & Ask",
+      "modalSamplePrompts": "Suggested questions:",
+      "modalSampleQ1": "What is the main theme and structure of this book?",
+      "modalSampleQ2": "What are the most important historical or scholarly takeaways?",
+      "modalSampleQ3": "Summarize the author's core perspective.",
+      "modalGraphEntities": "Connected Entities in Kitabim Knowledge Graph",
+      "modalNoGraphEntities": "No knowledge graph entities extracted for this book yet.",
+      "modalSimilarBooks": "More Like This"
     },
     "readingHistory": {
       "searchPlaceholder": "Search reading history...",
@@ -220,6 +297,7 @@
     "category": "Category",
     "pipeline": {
       "ocr": "OCR",
+      "structure": "Structure",
       "chunking": "Chunking",
       "embedding": "Embedding",
       "spell_check": "Spell check",
@@ -275,6 +353,20 @@
     "donate": "Donate",
     "donateTooltip": "Support Kitabim to keep the service free and running",
     "costTooltip": "AI model cost spent on this answer",
+    "costBreakdownTooltip": "Chat: {chatCost} + Voice: {ttsCost}",
+    "tts": {
+      "listen": "Listen to answer",
+      "play": "Play",
+      "pause": "Pause",
+      "close": "Close audio player",
+      "speed": "Playback speed",
+      "seek": "Seek audio",
+      "generating": "Preparing audio...",
+      "streaming": "Playing audio...",
+      "playerLabel": "Answer audio player",
+      "truncatedNotice": "This long answer was truncated for audio playback.",
+      "errorGeneric": "Failed to play audio. Please try again."
+    },
     "referenceTitle": "Reference Content",
     "bookSummary": "Book Summary",
     "noContentFound": "No content found.",
@@ -321,6 +413,8 @@
     "close": "Close",
     "fontSize": "Font Size",
     "editBook": "Edit Book",
+    "inspectChunks": "Chunks",
+    "inspectChunksTitle": "Inspect Chunks",
     "editPage": "Edit Page",
     "reprocessPage": "Reprocess Page",
     "loadFullDocument": "Load Full Document",
@@ -349,9 +443,6 @@
     "unmarkAsToc": "Unmark as ToC",
     "markAsTocTitle": "Mark this page as a Table of Contents page",
     "unmarkAsTocTitle": "Remove Table of Contents flag from this page",
-    "llmSpellCheck": "LLM Check",
-    "llmSpellCheckTitle": "Run LLM-based spell check on this page",
-    "llmSpellCheckRunning": "Checking spelling with AI…",
     "reprocess": {
       "title": "Reprocess Page",
       "message": "This page has your edits. Reprocessing will lose them. Are you sure?",
@@ -359,7 +450,8 @@
     },
     "guestLimitTitle": "Sign in or register to keep reading",
     "guestLimitDesc": "Guest users can only read the first 20 pages. Sign in or create a free account to read all pages and enjoy full features.",
-    "guestLimitNotification": "Guest users can only read the first 20 pages. Please sign in or register."
+    "guestLimitNotification": "Guest users can only read the first 20 pages. Please sign in or register.",
+    "exitFullscreen": "Exit fullscreen"
   },
   "admin": {
     "title": "Administration",
@@ -372,44 +464,6 @@
     "rulesLabel": "Auto-Correction",
     "dictionaryLabel": "Dictionary",
     "systemConfigLabel": "System Config",
-    "historyStagingLabel": "History Term Staging",
-    "historyStagingQueue": "History Term Staging Queue",
-    "historyStagingDesc": "Review and approve AI-extracted historical terms (sorted by significance score)",
-    "historyStagingLoadError": "Failed to load the staging queue.",
-    "historyStagingActionError": "The action failed.",
-    "historyExtractionStarted": "History term extraction task has been started.",
-    "historyFactsActive": "Facts",
-    "historyFactsRejected": "Rejected facts",
-    "historyFactsShowRejected": "Show rejected",
-    "historyFactsHideRejected": "Hide rejected",
-    "historyFactConflict": "Conflicting facts",
-    "historyFactKeepThis": "Keep this",
-    "historyFactKeepOther": "Keep other",
-    "historyFactKeepBoth": "Keep both",
-    "historyFactReject": "Reject",
-    "historyPreview": "Preview",
-    "historyPreviewing": "Generating preview...",
-    "historyNoPreviewYet": "No preview yet — click Preview to generate the definition from the current facts.",
-    "historyApproveBlockedConflicts": "Resolve {count} conflicting fact(s) first",
-    "historySynthesisFailed": "Could not generate the preview. Please try again.",
-    "bulkApprove": "Bulk Approve",
-    "minSignificanceFilter": "Minimum significance filter",
-    "minScoreAll": "All Levels",
-    "minScoreModerate": "Moderate",
-    "minScoreImportant": "Important (Default)",
-    "minScoreHigh": "High",
-    "minScoreVeryImportant": "Very Important",
-    "statusPending": "Pending",
-    "statusApproved": "Approved",
-    "statusRejected": "Rejected",
-    "noStagingItems": "No historical terms pending review.",
-    "typeEnrichment": "Enrichment",
-    "typeNew": "New Term",
-    "approve": "Approve",
-    "reject": "Reject",
-    "originalDefinition": "Existing Definition",
-    "enrichedDefinition": "Enriched Definition",
-    "sources": "Fact Sources",
     "searchPlaceholder": "Search by book title, author, or category...",
     "stats": {
       "title": "System Statistics",
@@ -433,7 +487,9 @@
       "avgAnswerRelevanceNoData": "Avg Answer Relevance — no data yet",
       "avgContextPrecision": "Avg Context Precision",
       "avgContextPrecisionNoData": "Avg Context Precision — no data yet",
-      "ragStatsUnavailable": "RAG stats unavailable ({{status}})"
+      "ragStatsUnavailable": "RAG stats unavailable ({{status}})",
+      "subtitle": "Drop by drop becomes a lake",
+      "loadError": "Failed to load statistics"
     },
     "contacts": {
       "title": "Contact Submissions",
@@ -458,7 +514,23 @@
       "interestOther": "Other",
       "loading": "Loading...",
       "noSubmissions": "No contact submissions yet",
-      "error": "Failed to load submissions"
+      "noSearchResults": "No matching messages found",
+      "error": "Failed to load submissions",
+      "actions": "Actions",
+      "viewMessage": "Read message",
+      "detailTitle": "Contact Message",
+      "copyEmail": "Copy email",
+      "emailCopied": "Copied",
+      "replyEmail": "Reply via email",
+      "adminNotes": "Admin Notes",
+      "adminNotesPlaceholder": "Add internal notes...",
+      "saveNotes": "Save Notes",
+      "notesSaved": "Notes saved.",
+      "statusUpdated": "Status updated.",
+      "updateError": "Failed to update submission.",
+      "confirmDelete": "Are you sure you want to delete the message from \"{{name}}\"?",
+      "deleteSuccess": "Message deleted.",
+      "deleteError": "Failed to delete message."
     },
     "questions": {
       "title": "Questions",
@@ -490,17 +562,19 @@
       "noAnswer": "No answer recorded yet.",
       "copyAnswer": "Copy Answer",
       "copied": "Copied",
-      "viewDetails": "View Details"
+      "viewDetails": "View Details",
+      "feedbackPositive": "Positive",
+      "feedbackNegative": "Negative"
     },
     "pipeline": {
       "ocr": "OCR",
+      "structure": "Structure",
       "chunking": "Chunking",
       "embedding": "Vector Indices",
       "summary": "AI Summary",
       "spellCheck": "Spell check",
-      "llmSpellCheck": "LLM Spell Check",
-      "graph": "Knowledge Graph",
-      "history": "History Terms"
+      "autoCorrect": "Auto-Correct",
+      "graph": "Knowledge Graph"
     },
     "table": {
       "loading": "Loading",
@@ -511,6 +585,8 @@
       "status": "Status",
       "actions": "Actions",
       "view": "View",
+      "inspectChunks": "Inspect Chunks",
+      "copyBookId": "Copy Book ID",
       "edit": "Edit",
       "delete": "Delete",
       "reindex": "Re-vectorize",
@@ -518,14 +594,14 @@
       "replaceCover": "Replace Cover",
       "resetFailed": "Reset Failed Pages",
       "retryFailed": "Retry Failed Pages",
-      "extractHistory": "Extract Historical Terms",
       "reprocessStep": "Reprocess Steps",
       "reprocess": {
         "ocr": "Full OCR Reprocess",
+        "structure": "Reprocess Structure",
         "chunking": "Reprocess Chunking",
         "embedding": "Reprocess Embedding",
         "spell_check": "Reprocess Spell Check",
-        "llm_spell_check": "Reprocess LLM Spell Check",
+        "auto_correct": "Auto-Correct OCR",
         "graph": "Reprocess Knowledge Graph",
         "summary": "Rebuild AI Summary"
       },
@@ -551,7 +627,8 @@
       "noBooks": "No books yet.",
       "uploadFirst": "Upload your first book to get started.",
       "noResults": "No books found.",
-      "tryDifferent": "Try searching with different keywords."
+      "tryDifferent": "Try searching with different keywords.",
+      "refreshStats": "Refresh Stats"
     },
     "categories": {
       "title": "Categories",
@@ -583,6 +660,7 @@
       "editors": "Editors",
       "readers": "Readers",
       "user": "User",
+      "provider": "Provider",
       "role": "Role",
       "status": "Status",
       "joinedDate": "Joined Date",
@@ -596,7 +674,8 @@
       "searchPlaceholder": "Search users (name or email)...",
       "disable": "Disable User",
       "enable": "Enable User",
-      "cannotEditSelf": "Cannot edit your own account"
+      "cannotEditSelf": "Cannot edit your own account",
+      "subtitle": "Strength in unity"
     },
     "systemConfig": {
       "title": "System Configuration",
@@ -610,6 +689,14 @@
       "empty": "No configurations found",
       "emptyDescription": "Create your first system configuration to get started",
       "invalidJson": "Invalid JSON format: {{error}}",
+      "spotlightCategories": {
+        "autoFallback": "Auto (top 5 categories)",
+        "selectedCount": "{{count}} / {{max}} selected",
+        "clearAll": "Reset to Auto",
+        "searchPlaceholder": "Filter categories...",
+        "loading": "Loading categories...",
+        "noMatch": "No matching categories"
+      },
       "circuitBreaker": {
         "title": "Circuit Breaker Status",
         "overallStatus": "Overall Status",
@@ -618,6 +705,7 @@
         "textLlm": "Text LLM",
         "ocrLlm": "OCR Model",
         "embeddings": "Embeddings",
+        "ttsLlm": "TTS Model",
         "failures": "Failures",
         "opensFor": "Opens for",
         "openedFor": "Opened for",
@@ -629,7 +717,9 @@
           "open": "Open",
           "half_open": "Half-Open"
         }
-      }
+      },
+      "descriptionPlaceholder": "Describe the purpose of this configuration...",
+      "noDescription": "No description"
     },
     "autoCorrectRules": {
       "title": "Auto-Correction Rules",
@@ -649,7 +739,8 @@
         "active": "Active Rules",
         "applied": "Total Corrected",
         "pending": "Pending Issues"
-      }
+      },
+      "error": "Failed to load auto-correction rules"
     },
     "words": {
       "title": "Spell-Check Words",
@@ -730,7 +821,95 @@
       "confirmDelete": "Are you sure you want to delete \"{{word}}\"?",
       "deleteSuccess": "Proverb deleted.",
       "deleteError": "Failed to delete proverb."
-    }
+    },
+    "chunkInspector": {
+      "backToReader": "Back to Reader",
+      "backToReaderPage": "Back to Reader (Page {{page}})",
+      "backToAdmin": "Back to Admin",
+      "copyBookIdTitle": "Copy Book ID",
+      "reprocessChunking": "Re-chunk Book",
+      "loadError": "Failed to load chunks.",
+      "modeSemantic": "Question Search",
+      "modeText": "Filter Text",
+      "placeholderSemantic": "Ask a question about this book to inspect chunk similarity scores...",
+      "placeholderText": "Filter exact word or phrase inside chunks...",
+      "searchButton": "Search",
+      "rerankButton": "RAG Rerank",
+      "rerankButtonTitle": "Run Stage-2 Gemini LLM reranker on top vector candidates",
+      "clear": "Clear",
+      "pageLabel": "Page #:",
+      "allPagesPlaceholder": "All",
+      "filters": {
+        "all": "All Chunks",
+        "crossPage": "Cross-Page",
+        "unembedded": "Unembedded",
+        "short": "Short (<350)",
+        "oversized": "Oversized (>2500)"
+      },
+      "toggles": {
+        "overlap": "Highlight Overlap",
+        "prefix": "Embedding Prefix",
+        "sourcePane": "Source Page Text"
+      },
+      "stats": {
+        "totalChunks": "Total Chunks",
+        "embedded": "Embedded",
+        "crossPage": "Cross-Page",
+        "sections": "Sections",
+        "pageOffset": "Page Offset"
+      },
+      "sectionSource": {
+        "frontMatter": "Front Matter",
+        "tocMatched": "ToC",
+        "tocInterpolated": "Interpolated",
+        "headerDetected": "Heading",
+        "auto": "Auto"
+      },
+      "structure": {
+        "title": "Book Structure",
+        "all": "All",
+        "empty": "Book structure has not been generated yet.",
+        "meta": "Pages {{start}}–{{end}} · {{count}} chunks"
+      },
+      "stream": {
+        "count": "{{shown}} / {{total}} chunks",
+        "countPage": "{{shown}} / {{total}} chunks · Page {{page}}",
+        "loading": "Loading...",
+        "ragParams": "RAG threshold: {{threshold}} · target=1500 · overlap=200",
+        "empty": "No matching chunks found.",
+        "pdfPageSingle": "PDF Page {{page}}",
+        "pdfPageRange": "PDF Page {{start}} → {{end}}",
+        "printedPageSingle": "Printed Page {{page}}",
+        "printedPageRange": "Printed Pages {{start}}–{{end}}",
+        "crossPageBadge": "Stitched Across Pages",
+        "ragPass": "✓ Passes RAG",
+        "ragBelowThreshold": "✕ Below Threshold",
+        "rerankedSummary": "· Reranker kept: {{count}}",
+        "rerankRankBadge": "★ Rerank #{{rank}}",
+        "rerankDroppedBadge": "✕ Dropped by Reranker",
+        "charCount": "{{count}} chars",
+        "hasEmbedding": "Embedded",
+        "missingEmbedding": "Unembedded",
+        "embeddingPrefixHint": "Embedding prefix (not stored in Chunk.text):",
+        "overlapTooltip": "Repeated overlap from previous chunk",
+        "copy": "Copy",
+        "openInReader": "Open in Reader (Page {{page}})",
+        "loadMore": "Load more ({{shown}} / {{total}})"
+      },
+      "source": {
+        "title": "Source Page Text",
+        "pageSingle": "Page {{page}}",
+        "pageRange": "Pages {{start}}–{{end}}",
+        "loading": "Loading page text...",
+        "selectPrompt": "Select a chunk to compare.",
+        "stitchBoundary": "── Page stitch boundary ({{prev}} → {{next}}) ──",
+        "frontMatter": "Front Matter",
+        "emptyPage": "(Empty page)",
+        "cleanedNoiseTag": "[Cleaned]"
+      }
+    },
+    "unauthorized": "Unauthorized Access",
+    "unauthorizedMessage": "Please sign in with an administrator account to access this page."
   },
   "spellCheck": {
     "title": "Spell Check",
@@ -795,7 +974,24 @@
     "autoCorrectApplied": "Auto-correction rule added",
     "readyTitle": "Ready to Start Spell Check",
     "readyDetail": "The system will automatically select books with pending issues for you to review.",
-    "startAction": "Start Now"
+    "startAction": "Start Now",
+    "acceptOriginal": "Valid Word",
+    "acceptOriginalTooltip": "This word is correct and will not be changed.",
+    "addToDictionary": "Add to Dictionary",
+    "addedToDictionary": "Word added to dictionary",
+    "addedToQueue": "Added to queue",
+    "eventualConsistencyNote": "Note: Newly added dictionary words or auto-correction rules may take up to 24 hours to take effect across spell-checking.",
+    "removeFromQueueLabel": "Remove",
+    "reviewCategoryAuto": "Auto-corrected across all books",
+    "reviewCategoryAutoLabel": "Auto-Correct",
+    "reviewCategoryCorrection": "Correction",
+    "reviewCategoryDictionary": "Will be added to dictionary",
+    "reviewCategoryDictionaryLabel": "Add to Dictionary",
+    "reviewCategoryIgnore": "Valid Word",
+    "reviewCategorySkip": "Skip for Later",
+    "reviewGlobalRules": "Global Auto-Corrections",
+    "reviewLocalRules": "Page-Specific Corrections",
+    "reviewSamplePage": "Sample Book & Page"
   },
   "suggestions": {
     "title": "Category",
@@ -877,6 +1073,9 @@
     "reprocessOcr": {
       "title": "Reprocess OCR"
     },
+    "reprocessStructure": {
+      "title": "Reprocess Structure"
+    },
     "reprocessChunking": {
       "title": "Reprocess Chunking"
     },
@@ -885,6 +1084,9 @@
     },
     "reprocessSpellCheck": {
       "title": "Reprocess Spell Check"
+    },
+    "autoCorrectBook": {
+      "title": "Auto-Correct Book OCR"
     },
     "reprocessLlmSpellCheck": {
       "title": "Reprocess LLM Spell Check"
@@ -902,6 +1104,9 @@
       "ocr": {
         "message": "Are you sure you want to reprocess all pages from the OCR step? All current text will be deleted."
       },
+      "structure": {
+        "message": "Are you sure you want to re-analyze book structure? Downstream chunking and embedding will also be reprocessed."
+      },
       "chunking": {
         "message": "Are you sure you want to reprocess all pages from the Chunking step? Existing chunks will be deleted."
       },
@@ -910,6 +1115,9 @@
       },
       "spell-check": {
         "message": "Are you sure you want to re-run Spell Check?"
+      },
+      "auto-correct": {
+        "message": "Automatically fix unambiguous OCR character errors and apply active correction rules across this book? Modified pages will be re-indexed automatically."
       },
       "llm-spell-check": {
         "message": "Are you sure you want to run the LLM-based spell check pass on this book? This uses the Gemini API and may take a while."
@@ -967,7 +1175,8 @@
       "email_not_verified": "Your email address is not verified with the sign-in provider.",
       "email_already_exists": "An account with this email already exists. Please sign in with your original provider.",
       "account_disabled": "Your account has been disabled."
-    }
+    },
+    "signInToUseChat": "Sign in to chat with Zerekchaq..."
   },
   "joinUs": {
     "hero": {
@@ -1176,7 +1385,10 @@
       "reviewApproved": "Review approved.",
       "reviewRejected": "Review rejected.",
       "reviewActionError": "Failed to record review decision."
-    }
+    },
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "resetView": "Reset View"
   },
   "quran": {
     "title": "Holy Quran",

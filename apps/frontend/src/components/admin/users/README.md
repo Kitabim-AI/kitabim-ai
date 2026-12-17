@@ -5,7 +5,7 @@ Provides the administrative user management interface for viewing, searching, fi
 
 ## Interface
 - `[index.ts:UserManagementPanel]` — Re-exports named component `UserManagementPanel` from `./UserManagementPanel`.
-- `[UserManagementPanel.tsx:UserManagementPanel]` — Named and default exported React functional component rendering the admin user management table with search, role/status filtering, infinite scroll pagination, and inline role/status editing.
+- `[UserManagementPanel.tsx:UserManagementPanel]` — Named and default exported React functional component rendering the admin user management table with search, OAuth registration provider icons (`Google`, `Facebook`, `Apple`, `X`, `Instagram`), role/status filtering, infinite scroll pagination, and inline role/status editing.
 
 ## Invariants
 - `[UserManagementPanel.tsx:UserManagementPanel]` — Requires admin privileges (`useIsAdmin()`); if `!isAdmin`, `loadUsers` exits early and the component renders an access-required notice instead of the user table.

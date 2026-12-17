@@ -37,6 +37,160 @@ logger = logging.getLogger("app.rag.agent.tools")
 # ---------------------------------------------------------------------------
 
 
+def _compact_tool_response_for_agent(tool_name: str, res: dict) -> dict:
+    """Build a token-efficient digest of a tool result for KitabimRetrievalAgent.
+
+    Full chunk/summary/dictionary payloads are stored on `ctx.tool_observations`
+    for downstream context grading and `KitabimAnswerAgent`. The retrieval agent
+    only decides whether sufficient evidence was found or another tool call is
+    needed, so sending duplicate 15KB summaries or 25 full 1500-char chunks into
+    ADK's FunctionResponse wastes tens of thousands of prompt tokens per turn
+    and bloats persistent ADK session history.
+    """
+    if not isinstance(res, dict) or not res.get("ok", False):
+        return res
+
+    if tool_name in ("search_chunks", "search_keyword_phrase"):
+        chunks = res.get("chunks") or []
+        found_count = res.get("found_count", len(chunks))
+        scores = [
+            float(
+                c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
+            )
+            for c in chunks
+            if isinstance(c, dict)
+        ]
+        top_score = round(max(scores, default=0.0), 4)
+
+        matched_books: list[dict] = []
+        seen_bids: set[str] = set()
+        for c in chunks:
+            if not isinstance(c, dict):
+                continue
+            bid = str(c.get("book_id") or "")
+            if bid and bid not in seen_bids and len(matched_books) < 15:
+                seen_bids.add(bid)
+                matched_books.append(
+                    {
+                        "book_id": bid,
+                        "title": c.get("title"),
+                        "author": c.get("author"),
+                        "volume": c.get("volume"),
+                    }
+                )
+
+        previews = []
+        for idx, c in enumerate(chunks[:8]):
+            if not isinstance(c, dict):
+                continue
+            raw_score = (
+                c.get("score") if c.get("score") is not None else (c.get("rank") or 0.0)
+            )
+            snippet_cap = 350 if idx < 5 else 180
+            previews.append(
+                {
+                    "book_id": c.get("book_id"),
+                    "title": c.get("title"),
+                    "page": c.get("page")
+                    if c.get("page") is not None
+                    else c.get("page_number"),
+                    "score": round(float(raw_score), 4),
+                    "snippet": str(c.get("text") or "")[:snippet_cap],
+                }
+            )
+        return {
+            "ok": True,
+            "found_count": found_count,
+            "top_score": top_score,
+            "saturated": bool(found_count >= 8 and top_score >= 0.58),
+            "matched_books": matched_books,
+            "top_passages_preview": previews,
+        }
+
+    if tool_name == "get_book_summary":
+        summaries = res.get("summaries") or []
+        ctx_str = str(res.get("context") or "")
+        books = [
+            {
+                "book_id": s.get("book_id"),
+                "title": s.get("title"),
+                "author": s.get("author"),
+                "volume": s.get("volume"),
+            }
+            for s in summaries
+            if isinstance(s, dict)
+        ]
+        has_content = bool(summaries) or (
+            bool(ctx_str)
+            and not ctx_str.startswith(("No summaries found", "No book IDs"))
+        )
+        found_count = res.get(
+            "found_count", len(summaries) or (1 if has_content else 0)
+        )
+        return {
+            "ok": True,
+            "found_count": found_count,
+            "books": books,
+            "summary_preview": ctx_str[:400],
+        }
+
+    if tool_name == "get_current_page":
+        ctx_str = str(res.get("context") or "")
+        has_page = bool(ctx_str) and not ctx_str.startswith(
+            ("Current page is not available", "No text found")
+        )
+        return {
+            "ok": True,
+            "found_count": 1 if has_page else 0,
+            "preview": ctx_str[:300],
+        }
+
+    if tool_name == "search_quran":
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "surah_metadata": res.get("surah_metadata", {}),
+            "preview": str(res.get("context") or "")[:600],
+        }
+
+    if tool_name in (
+        "lookup_uyghur_word",
+        "lookup_history_term",
+        "translate_english_to_uyghur",
+        "check_word_spelling",
+        "lookup_uyghur_name",
+        "search_language_sources",
+        "lookup_proverbs",
+        "lookup_synonyms",
+    ):
+        compact: dict = {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "preview": str(res.get("context") or "")[:600],
+        }
+        if "is_known" in res:
+            compact["is_known"] = res["is_known"]
+        return compact
+
+    if tool_name == "get_books_by_author":
+        books_list = res.get("books") or []
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", len(books_list)),
+            "books": books_list[:40],
+        }
+
+    if tool_name == "search_catalog":
+        return {
+            "ok": True,
+            "found_count": res.get("found_count", 0),
+            "book_count": res.get("book_count", 0),
+            "context": str(res.get("context") or "")[:1500],
+        }
+
+    return res
+
+
 async def _execute_and_record_tool(
     tool_context: ToolContext | None,
     tool_name: str,
@@ -58,7 +212,10 @@ async def _execute_and_record_tool(
 
     try:
         res = await _dispatch_tool_with_retry(tool_name, tool_args, ctx)
-    except Exception as exc:
+    except ValueError as exc:
+        if str(exc).startswith("Unknown tool:"):
+            raise
+        ctx.had_tool_failure = True
         log_json(
             logger,
             logging.WARNING,
@@ -66,20 +223,47 @@ async def _execute_and_record_tool(
             tool=tool_name,
             error=str(exc),
         )
-        if "observations" in tool_context.state:
+        err_res = {"ok": False, "error": str(exc), "found_count": 0}
+        if hasattr(ctx, "tool_observations") and isinstance(
+            ctx.tool_observations, list
+        ):
+            ctx.tool_observations.append({"tool": tool_name, "result": err_res})
+        if tool_context.state is not None and "observations" in tool_context.state:
+            tool_context.state["observations"] = list(
+                tool_context.state["observations"]
+            ) + [{"tool": tool_name, "args": tool_args, "result": err_res}]
+        return err_res
+    except Exception as exc:
+        ctx.had_tool_failure = True
+        log_json(
+            logger,
+            logging.WARNING,
+            "Agent tool failed after retries",
+            tool=tool_name,
+            error=str(exc),
+        )
+        err_res = {"ok": False, "error": str(exc), "found_count": 0}
+        if hasattr(ctx, "tool_observations") and isinstance(
+            ctx.tool_observations, list
+        ):
+            ctx.tool_observations.append({"tool": tool_name, "result": err_res})
+        if tool_context.state is not None and "observations" in tool_context.state:
             tool_context.state["observations"] = list(
                 tool_context.state["observations"]
             ) + [
                 {
                     "tool": tool_name,
                     "args": tool_args,
-                    "result": {"ok": False, "error": str(exc)},
+                    "result": err_res,
                 }
             ]
-        raise
+        return err_res
 
-    # Append to observations list in session state for context building and grading
-    if "observations" in tool_context.state:
+    # Record full un-compacted observation on QueryContext and session state for
+    # downstream grading/synthesis, while returning a compact digest to ADK.
+    if hasattr(ctx, "tool_observations") and isinstance(ctx.tool_observations, list):
+        ctx.tool_observations.append({"tool": tool_name, "result": res})
+    if tool_context.state is not None and "observations" in tool_context.state:
         tool_context.state["observations"] = list(
             tool_context.state["observations"]
         ) + [
@@ -89,7 +273,7 @@ async def _execute_and_record_tool(
                 "result": res,
             }
         ]
-    return res
+    return _compact_tool_response_for_agent(tool_name, res)
 
 
 async def search_chunks(
@@ -464,17 +648,41 @@ TRANSIENT_EXCEPTIONS = (
 )
 
 
-def _log_retry(retry_state):
+async def _before_tool_retry(retry_state) -> None:
+    exc = retry_state.outcome.exception() if retry_state.outcome else None
     log_json(
         logger,
         logging.WARNING,
         "Retrying tool execution due to transient error",
         tool=retry_state.args[0] if retry_state.args else "unknown",
         attempt=retry_state.attempt_number,
-        error=str(retry_state.outcome.exception()),
+        error=str(exc),
     )
+    if len(retry_state.args) >= 3 and isinstance(exc, (DBAPIError, OperationalError)):
+        ctx = retry_state.args[2]
+        session = getattr(ctx, "session", None)
+        if session is not None and hasattr(session, "rollback"):
+            try:
+                await session.rollback()
+            except Exception:
+                pass
 
 
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+
+@retry(
+    reraise=True,
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=0.2, min=0.2, max=1.0),
+    retry=retry_if_exception_type(TRANSIENT_EXCEPTIONS),
+    before_sleep=_before_tool_retry,
+)
 async def _dispatch_tool_with_retry(
     tool_name: str, tool_args: dict, ctx: QueryContext
 ) -> dict:
@@ -704,77 +912,86 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
     if not query_vector:
         return []
 
-    results = await vector_search(ctx, book_ids, query_vector=query_vector)
+    prev_active_q = getattr(ctx, "_active_search_query", None)
+    ctx._active_search_query = query
+    try:
+        results = await vector_search(ctx, book_ids, query_vector=query_vector)
 
-    # Reader chat: the agent searches only the open volume unless the user names
-    # another one, but the answer may live in a later volume of the same work.
-    # Append the sister volumes' best chunks; the answer agent prefers the open
-    # volume and names the other volume when only it answers (answer_prompts).
-    if not ctx.is_global and ctx.book_id and book_ids == [str(ctx.book_id)]:
-        results = results + await _sister_volume_chunks(ctx, query_vector)
+        # Reader chat: the agent searches only the open volume unless the user names
+        # another one, but the answer may live in a later volume of the same work.
+        # Append the sister volumes' best chunks; the answer agent prefers the open
+        # volume and names the other volume when only it answers (answer_prompts).
+        if not ctx.is_global and ctx.book_id and book_ids == [str(ctx.book_id)]:
+            results = results + await _sister_volume_chunks(ctx, query_vector)
 
-    # Transparent context-switch fallback: if the LLM passed book_ids that overlap
-    # with the previous answer's book IDs and the similarity scores are weak
-    # (different topic), rediscover relevant books via the summary index and
-    # re-search within them. Overlap (not exact-set equality) is intentional —
-    # the LLM often expands context_book_ids with sister volumes or drops one of
-    # several, which would otherwise silently defeat this check even though it's
-    # still fundamentally carrying over stale context rather than doing a fresh
-    # title/author lookup this turn.
-    if (
-        ctx.is_global
-        and book_ids
-        and ctx.context_book_ids
-        and set(book_ids) & {str(x) for x in ctx.context_book_ids}
-    ):
-        top_score = max((r.get("score", 0.0) for r in results), default=0.0)
-        if top_score < CONTEXT_SWITCH_SCORE_THRESHOLD:
-            # rag_summary_narrowing_enabled=false: re-search the whole library
-            # rather than rediscovering books via the summary index.
-            direct_mode = not getattr(ctx, "summary_narrowing_enabled", True)
-            log_json(
-                logger,
-                logging.INFO,
-                "Context switch detected — broadening search",
-                top_score=round(top_score, 3),
-                threshold=CONTEXT_SWITCH_SCORE_THRESHOLD,
-                via="whole_library" if direct_mode else "summaries",
-            )
-            if direct_mode:
-                new_book_ids = None
-                broader = await vector_search(ctx, None, query_vector=query_vector)
-            else:
-                new_book_ids = await _run_search_books_by_summary({"query": query}, ctx)
-                broader = (
-                    await vector_search(ctx, new_book_ids, query_vector=query_vector)
-                    if new_book_ids
-                    else []
-                )
-            if broader:
-                existing_keys = {
-                    (r.get("book_id"), r.get("page_number"), r.get("chunk_index"))
-                    for r in results
-                }
-                new_chunks = [
-                    c
-                    for c in broader
-                    if (
-                        c.get("book_id"),
-                        c.get("page_number"),
-                        c.get("chunk_index"),
-                    )
-                    not in existing_keys
-                ]
-                results = results + new_chunks
-                if new_book_ids:
-                    book_ids = list(dict.fromkeys((book_ids or []) + new_book_ids))
+        # Transparent context-switch fallback: if the LLM passed book_ids that overlap
+        # with the previous answer's book IDs and the similarity scores are weak
+        # (different topic), rediscover relevant books via the summary index and
+        # re-search within them. Overlap (not exact-set equality) is intentional —
+        # the LLM often expands context_book_ids with sister volumes or drops one of
+        # several, which would otherwise silently defeat this check even though it's
+        # still fundamentally carrying over stale context rather than doing a fresh
+        # title/author lookup this turn.
+        if (
+            ctx.is_global
+            and book_ids
+            and ctx.context_book_ids
+            and set(book_ids) & {str(x) for x in ctx.context_book_ids}
+        ):
+            top_score = max((r.get("score", 0.0) for r in results), default=0.0)
+            if top_score < CONTEXT_SWITCH_SCORE_THRESHOLD:
+                # rag_summary_narrowing_enabled=false: re-search the whole library
+                # rather than rediscovering books via the summary index.
+                direct_mode = not getattr(ctx, "summary_narrowing_enabled", True)
                 log_json(
                     logger,
                     logging.INFO,
-                    "Context-switch re-search succeeded",
-                    new_books=len(new_book_ids) if new_book_ids else 0,
-                    added_chunks=len(new_chunks),
+                    "Context switch detected — broadening search",
+                    top_score=round(top_score, 3),
+                    threshold=CONTEXT_SWITCH_SCORE_THRESHOLD,
+                    via="whole_library" if direct_mode else "summaries",
                 )
+                if direct_mode:
+                    new_book_ids = None
+                    broader = await vector_search(ctx, None, query_vector=query_vector)
+                else:
+                    new_book_ids = await _run_search_books_by_summary(
+                        {"query": query}, ctx
+                    )
+                    broader = (
+                        await vector_search(
+                            ctx, new_book_ids, query_vector=query_vector
+                        )
+                        if new_book_ids
+                        else []
+                    )
+                if broader:
+                    existing_keys = {
+                        (r.get("book_id"), r.get("page_number"), r.get("chunk_index"))
+                        for r in results
+                    }
+                    new_chunks = [
+                        c
+                        for c in broader
+                        if (
+                            c.get("book_id"),
+                            c.get("page_number"),
+                            c.get("chunk_index"),
+                        )
+                        not in existing_keys
+                    ]
+                    results = results + new_chunks
+                    if new_book_ids:
+                        book_ids = list(dict.fromkeys((book_ids or []) + new_book_ids))
+                    log_json(
+                        logger,
+                        logging.INFO,
+                        "Context-switch re-search succeeded",
+                        new_books=len(new_book_ids) if new_book_ids else 0,
+                        added_chunks=len(new_chunks),
+                    )
+    finally:
+        ctx._active_search_query = prev_active_q
 
     # Knowledge-graph entity lookup (design v2 §6) — pure cache read + Neo4j fact
     # fetch, no LLM call. Rides this same search_chunks call rather than adding a
@@ -791,8 +1008,17 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
         except ValueError:
             rag_graph_top_k = 10
 
+        kg_book_scope = (
+            sorted(await _reader_allowed_book_ids(ctx))
+            if not ctx.is_global and ctx.book_id
+            else book_ids
+        )
         graph_results = await graph_entity_lookup(
-            query, top_k=rag_graph_top_k, session=ctx.session
+            query,
+            top_k=rag_graph_top_k,
+            session=ctx.session,
+            book_ids=kg_book_scope,
+            categories=ctx.character_categories or None,
         )
         if graph_results:
             results = [*results, *graph_results]
@@ -807,6 +1033,7 @@ async def _run_search_chunks(args: dict, ctx: QueryContext) -> List[dict]:
         book_count=len(book_ids) if book_ids is not None else 0,
         book_ids=(book_ids or [])[:10],
         results=len(results),
+        bm25_hits=sum(1 for r in results if r.get("bm25_score") is not None),
     )
     return results
 
@@ -900,12 +1127,22 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
 
     if not summaries:
         # Fallback: if no precomputed summary exists in DB, attempt to fetch first pages/intro excerpt
+        from app.services.rag.context import resolve_rag_is_staff
+
         pages_repo = PagesRepository(ctx.session)
         fallback_lines = []
+        is_staff_user = resolve_rag_is_staff(getattr(ctx, "is_staff", None))
         for bid in expanded_ids:
             book_obj = await books_repo.get(bid)
             if not book_obj:
                 continue
+            if not is_staff_user:
+                b_status = getattr(book_obj, "status", None)
+                b_vis = getattr(book_obj, "visibility", None)
+                if (isinstance(b_status, str) and b_status != "ready") or (
+                    isinstance(b_vis, str) and b_vis not in ("public", "")
+                ):
+                    continue
             first_pages = await pages_repo.find_first_pages_with_text(bid, limit=5)
             page_text = "\n".join([p.text for p in first_pages if p.text])
             if page_text:
@@ -938,6 +1175,8 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
             "summaries": [],
         }
 
+    from app.services.library_showcase_service import clean_book_summary
+
     lines = []
     for s in summaries:
         header_parts = [f"BookID: {s['book_id']}", f"Book: {s['title']}"]
@@ -946,7 +1185,7 @@ async def _run_get_book_summary(args: dict, ctx: QueryContext) -> dict:
         if s.get("volume") is not None:
             header_parts.append(f"Volume: {s['volume']}")
         header_parts.append("SUMMARY")
-        clean_summary = _strip_hypothetical_questions(s["summary"])
+        clean_summary = clean_book_summary(_strip_hypothetical_questions(s["summary"]))
         lines.append(f"[{', '.join(header_parts)}]\n{clean_summary}")
 
     context_text = "\n\n".join(lines)
@@ -1021,12 +1260,23 @@ async def _run_get_current_page(ctx: QueryContext) -> dict:
 
     book = ctx.book
     author_info = f", Author: {book.author}" if book.author else ""
-    volume_info = f", Volume {book.volume}" if book.volume is not None else ""
+    volume_info = f", Volume: {book.volume}" if book.volume is not None else ""
+    content_page_val = getattr(page_rec, "content_page_number", None)
+    printed_label: Optional[str] = None
+    if isinstance(content_page_val, str) and content_page_val.strip():
+        printed_label = content_page_val.strip()
+    elif isinstance(content_page_val, int) and not isinstance(content_page_val, bool):
+        printed_label = str(content_page_val)
+    printed_info = (
+        f", PrintedPage: {printed_label}, RefPages: {ctx.current_page}"
+        if printed_label is not None
+        else ""
+    )
     page_text = strip_markdown(page_rec.text)
 
     context = (
         f"[BookID: {ctx.book_id}, Book: {book.title or 'Unknown'}"
-        f"{author_info}{volume_info}, Page {ctx.current_page}]\n"
+        f"{author_info}{volume_info}, Page: {ctx.current_page}{printed_info}]\n"
         f"{page_text}"
     )
     log_json(
@@ -1122,26 +1372,43 @@ async def _run_find_books_by_title(args: dict, ctx: QueryContext) -> List[dict]:
     result = books or []
 
     # Filter out single-word false positive matches if the query is a multi-word
-    # search — but only when the title is an everyday word (e.g. ھايات). A
-    # distinctive one-word title (e.g. قۇتادغۇبىلىك) is a real match.
+    # search — but only when the title is an everyday word (e.g. ھايات) AND was
+    # not explicitly signaled as a book title (quoted, followed by ناملىق/رومانى/
+    # كىتابى, or paired with the book's author). Distinctive one-word titles
+    # (e.g. قۇتادغۇبىلىك) and explicitly-signaled common-word titles (e.g. «ئىز»
+    # ناملىق رومانى) are real matches.
     if result and len(result) == 1 and len(result[0]["title"].split()) == 1:
+        from app.services.rag.utils import has_explicit_single_word_title_signal
+
         q_words = [w for w in question.strip().split() if len(w) >= 3]
-        if len(q_words) >= 3 and await _title_is_common_word(result[0]["title"]):
+        if (
+            len(q_words) >= 3
+            and not has_explicit_single_word_title_signal(
+                result[0]["title"], question, author=result[0].get("author")
+            )
+            and await _title_is_common_word(result[0]["title"])
+        ):
             result = []
 
     # Fallback to custom fuzzy keyword matching if strict title in question matching returned nothing
     if not result:
         from sqlalchemy import select
         from app.db.models import Book
+        from app.db.repositories.books_repository import BooksRepository
         from app.services.rag.utils import (
             normalize_uyghur,
             fuzzy_token_similar,
+            short_token_matches,
             PUNCTUATION_STRIP_CHARS,
+            STRONG_TITLE_FOLLOWERS,
         )
 
         try:
+            access_clauses = BooksRepository._rag_book_access_clauses(
+                getattr(ctx, "is_staff", None)
+            )
             stmt = select(Book.id, Book.title, Book.author, Book.volume).where(
-                Book.status != "error"
+                *access_clauses
             )
             if ctx.character_categories:
                 from sqlalchemy import text as sa_text
@@ -1157,11 +1424,21 @@ async def _run_find_books_by_title(args: dict, ctx: QueryContext) -> List[dict]:
                 for r in db_res.fetchall()
             ]
 
-            q_words = [
+            raw_q_words = [
                 normalize_uyghur(w).strip(PUNCTUATION_STRIP_CHARS)
                 for w in question.strip().split()
             ]
-            q_words = [w for w in q_words if w and len(w) >= 3]
+            raw_q_words = [w for w in raw_q_words if w and len(w) >= 3]
+            # Strip bibliographic filler words (ناملىق، رومانى، كىتابى، ...) so
+            # queries like "ئابدۇرېھىم ئۆتكۈرنىڭ «ئىز» ناملىق رومانى" can match
+            # against title + author tokens, while keeping them if every word
+            # was a filler word.
+            content_q_words = [
+                w
+                for w in raw_q_words
+                if not any(w.startswith(ind) for ind in STRONG_TITLE_FOLLOWERS)
+            ]
+            q_words = content_q_words or raw_q_words
             if q_words:
                 matched = []
                 for b in books_list:
@@ -1174,11 +1451,25 @@ async def _run_find_books_by_title(args: dict, ctx: QueryContext) -> List[dict]:
                         word_found = False
                         for tw in title_norm.split() + author_norm.split():
                             tw_clean = tw.strip(PUNCTUATION_STRIP_CHARS)
+                            if not tw_clean:
+                                continue
                             alt = (
-                                tw_clean[:-1] + "ی" if tw_clean.endswith("ە") else None
+                                tw_clean[:-1] + "\u06cc"
+                                if tw_clean.endswith("ە")
+                                else None
                             )
-                            if tw_clean.startswith(qw) or (
-                                alt is not None and alt.startswith(qw)
+                            if len(tw_clean) < 4:
+                                if short_token_matches(tw_clean, qw):
+                                    word_found = True
+                                    break
+                                continue
+                            if (
+                                tw_clean.startswith(qw)
+                                or qw.startswith(tw_clean)
+                                or (
+                                    alt is not None
+                                    and (alt.startswith(qw) or qw.startswith(alt))
+                                )
                             ):
                                 word_found = True
                                 break
@@ -1614,7 +1905,24 @@ async def _run_lookup_proverbs(args: dict, ctx: QueryContext) -> dict:
         proverb = await repo.get_random_proverb()
         entries = [proverb] if proverb else []
     else:
-        stmt = select(Proverb).where(Proverb.text.op("~*")(term)).limit(10)
+        from app.db.repositories.dictionary_repository import _sql_normalize_uyghur
+        from app.services.rag.utils import normalize_uyghur_spelling
+
+        escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        norm_term = normalize_uyghur_spelling(term)
+        escaped_norm = (
+            norm_term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        stmt = (
+            select(Proverb)
+            .where(
+                Proverb.text.ilike(f"%{escaped}%", escape="\\")
+                | _sql_normalize_uyghur(Proverb.text).ilike(
+                    f"%{escaped_norm}%", escape="\\"
+                )
+            )
+            .limit(10)
+        )
         res = await ctx.session.execute(stmt)
         entries = list(res.scalars().all())
 
@@ -1734,11 +2042,13 @@ async def _run_search_quran(args: dict, ctx: QueryContext) -> dict:
     q = args.get("q")
 
     async with db_session.async_session_factory() as session:
-        if surah is not None:
+        if surah is not None and not q:
             stmt = select(Quran).where(Quran.surah == surah)
             if ayah is not None:
                 stmt = stmt.where(Quran.ayah == ayah)
-            stmt = stmt.order_by(Quran.ayah.asc())
+                stmt = stmt.order_by(Quran.ayah.asc())
+            else:
+                stmt = stmt.order_by(Quran.ayah.asc()).limit(settings.rag_top_k)
             res = await session.execute(stmt)
             entries = list(res.scalars().all())
         elif q:
@@ -1766,35 +2076,47 @@ async def _run_search_quran(args: dict, ctx: QueryContext) -> dict:
                 from sqlalchemy import text
 
                 embedding_str = str(query_vector)
-                stmt = text("""
+                surah_clause = "AND surah = :surah" if surah is not None else ""
+                ayah_clause = "AND ayah = :ayah" if ayah is not None else ""
+                stmt = text(f"""
                     SELECT 
                         id, surah, surah_name_en, surah_name_ar, surah_name_ug,
                         ayah, text_ar, text_en, text_ug, created_at
                     FROM quran
                     WHERE embedding IS NOT NULL
+                      {surah_clause}
+                      {ayah_clause}
                     ORDER BY embedding::halfvec(3072) <=> CAST(:embedding AS halfvec(3072))
                     LIMIT :limit
                 """)
-                res = await session.execute(
-                    stmt, {"embedding": embedding_str, "limit": rag_top_k}
-                )
+                q_params: dict = {"embedding": embedding_str, "limit": rag_top_k}
+                if surah is not None:
+                    q_params["surah"] = int(surah)
+                if ayah is not None:
+                    q_params["ayah"] = int(ayah)
+                res = await session.execute(stmt, q_params)
                 entries = res.fetchall()
             else:
                 # Fallback to standard keyword search
-                search_pattern = f"%{q}%"
-                stmt = (
-                    select(Quran)
-                    .where(
-                        or_(
-                            Quran.text_ug.ilike(search_pattern),
-                            Quran.text_ar.ilike(search_pattern),
-                            Quran.text_en.ilike(search_pattern),
-                            Quran.surah_name_ug.ilike(search_pattern),
-                            Quran.surah_name_en.ilike(search_pattern),
-                        )
+                escaped_q = (
+                    q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                )
+                search_pattern = f"%{escaped_q}%"
+                stmt = select(Quran).where(
+                    or_(
+                        Quran.text_ug.ilike(search_pattern, escape="\\"),
+                        Quran.text_ar.ilike(search_pattern, escape="\\"),
+                        Quran.text_en.ilike(search_pattern, escape="\\"),
+                        Quran.surah_name_ug.ilike(search_pattern, escape="\\"),
+                        Quran.surah_name_en.ilike(search_pattern, escape="\\"),
                     )
-                    .order_by(Quran.surah.asc(), Quran.ayah.asc())
-                    .limit(rag_top_k)
+                )
+                if surah is not None:
+                    stmt = stmt.where(Quran.surah == surah)
+                if ayah is not None:
+                    stmt = stmt.where(Quran.ayah == ayah)
+                stmt = stmt.order_by(Quran.surah.asc(), Quran.ayah.asc()).limit(
+                    rag_top_k
                 )
                 res = await session.execute(stmt)
                 entries = list(res.scalars().all())
@@ -1848,12 +2170,11 @@ async def _run_search_quran(args: dict, ctx: QueryContext) -> dict:
         }
         formatted_entries.append(formatted)
 
-        # Build clean markup citation context for RAG
+        # Build clean markup citation context for RAG (Arabic + Uyghur only to avoid English syntax calques)
         context_parts.append(
             f"[Source: Holy Quran, Surah: {entry.surah} - {entry.surah_name_ug} ({entry.surah_name_en}), Ayah: {entry.ayah}]\n"
             f"Arabic: {entry.text_ar}\n"
-            f"Uyghur Translation: {entry.text_ug}\n"
-            f"English Translation: {entry.text_en}"
+            f"Uyghur Translation: {entry.text_ug}"
         )
 
     # Format and prepend Surah Metadata to RAG context

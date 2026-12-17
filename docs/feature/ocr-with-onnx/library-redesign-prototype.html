@@ -1,0 +1,2659 @@
+<!DOCTYPE html>
+<html lang="ug" dir="rtl" class="dark" translate="no">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google" content="notranslate" />
+  <title>Kitabim.AI — كۇتۇپخانا (Library Redesign Prototype)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    @font-face {
+      font-family: "ALKATIP Basma";
+      src: local("ALKATIP Basma"), local("UKIJ Tuz"), url("../../../apps/frontend/public/fonts/alkatip-basma.woff2") format("woff2");
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: "ALKATIP Basma Tom";
+      src: local("ALKATIP Basma Tom"), local("UKIJ Tuz Tom"), url("../../../apps/frontend/public/fonts/alkatip-basma-tom.woff2") format("woff2");
+      font-display: swap;
+    }
+
+    @property --fade-start {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
+    @property --fade-end {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
+    :root {
+      --primary: #0369a1;
+      --primary-hover: #0284c7;
+      --primary-rgb: 3, 105, 161;
+      --accent-gold: #f59e0b;
+      --accent-gold-soft: #ffd54f;
+      --accent-purple: #9c27b0;
+      --bg-base: #f8fafc;
+      --bg-elevated: rgba(255, 255, 255, 0.82);
+      --bg-card: rgba(255, 255, 255, 0.88);
+      --bg-card-hover: rgba(255, 255, 255, 0.98);
+      --bg-chip: rgba(255, 255, 255, 0.72);
+      --text-main: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --border-subtle: rgba(3, 105, 161, 0.14);
+      --border-strong: rgba(3, 105, 161, 0.34);
+      --nav-bg: rgba(255, 255, 255, 0.78);
+      --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --shadow-hover: 0 20px 40px rgba(3, 105, 161, 0.18);
+      --rank-stroke: rgba(3, 105, 161, 0.45);
+      --rank-fill: rgba(3, 105, 161, 0.08);
+      --font-uyghur: "ALKATIP Basma", "UKIJ Tuz", "Noto Naskh Arabic", "Geeza Pro", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-latin: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    html.dark {
+      --primary: #38bdf8;
+      --primary-hover: #7dd3fc;
+      --primary-rgb: 56, 189, 248;
+      --accent-gold: #fbbf24;
+      --accent-gold-soft: #fde68a;
+      --bg-base: #050914;
+      --bg-elevated: rgba(15, 23, 42, 0.72);
+      --bg-card: rgba(15, 23, 42, 0.76);
+      --bg-card-hover: rgba(22, 33, 58, 0.95);
+      --bg-chip: rgba(15, 23, 42, 0.75);
+      --text-main: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --border-subtle: rgba(56, 189, 248, 0.14);
+      --border-strong: rgba(56, 189, 248, 0.42);
+      --nav-bg: rgba(5, 9, 20, 0.82);
+      --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.45);
+      --shadow-hover: 0 22px 48px rgba(0, 0, 0, 0.65), 0 0 28px rgba(56, 189, 248, 0.16);
+      --rank-stroke: rgba(56, 189, 248, 0.55);
+      --rank-fill: rgba(15, 23, 42, 0.85);
+      color-scheme: dark;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html[lang="ug"] body,
+    html[lang="ug"] button,
+    html[lang="ug"] input,
+    html[lang="ug"] select {
+      font-family: var(--font-uyghur);
+      font-variant-ligatures: common-ligatures contextual;
+      font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1;
+    }
+
+    html[lang="en"] body,
+    html[lang="en"] button,
+    html[lang="en"] input,
+    html[lang="en"] select {
+      font-family: var(--font-latin);
+    }
+
+    html[lang="ug"] em,
+    html[lang="ug"] i {
+      font-style: normal;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      transition: background-color 0.35s ease, color 0.35s ease;
+      overflow-x: hidden;
+    }
+
+    html:not(.dark) body {
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(255, 193, 7, 0.12) 0%, transparent 38%),
+        radial-gradient(circle at 85% 25%, rgba(3, 105, 161, 0.09) 0%, transparent 42%),
+        linear-gradient(135deg, #fef8ee 0%, #eef7fa 52%, #f6f2fc 100%);
+      background-attachment: fixed;
+    }
+
+    html.dark body {
+      background-image:
+        radial-gradient(circle at 18% 12%, rgba(56, 189, 248, 0.11) 0%, transparent 38%),
+        radial-gradient(circle at 82% 18%, rgba(245, 158, 11, 0.08) 0%, transparent 36%),
+        radial-gradient(circle at 50% 65%, rgba(156, 39, 176, 0.07) 0%, transparent 48%),
+        linear-gradient(180deg, #050914 0%, #070d1d 45%, #050914 100%);
+      background-attachment: fixed;
+    }
+
+    /* Subtle traditional geometric lattice overlay */
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.35;
+      background-image:
+        repeating-linear-gradient(90deg, transparent, transparent 56px, rgba(var(--primary-rgb), 0.03) 56px, rgba(var(--primary-rgb), 0.03) 57px),
+        repeating-linear-gradient(0deg, transparent, transparent 56px, rgba(245, 158, 11, 0.025) 56px, rgba(245, 158, 11, 0.025) 57px);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Glass surfaces */
+    .glass-nav {
+      background: var(--nav-bg);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .glass-surface {
+      background: var(--bg-elevated);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Realistic 3D Book Cover styling adapted from Kitabim index.html */
+    .book-3d {
+      position: relative;
+      border-radius: 10px 4px 4px 10px;
+      overflow: hidden;
+      box-shadow:
+        -2px 0 0 rgba(255, 255, 255, 0.08),
+        -6px 12px 26px rgba(0, 0, 0, 0.38);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+    }
+
+    html[dir="ltr"] .book-3d {
+      border-radius: 4px 10px 10px 4px;
+      box-shadow:
+        2px 0 0 rgba(255, 255, 255, 0.08),
+        6px 12px 26px rgba(0, 0, 0, 0.38);
+    }
+
+    /* Spine highlight on right for RTL books, left for LTR */
+    .book-3d::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 13%;
+      background: linear-gradient(to left,
+          rgba(0, 0, 0, 0.36) 0%,
+          rgba(0, 0, 0, 0.12) 28%,
+          rgba(255, 255, 255, 0.22) 48%,
+          rgba(255, 255, 255, 0.04) 62%,
+          transparent 100%);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    html[dir="ltr"] .book-3d::before {
+      background: linear-gradient(to right,
+          rgba(0, 0, 0, 0.36) 0%,
+          rgba(0, 0, 0, 0.12) 28%,
+          rgba(255, 255, 255, 0.22) 48%,
+          rgba(255, 255, 255, 0.04) 62%,
+          transparent 100%);
+    }
+
+    .book-3d::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 12.5%;
+      width: 1px;
+      background: rgba(0, 0, 0, 0.28);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* Carousel Track & Scrollability Affordance Fades (modern-web-guidance) */
+    .shelf-track {
+      display: flex;
+      gap: 1.125rem;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      overscroll-behavior-x: contain;
+      touch-action: manipulation;
+      scrollbar-width: none;
+      padding-block: 0.75rem 1.35rem;
+      padding-inline: 0.25rem;
+      --fade-size: 2.75rem;
+      scroll-padding-inline: var(--fade-size);
+      --fade-dir: right;
+      --fade-start-pos: 0;
+      --fade-end-pos: 100%;
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+        linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+      animation: reveal-fade-start linear both, hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+    }
+
+    .shelf-track::-webkit-scrollbar {
+      display: none;
+    }
+
+    html[dir="rtl"] .shelf-track,
+    .shelf-track:dir(rtl) {
+      --fade-dir: left;
+      --fade-start-pos: 100%;
+      --fade-end-pos: 0;
+    }
+
+    @keyframes reveal-fade-start {
+      to {
+        --fade-start: var(--fade-size);
+      }
+    }
+
+    @keyframes hide-fade-end {
+      from {
+        --fade-end: var(--fade-size);
+      }
+    }
+
+    /* Fallback edge fades when scroll-driven animations are unavailable */
+    @supports not (animation-timeline: scroll()) {
+      .shelf-track {
+        transition: --fade-start 0.2s, --fade-end 0.2s;
+      }
+
+      .shelf-track.more-start {
+        --fade-start: var(--fade-size);
+      }
+
+      .shelf-track.more-end {
+        --fade-end: var(--fade-size);
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+
+      .shelf-track,
+      .pill-scroller {
+        scroll-behavior: smooth;
+      }
+    }
+
+    .shelf-slide {
+      scroll-snap-align: start;
+      flex: 0 0 auto;
+    }
+
+    /* Card hover lift & quick actions */
+    .netflix-book-card {
+      width: 182px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 0.65rem;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.28s ease, background-color 0.25s ease;
+      cursor: pointer;
+      position: relative;
+    }
+
+    @media (min-width: 640px) {
+      .netflix-book-card {
+        width: 204px;
+        padding: 0.75rem;
+      }
+    }
+
+    .netflix-book-card:hover,
+    .netflix-book-card:focus-within {
+      transform: translateY(-7px) scale(1.025);
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+      box-shadow: var(--shadow-hover);
+      z-index: 10;
+    }
+
+    .netflix-book-card .card-hover-overlay {
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .netflix-book-card:hover .card-hover-overlay,
+    .netflix-book-card:focus-within .card-hover-overlay {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Top 10 Rank Giant Typography */
+    .rank-card {
+      width: 238px;
+      display: flex;
+      align-items: flex-end;
+      position: relative;
+      padding-top: 0.5rem;
+      cursor: pointer;
+    }
+
+    @media (min-width: 640px) {
+      .rank-card {
+        width: 262px;
+      }
+    }
+
+    .rank-number {
+      font-family: var(--font-latin);
+      font-weight: 900;
+      font-size: 7.5rem;
+      line-height: 0.78;
+      letter-spacing: -0.06em;
+      color: var(--rank-fill);
+      -webkit-text-stroke: 3px var(--rank-stroke);
+      user-select: none;
+      z-index: 1;
+      margin-inline-end: -1.35rem;
+      transition: transform 0.3s ease, -webkit-text-stroke-color 0.3s ease;
+      filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+    }
+
+    .rank-card:hover .rank-number {
+      transform: scale(1.06) translateY(-4px);
+      -webkit-text-stroke-color: var(--accent-gold);
+    }
+
+    .rank-card:hover .book-3d {
+      transform: translateY(-8px) scale(1.03);
+      box-shadow: var(--shadow-hover);
+    }
+
+    /* Carousel Prev/Next Controls (>= 24x24px WCAG 2.5.8 target, 3:1 contrast) */
+    .carousel-arrow {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      min-height: 40px;
+      border-radius: 9999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-strong);
+      color: var(--text-main);
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.18s ease, background-color 0.18s ease, opacity 0.2s ease, border-color 0.18s ease;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    }
+
+    .carousel-arrow:hover:not(:disabled) {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #04101d;
+      transform: scale(1.07);
+    }
+
+    html:not(.dark) .carousel-arrow:hover:not(:disabled) {
+      color: #ffffff;
+    }
+
+    .carousel-arrow:disabled {
+      opacity: 0.28;
+      cursor: not-allowed;
+      border-color: var(--border-subtle);
+    }
+
+    /* Focus visibility */
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2.5px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    /* Native Modal Dialog + Scroll Chaining Prevention (modern-web-guidance) */
+    dialog#book-detail-dialog {
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 28px;
+      background: var(--bg-base);
+      color: var(--text-main);
+      width: min(920px, calc(100vw - 1.5rem));
+      max-height: min(88dvh, 860px);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+    }
+
+    dialog#book-detail-dialog[open] {
+      display: flex;
+      flex-direction: column;
+      animation: dialogIn 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog::backdrop {
+      background-color: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      overflow: hidden;
+      overscroll-behavior: contain;
+    }
+
+    @keyframes dialogIn {
+      from {
+        opacity: 0;
+        transform: scale(0.96) translateY(12px);
+      }
+
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+
+    .pill-scroller {
+      display: flex;
+      gap: 0.5rem;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      padding-block: 0.25rem;
+    }
+
+    .pill-scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    .line-clamp-1 {
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Flip directional chevrons automatically in LTR vs RTL */
+    html[dir="rtl"] .rtl-flip {
+      transform: scaleX(-1);
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Top Fixed Glass Navbar (matching Kitabim.AI Navbar DNA) -->
+  <header class="glass-nav sticky top-0 z-40">
+    <div class="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 h-16 sm:h-[70px] flex items-center justify-between gap-3">
+      <!-- Brand + Primary Navigation -->
+      <div class="flex items-center gap-3 sm:gap-6 min-w-0">
+        <a href="#top" id="brand-logo" class="flex items-center gap-2.5 shrink-0 no-underline group">
+          <div
+            class="w-10 h-10 rounded-2xl flex items-center justify-center relative overflow-hidden shadow-lg transition-transform duration-300 group-hover:scale-105"
+            style="background: linear-gradient(135deg, #FFD54F 0%, #FF9800 50%, #9C27B0 100%);">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+          </div>
+          <span dir="ltr" class="font-bold text-xl sm:text-2xl tracking-tight"
+            style="color: var(--text-main); font-family: var(--font-latin);">
+            Kitabim<span style="color: var(--primary);">.AI</span>
+          </span>
+        </a>
+
+        <nav aria-label="Main navigation" class="hidden xl:flex items-center gap-1">
+          <button type="button" data-nav="home"
+            class="px-3 py-2 rounded-xl text-sm transition-colors hover:bg-sky-500/10"
+            style="color: var(--text-secondary);" data-i18n="navHome"></button>
+          <button type="button" data-nav="library" aria-current="page"
+            class="px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2"
+            style="background: rgba(var(--primary-rgb), 0.14); color: var(--primary); box-shadow: inset 0 0 0 1px rgba(var(--primary-rgb), 0.28);">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <path d="m16 6 4 14"></path>
+              <path d="M12 6v14"></path>
+              <path d="M8 8v12"></path>
+              <path d="M4 4v16"></path>
+            </svg>
+            <span data-i18n="navLibrary"></span>
+          </button>
+          <button type="button" data-nav="chat"
+            class="px-3 py-2 rounded-xl text-sm transition-colors hover:bg-sky-500/10"
+            style="color: var(--text-secondary);" data-i18n="navChat"></button>
+          <button type="button" data-nav="graph"
+            class="px-3 py-2 rounded-xl text-sm transition-colors hover:bg-sky-500/10"
+            style="color: var(--text-secondary);" data-i18n="navGraph"></button>
+          <button type="button" data-nav="dictionary"
+            class="px-3 py-2 rounded-xl text-sm transition-colors hover:bg-sky-500/10"
+            style="color: var(--text-secondary);" data-i18n="navDictionary"></button>
+        </nav>
+      </div>
+
+      <!-- Search + Language Toggle + Theme Toggle -->
+      <div class="flex items-center gap-2 sm:gap-2.5 flex-1 sm:flex-initial justify-end">
+        <div class="relative w-full max-w-[240px] sm:max-w-[290px]">
+          <svg class="absolute top-1/2 -translate-y-1/2 pointer-events-none"
+            style="inset-inline-start: 0.85rem; color: var(--primary);" width="16" height="16" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input id="library-search" type="search" autocomplete="off"
+            class="w-full py-2 rounded-2xl text-sm transition-all"
+            style="padding-inline-start: 2.35rem; padding-inline-end: 0.85rem; background: var(--bg-chip); border: 1px solid var(--border-subtle); color: var(--text-main);" />
+        </div>
+
+        <!-- Language Switcher (Uyghur RTL <-> English LTR) -->
+        <button id="lang-toggle" type="button"
+          class="h-10 px-3 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all hover:scale-[1.03]"
+          style="background: var(--bg-chip); border: 1px solid var(--border-subtle); color: var(--primary);"
+          title="Switch prototype language (Uyghur RTL / English LTR)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M2 12h20"></path>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <span id="lang-toggle-label">EN</span>
+        </button>
+
+        <!-- Theme Switcher (Dark Cinema <-> Light Glass) -->
+        <button id="theme-toggle" type="button"
+          class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition-all hover:scale-[1.05]"
+          style="background: var(--bg-chip); border: 1px solid var(--border-subtle); color: var(--primary);"
+          aria-label="Toggle dark or light theme">
+          <span id="theme-icon-sun" class="hidden">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path
+                d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41">
+              </path>
+            </svg>
+          </span>
+          <span id="theme-icon-moon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+          </span>
+        </button>
+      </div>
+    </div>
+    <!-- Subtle signature gold/purple hairline from Navbar.tsx -->
+    <div class="h-px w-full"
+      style="background: linear-gradient(90deg, transparent, rgba(255, 193, 7, 0.45), rgba(56, 189, 248, 0.35), transparent);">
+    </div>
+  </header>
+
+  <main id="top" class="relative z-10 max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-10 pt-5 pb-24 space-y-8">
+    <!-- HERO SPOTLIGHT BILLBOARD (Netflix Featured Banner tailored for Kitabim.AI) -->
+    <section id="hero-billboard" aria-roledescription="carousel" aria-label="Featured Books"
+      class="relative rounded-[28px] sm:rounded-[34px] overflow-hidden border transition-all duration-500"
+      style="border-color: var(--border-strong); box-shadow: var(--shadow-card);">
+      <!-- Dynamic Backdrop Glow -->
+      <div id="hero-bg" class="absolute inset-0 transition-all duration-700"></div>
+      <!-- Geometric Silk Road Star Pattern -->
+      <div class="absolute inset-0 opacity-15 pointer-events-none"
+        style="background-image: radial-gradient(circle at 2px 2px, rgba(255,255,255,0.28) 1px, transparent 0); background-size: 26px 26px;">
+      </div>
+
+      <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 p-6 sm:p-10 lg:p-12 items-center">
+        <!-- Spotlight Text & CTAs -->
+        <div class="lg:col-span-7 xl:col-span-8 space-y-4 sm:space-y-5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide"
+              style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z" />
+              </svg>
+              <span data-i18n="heroFeaturedBadge"></span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-md"
+              style="background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.3);">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span data-i18n="heroAiReadyBadge"></span>
+            </span>
+            <span id="hero-rank-badge"
+              class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-amber-200 border border-white/15"></span>
+          </div>
+
+          <div class="space-y-2">
+            <h1 id="hero-title" class="text-2xl sm:text-4xl lg:text-5xl font-bold text-white leading-tight"></h1>
+            <div id="hero-meta"
+              class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-slate-200/90"></div>
+          </div>
+
+          <p id="hero-synopsis"
+            class="text-sm sm:text-base lg:text-lg text-slate-200/90 max-w-2xl leading-relaxed line-clamp-2"></p>
+
+          <!-- Trending AI Question teaser inside Hero -->
+          <button id="hero-ai-prompt-chip" type="button"
+            class="group inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl text-xs sm:text-sm text-sky-100 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-300/25 transition-all cursor-pointer max-w-full text-start">
+            <span class="shrink-0 px-2 py-0.5 rounded-lg bg-sky-400/20 text-sky-200 font-semibold text-xs">AI</span>
+            <span id="hero-ai-question" class="truncate"></span>
+            <span class="shrink-0 text-sky-300 font-bold rtl-flip" aria-hidden="true">→</span>
+          </button>
+
+          <!-- Primary & Secondary Action Buttons -->
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <button id="hero-read-btn" type="button"
+              class="px-6 py-3 rounded-2xl font-bold text-sm sm:text-base flex items-center gap-2.5 cursor-pointer transition-all hover:scale-[1.03] active:scale-95 shadow-lg"
+              style="background: #ffffff; color: #09111f;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                aria-hidden="true">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+              </svg>
+              <span data-i18n="ctaReadNow"></span>
+            </button>
+
+            <button id="hero-ask-btn" type="button"
+              class="px-5 py-3 rounded-2xl font-semibold text-sm sm:text-base flex items-center gap-2 cursor-pointer transition-all hover:scale-[1.03] active:scale-95 text-white border border-sky-300/35"
+              style="background: rgba(56, 189, 248, 0.22); backdrop-filter: blur(12px);">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                aria-hidden="true">
+                <path d="M12 3l1.9 3.9L18 8.8l-3 2.9.7 4.3-3.7-2-3.7 2 .7-4.3-3-2.9 4.1-1.9L12 3z"></path>
+                <path d="M5 19h14"></path>
+              </svg>
+              <span data-i18n="ctaAskAi"></span>
+            </button>
+
+            <button id="hero-info-btn" type="button"
+              class="px-5 py-3 rounded-2xl font-semibold text-sm sm:text-base flex items-center gap-2 cursor-pointer transition-all hover:bg-white/20 text-white bg-white/12 border border-white/20 backdrop-blur-md">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M12 16v-4"></path>
+                <path d="M12 8h.01"></path>
+              </svg>
+              <span data-i18n="ctaMoreInfo"></span>
+            </button>
+
+            <button id="hero-bookmark-btn" type="button"
+              class="w-12 h-12 rounded-2xl flex items-center justify-center cursor-pointer transition-all hover:bg-white/20 text-white bg-white/10 border border-white/20 backdrop-blur-md"
+              aria-label="Bookmark featured book">
+              <svg id="hero-bookmark-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.2" aria-hidden="true">
+                <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Hero Slide Switcher Pills -->
+          <div class="flex items-center gap-2 pt-2" role="group" aria-label="Choose featured book" id="hero-dots"></div>
+          <p id="hero-live-status" class="sr-only" role="status" aria-live="polite"></p>
+        </div>
+
+        <!-- 3D Hardcover Book Showcase -->
+        <div class="lg:col-span-5 xl:col-span-4 flex justify-center lg:justify-end">
+          <div id="hero-cover-wrap"
+            class="w-48 sm:w-60 lg:w-64 aspect-[5/7] book-3d cursor-pointer transition-transform duration-500 hover:scale-105">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-NAVIGATION TABS + STICKY CATEGORY FILTER BAR -->
+    <section aria-label="Library views and categories" class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b"
+        style="border-color: var(--border-subtle);">
+        <!-- Mode Switcher (upgrades existing LibraryView tabs) -->
+        <div class="flex items-center gap-1.5 sm:gap-2 overflow-x-auto" role="tablist" aria-label="Library sections">
+          <button type="button" role="tab" data-mode="discover" aria-selected="true"
+            class="mode-tab px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-all">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <polygon
+                points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2">
+              </polygon>
+            </svg>
+            <span data-i18n="tabDiscover"></span>
+          </button>
+
+          <button type="button" role="tab" data-mode="continue" aria-selected="false"
+            class="mode-tab px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-all">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+              <path d="M12 7v5l4 2"></path>
+            </svg>
+            <span data-i18n="tabContinue"></span>
+            <span id="badge-continue-count" class="px-2 py-0.5 rounded-full text-xs bg-sky-500/20">4</span>
+          </button>
+
+          <button type="button" role="tab" data-mode="bookmarks" aria-selected="false"
+            class="mode-tab px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-all">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+            </svg>
+            <span data-i18n="tabBookmarks"></span>
+            <span id="badge-bookmarks-count" class="px-2 py-0.5 rounded-full text-xs bg-amber-500/20">3</span>
+          </button>
+
+          <button type="button" role="tab" data-mode="all" aria-selected="false"
+            class="mode-tab px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition-all">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span data-i18n="tabAllGrid"></span>
+          </button>
+        </div>
+
+        <!-- Library Stats Pill -->
+        <div class="flex items-center gap-2.5 text-xs sm:text-sm px-3.5 py-1.5 rounded-2xl"
+          style="background: rgba(var(--primary-rgb), 0.1); color: var(--primary); border: 1px solid var(--border-subtle);">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="total-books-stat"></span>
+        </div>
+      </div>
+
+      <!-- Category Filter Chips -->
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold shrink-0 hidden sm:inline" style="color: var(--text-muted);"
+          data-i18n="filterCategoriesLabel"></span>
+        <div id="category-pills" class="pill-scroller flex-1" role="group" aria-label="Book categories"></div>
+      </div>
+    </section>
+
+    <!-- DYNAMIC CONTENT CONTAINER: Renders either Netflix Swimlanes OR Filtered Grid/Tab View -->
+    <div id="library-stage" class="space-y-10"></div>
+  </main>
+
+  <!-- NATIVE MODAL DIALOG: Netflix-Style Book Preview + AI Summary + Ask Book + Graph Entities -->
+  <dialog id="book-detail-dialog" closedby="any" aria-labelledby="dialog-book-title">
+    <div id="dialog-inner" class="flex flex-col max-h-[88dvh] overflow-hidden">
+      <!-- Populated dynamically when a book is selected -->
+    </div>
+  </dialog>
+
+  <!-- Subtle Non-Blocking Toast for Reader/Share Prototype Feedback -->
+  <div id="prototype-toast" role="status" aria-live="polite"
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl text-sm font-semibold shadow-2xl pointer-events-none opacity-0 translate-y-3 transition-all duration-300"
+    style="background: var(--primary); color: #04101d;"></div>
+
+  <script type="module">
+    // ============================================================================
+    // 1. LOCALIZATION & REAL KITABIM.AI CATALOG DATA
+    // ============================================================================
+    const I18N = {
+      ug: {
+        navHome: "باش بەت",
+        navLibrary: "كۇتۇپخانا",
+        navChat: "زېرەكچاق",
+        navGraph: "بىلىم گىرافى",
+        navDictionary: "لۇغەت",
+        searchPlaceholder: "كىتاب نامى، ئاپتور ياكى تېما ئىزدەش...",
+        heroFeaturedBadge: "ھەپتىلىك نادىر ئەسەر",
+        heroAiReadyBadge: "زېرەكچاق AI ۋە بىلىم گىرافى تەييار",
+        heroTopRank: "ئەڭ كۆپ ئوقۇلغانلار قاتارىدا #{{rank}}",
+        ctaReadNow: "ھازىر ئوقۇش",
+        ctaAskAi: "زېرەكچاقتىن سوراش",
+        ctaMoreInfo: "تەپسىلاتى ۋە خۇلاسە",
+        tabDiscover: "بايقاش (Netflix ھالىتى)",
+        tabContinue: "ئوقۇۋاتقانلىرىم",
+        tabBookmarks: "خەتكۈشلەر",
+        tabAllGrid: "بارلىق كىتابلار",
+        filterCategoriesLabel: "تۈرلەر:",
+        totalBooksStat: "جەمئىي 428 پارچە رەقەملىك كىتاب • AI ئىندېكسلانغان",
+        pagesUnit: "{{count}} بەت",
+        volUnit: "{{vol}}-توم",
+        viewsUnit: "{{views}} قېتىم ئوقۇلدى",
+        readTimeUnit: "~{{hours}} سائەتلىك ئوقۇش",
+        newBadge: "يېڭى",
+        addedToday: "بۈگۈن قوشۇلدى",
+        addedYesterday: "تۈنۈگۈن قوشۇلدى",
+        addedDaysAgo: "{{d}} كۈن بۇرۇن",
+        resumeAtPage: "{{page}}-بەتتىن داۋاملاشتۇرۇش",
+        pageProgress: "{{current}} / {{total}} بەت ({{pct}}%)",
+        seeAllCategory: "ھەممىسىنى كۆرۈش",
+        prevSlide: "ئالدىنقىسى",
+        nextSlide: "كېيىنكىسى",
+        slideOf: "{{index}} / {{total}}",
+        clearFilter: "بارلىق بۆلەكلەرگە قايتىش",
+        sortByLabel: "تىزىش تەرتىپى:",
+        sortPopular: "ئەڭ كۆپ ئوقۇلغان",
+        sortNewest: "ئەڭ يېڭى قوشۇلغان",
+        sortPagesAsc: "بەت سانى (ئازدىن كۆپكە)",
+        sortTitle: "ئېلىپبە تەرتىپى",
+        noMatchesTitle: "ماس كېلىدىغان كىتاب تېپىلمىدى",
+        noMatchesHint: "باشقا ھالقىلىق سۆز سىناپ بېقىڭ ياكى تۈر سۈزگۈچنى تازىلاڭ.",
+        booksCountBadge: "{{count}} پارچە كىتاب",
+        collectionCount: "{{count}} پارچە ئەسەر",
+        exploreCollection: "توپلامنى ئېچىش",
+        askPromptAction: "جاۋاب ۋە مەنبەنى كۆرۈش",
+        // Row headings
+        rowContinueTitle: "ئوقۇشنى داۋاملاشتۇرۇش",
+        rowContinueSub: "ئالدىنقى قېتىم توختىغان بېتىڭىزدىن دەل جايىدا باشلاڭ",
+        rowTop10Title: "بۇ ئايدا ئەڭ كۆپ ئوقۇلغان 10 كىتاب",
+        rowTop10Sub: "كىتابىم ئوقۇرمەنلىرى ئەڭ كۆپ مۇتالىئە قىلغان نادىر ئەسەرلەر",
+        rowRecentTitle: "يېڭى قوشۇلغان كىتابلار",
+        rowRecentSub: "يېقىندا OCR قىلىنىپ زېرەكچاق سىستېمىسىغا قوشۇلغان ئەسەرلەر",
+        rowAiTrendingTitle: "زېرەكچاقتا ئەڭ كۆپ سورالغان كىتابلار",
+        rowAiTrendingSub: "ئوقۇرمەنلەر سۈنئىي ئىدراكتىن ئەڭ كۆپ سوئال سورىغان مەنبەلەر",
+        rowCollectionsTitle: "مەۋزۇلۇق توپلاملار ۋە كۆپ توملۇق ئەسەرلەر",
+        rowCollectionsSub: "تېما ۋە دەۋر بويىچە رەتلەنگەن مەخسۇس كىتابلار يۈرۈشلۈكى",
+        rowHistoryTitle: "تارىخ، مەدەنىيەت ۋە تەزكىرىلەر",
+        rowHistorySub: "ئۇيغۇر ۋە ئوتتۇرا ئاسىيا تارىخىغا ئائىت كىلاسسىك مەنبەلەر",
+        rowLiteratureTitle: "ئەدەبىيات، تارىخىي رومان ۋە داستانلار",
+        rowLiteratureSub: "نەسىر، شېئىرىيەت ۋە ئەدەبىي مىراسلار خەزىنىسى",
+        rowQuickReadsTitle: "قىسقا ھەپتە ئاخىرى ئوقۇشلۇقلىرى (200 بەتتىن تۆۋەن)",
+        rowQuickReadsSub: "بىر-ئىككى ئولتۇرۇشتا ئوقۇپ تۈگەتكىلى بولىدىغان ئىخچام جەۋھەرلەر",
+        // Modal
+        modalTabSummary: "قىسقىچە مەزمۇنى",
+        modalTabAsk: "زېرەكچاقتىن سوراش",
+        modalTabGraph: "بىلىم گىرافى ۋە ئوخشاش كىتابلار",
+        modalClose: "تاقاش",
+        modalBookmarked: "خەتكۈشكە ساقلاندى",
+        modalBookmarkAdd: "خەتكۈشكە قوشۇش",
+        modalKeyTakeaways: "سۈنئىي ئىدراك خۇلاسىلىگەن يادرولۇق مەزمۇنلار",
+        modalAskPromptLabel: "بۇ كىتابتىن سوئال سوراپ سىناپ بېقىڭ:",
+        modalAskInputPlaceholder: "بۇ كىتاب مەزمۇنىدىن سوئال يېزىڭ...",
+        modalAskSubmit: "سوراش",
+        modalCitationBadge: "مەنبە: {{page}}-بەتتىن نەقىل ئېلىندى",
+        modalGraphEntities: "بىلىم گىرافىدىكى مۇناسىۋەتلىك شەخس، جاي ۋە ئۇقۇملار",
+        modalSimilarBooks: "ئوقۇرمەنلەر يەنە ياقتۇرغان ئوخشاش تۈردىكى كىتابلار",
+        toastOpeningReader: "«{{title}}» ئوقۇغۇچتا ئېچىلىۋاتىدۇ...",
+        toastBookmarkSaved: "«{{title}}» خەتكۈشلەر تىزىملىكىگە قوشۇلدى",
+        toastBookmarkRemoved: "«{{title}}» خەتكۈشلەردىن چىقىرىۋېتىلدى"
+      },
+      en: {
+        navHome: "Home",
+        navLibrary: "Library",
+        navChat: "Zérekchaq AI",
+        navGraph: "Knowledge Graph",
+        navDictionary: "Dictionary",
+        searchPlaceholder: "Search titles, authors, or topics...",
+        heroFeaturedBadge: "Featured Masterpiece",
+        heroAiReadyBadge: "RAG Chat & Knowledge Graph Ready",
+        heroTopRank: "#{{rank}} in Most Viewed",
+        ctaReadNow: "Read Now",
+        ctaAskAi: "Ask Zérekchaq AI",
+        ctaMoreInfo: "Summary & Details",
+        tabDiscover: "Discover (Netflix View)",
+        tabContinue: "Continue Reading",
+        tabBookmarks: "My Bookmarks",
+        tabAllGrid: "All Books A–Z",
+        filterCategoriesLabel: "Categories:",
+        totalBooksStat: "428 Digitized Books • 100% AI-Indexed",
+        pagesUnit: "{{count}} pages",
+        volUnit: "Vol. {{vol}}",
+        viewsUnit: "{{views}} views",
+        readTimeUnit: "~{{hours}} hr read",
+        newBadge: "NEW",
+        addedToday: "Added today",
+        addedYesterday: "Added yesterday",
+        addedDaysAgo: "{{d}}d ago",
+        resumeAtPage: "Resume p. {{page}}",
+        pageProgress: "Page {{current}} of {{total}} ({{pct}}%)",
+        seeAllCategory: "See All",
+        prevSlide: "Previous",
+        nextSlide: "Next",
+        slideOf: "{{index}} of {{total}}",
+        clearFilter: "Back to All Curated Rows",
+        sortByLabel: "Sort by:",
+        sortPopular: "Most Viewed",
+        sortNewest: "Recently Added",
+        sortPagesAsc: "Shortest First",
+        sortTitle: "Title (A–Z)",
+        noMatchesTitle: "No matching books found",
+        noMatchesHint: "Try another keyword or reset the active category filter.",
+        booksCountBadge: "{{count}} books",
+        collectionCount: "{{count}} titles",
+        exploreCollection: "Explore Collection",
+        askPromptAction: "View Grounded Answer",
+        // Row headings
+        rowContinueTitle: "Continue Reading",
+        rowContinueSub: "Pick up right on the exact page where you left off",
+        rowTop10Title: "Top 10 Most Viewed This Month",
+        rowTop10Sub: "The most-read classics and historical works across Kitabim.AI",
+        rowRecentTitle: "Recently Added to Library",
+        rowRecentSub: "Freshly digitized, spell-checked, and vector-indexed arrivals",
+        rowAiTrendingTitle: "Trending in Zérekchaq AI Research",
+        rowAiTrendingSub: "Books sparking the most RAG questions and citations this week",
+        rowCollectionsTitle: "Curated Collections & Multi-Volume Sets",
+        rowCollectionsSub: "Handpicked thematic anthologies, trilogies, and reference series",
+        rowHistoryTitle: "History, Civilization & Biographies",
+        rowHistorySub: "Primary chronicles and scholarship on Uyghur & Silk Road history",
+        rowLiteratureTitle: "Literature, Historical Novels & Epics",
+        rowLiteratureSub: "Beloved novels, classical destans, and literary heritage",
+        rowQuickReadsTitle: "Short Weekend Reads (Under 200 Pages)",
+        rowQuickReadsSub: "Concise philosophical, poetic, and folkloric gems you can finish in one sitting",
+        // Modal
+        modalTabSummary: "AI Book Summary",
+        modalTabAsk: "Ask This Book (RAG)",
+        modalTabGraph: "Knowledge Graph & Similar",
+        modalClose: "Close",
+        modalBookmarked: "Saved in Bookmarks",
+        modalBookmarkAdd: "Add to Bookmarks",
+        modalKeyTakeaways: "Key Takeaways Synthesized by Gemini",
+        modalAskPromptLabel: "Try asking Zérekchaq about this book:",
+        modalAskInputPlaceholder: "Ask any question grounded in this book's pages...",
+        modalAskSubmit: "Ask AI",
+        modalCitationBadge: "Grounded Citation • Page {{page}}",
+        modalGraphEntities: "Connected Entities in Kitabim Knowledge Graph",
+        modalSimilarBooks: "More Like This",
+        toastOpeningReader: "Opening “{{title}}” in ReaderView...",
+        toastBookmarkSaved: "Saved “{{title}}” to your Bookmarks",
+        toastBookmarkRemoved: "Removed “{{title}}” from Bookmarks"
+      }
+    };
+
+    const CATEGORIES = [
+      { id: "all", ug: "ھەممىسى", en: "All" },
+      { id: "history", ug: "تارىخ", en: "History" },
+      { id: "literature", ug: "ئەدەبىيات", en: "Literature" },
+      { id: "epics", ug: "داستانلار", en: "Epics & Poetry" },
+      { id: "linguistics", ug: "تىلشۇناسلىق", en: "Linguistics" },
+      { id: "philosophy", ug: "پەلسەپە", en: "Philosophy" },
+      { id: "biographies", ug: "تەزكىرىلەر", en: "Biographies" },
+      { id: "folklore", ug: "ماقال-تەمسىل", en: "Folklore & Wisdom" }
+    ];
+
+    const BOOKS = [
+      {
+        id: "iz",
+        ugTitle: "ئىز",
+        enTitle: "Traces (Iz)",
+        ugAuthor: "ئابدۇرېھىم ئۆتكۈر",
+        enAuthor: "Abdurehim Ötkür",
+        volume: null,
+        pages: 436,
+        views: 34290,
+        viewsLabel: "34.3k",
+        addedDaysAgo: 18,
+        categories: ["literature", "history"],
+        palette: ["#7c2d12", "#c2410c", "#f59e0b"],
+        featured: true,
+        progressPage: 148,
+        ugSynopsis: "تارىخىي چىنلىق بىلەن بەدىئىي تەسەۋۋۇر يۇغۇرۇلغان بۇ نادىر روماندا قۇمۇل دېھقانلار قوزغىلىڭى ۋە ئەجدادلارنىڭ ئەركىنلىك يولىدىكى ئۆچمەس ئىزلىرى تەسىرلىك بايان قىلىنىدۇ.",
+        enSynopsis: "A landmark historical novel weaving archival history with vivid literary craft, chronicling early 20th-century Hami uprisings and the enduring human quest for dignity.",
+        ugTakeaways: [
+          "تارىخىي شەخسلەر بىلەن خەلق قەھرىمانلىرىنىڭ روھىي دۇنياسى چوڭقۇر يورۇتۇلغان.",
+          "ئەسەرنىڭ كىرىش قىسمىدىكى مەشھۇر «ئىز» شېئىرى پۈتكۈل روماننىڭ پەلسەپىۋى ئاساسىنى تەشكىل قىلىدۇ.",
+          "XX ئەسىرنىڭ باشلىرىدىكى ئىجتىمائىي تۇرمۇش، ئۆرپ-ئادەت ۋە تىل بايلىقى جانلىق ئەكس ئەتتۈرۈلگەن."
+        ],
+        enTakeaways: [
+          "Blends documented early-20th-century historical figures with richly drawn folk characters.",
+          "Anchored by Ötkür's iconic poem 'Iz' (Traces), framing memory and perseverance across generations.",
+          "Preserves authentic regional idioms, proverbs, and social customs of eastern Tarim oasis towns."
+        ],
+        aiQuestionUg: "روماننىڭ بېشىدىكى «ئىز» شېئىرى قانداق سىمۋوللۇق مەنىگە ئىگە؟",
+        aiQuestionEn: "What symbolic role does the opening poem 'Iz' play across the novel?",
+        aiAnswerUg: "«ئىز» شېئىرى چۆل-باياۋاندىكى بوران-چاپقۇنلاردىمۇ ئۆچمەيدىغان كارۋان ئىزلىرى ئارقىلىق ئەجدادلارنىڭ تارىخىي تۆھپىسى ۋە ئەۋلادلارنىڭ مەسئۇلىيىتىنى سىمۋول قىلغان.",
+        aiAnswerEn: "The poem uses desert caravan tracks that survive fierce sandstorms as a metaphor for historical memory and intergenerational resilience.",
+        citationPage: 7,
+        entitiesUg: ["ئابدۇرېھىم ئۆتكۈر", "قۇمۇل", "تۆمۈر خەلىپە", "تارىخىي رومان"],
+        entitiesEn: ["Abdurehim Ötkür", "Hami (Qumul)", "Tömür Khelpe", "Historical Fiction"]
+      },
+      {
+        id: "ana-yurt",
+        ugTitle: "ئانا يۇرت",
+        enTitle: "Motherland (Ana Yurt)",
+        ugAuthor: "زوردۇن سابىر",
+        enAuthor: "Zordun Sabir",
+        volume: 1,
+        pages: 624,
+        views: 31500,
+        viewsLabel: "31.5k",
+        addedDaysAgo: 25,
+        categories: ["literature", "history"],
+        palette: ["#064e3b", "#047857", "#34d399"],
+        progressPage: 412,
+        ugSynopsis: "زوردۇن سابىرنىڭ كۆپ يىللىق ئىزدىنىشى بىلەن يېزىلغان بۇ چوڭ ھەجىملىك تارىخىي تىرىلوگىيە ئىلى ۋادىسىدىكى تارىخىي ئۆزگىرىشلەرنى پۈتۈن كەڭلىكى بىلەن نامايان قىلىدۇ.",
+        enSynopsis: "Zordun Sabir's sweeping multi-volume historical epic capturing social transformation, intellectual life, and resilience across the Ili valley.",
+        ugTakeaways: [
+          "ئىلى رايونىنىڭ مائارىپ، مەدەنىيەت ۋە ئىجتىمائىي ئويغىنىش جەريانى تەپسىلىي تەسۋىرلەنگەن.",
+          "يۈزلىگەن تارىخىي شاھىتلارنىڭ ئەسلىمىلىرى ئاساسىدا ياراتقان رېئالىستىك پېرسوناژلار سىستېمىسىغا ئىگە.",
+          "ھازىرقى زامان ئۇيغۇر ئەدەبىي تىلىنىڭ ئەڭ يۇقىرى بەدىئىي نەمۇنىلىرىدىن بىرى ھېسابلىنىدۇ."
+        ],
+        enTakeaways: [
+          "Built upon years of oral history interviews and primary archival research.",
+          "Portrays educational reform, civic institutions, and everyday family life in vivid detail.",
+          "Celebrated as a stylistic benchmark of modern Uyghur realist prose."
+        ],
+        aiQuestionUg: "«ئانا يۇرت» رومانىدا مائارىپ يېڭىلىقچىلىقى قانداق تەسۋىرلەنگەن؟",
+        aiQuestionEn: "How does Ana Yurt depict modern school reforms and community life?",
+        aiAnswerUg: "ئەسەردە يېڭىچە مەكتەپلەرنىڭ قۇرۇلۇشى ۋە زىيالىيلارنىڭ خەلقنى ئاقارتىش يولىدىكى تىرىشچانلىقى جەمئىيەت تەرەققىياتىنىڭ ئاساسىي ھەرىكەتلەندۈرگۈچ كۈچى سۈپىتىدە بايان قىلىنىدۇ.",
+        aiAnswerEn: "New community schools and teacher networks are portrayed as central catalysts of civic awareness and cultural renewal.",
+        citationPage: 84,
+        entitiesUg: ["زوردۇن سابىر", "غۇلجا", "ئىلى ۋادىسى", "مائارىپ تارىخى"],
+        entitiesEn: ["Zordun Sabir", "Ghulja", "Ili Valley", "Educational Reform"]
+      },
+      {
+        id: "oyghanghan-zemin",
+        ugTitle: "ئويغانغان زېمىن",
+        enTitle: "Awakened Land",
+        ugAuthor: "ئابدۇرېھىم ئۆتكۈر",
+        enAuthor: "Abdurehim Ötkür",
+        volume: 1,
+        pages: 518,
+        views: 29800,
+        viewsLabel: "29.8k",
+        addedDaysAgo: 30,
+        categories: ["literature", "history"],
+        palette: ["#1e3a8a", "#0369a1", "#38bdf8"],
+        ugSynopsis: "«ئىز» رومانىنىڭ داۋامى سۈپىتىدە يېزىلغان بۇ مەشھۇر ئەسەر 1930-يىللاردىكى مۇرەككەپ تارىخىي ۋەزىيەت ۋە خەلقنىڭ ئويغىنىش مۇساپىسىنى چوڭقۇر تەسۋىرلەيدۇ.",
+        enSynopsis: "The acclaimed companion epic to 'Iz', examining the turbulent 1930s intellectual and social awakening through richly layered characters.",
+        ugTakeaways: [
+          "قەشقەر، تۇرپان ۋە ئۈرۈمچى قاتارلىق شەھەرلەرنىڭ 1930-يىللاردىكى قىياپىتى ئەينەن ئەسلىگە كەلتۈرۈلگەن.",
+          "گېزىت-ژۇرنالچىلىق ۋە يېڭى مەدەنىيەت ھەرىكىتىنىڭ تەرەققىياتى مۇھىم لىنىيە قىلىنغان.",
+          "مۇرەككەپ دىپلوماتىك ۋە ئىجتىمائىي مۇناسىۋەتلەر تارىخىي ماتېرىياللارغا تايىنىپ يورۇتۇلغان."
+        ],
+        enTakeaways: [
+          "Reconstructs 1930s urban life across Kashgar, Turpan, and Urumqi.",
+          "Highlights early printing presses, newspapers, and literary societies.",
+          "Balances sweeping historical events with intimate family narratives."
+        ],
+        aiQuestionUg: "ئەسەردە 1930-يىللاردىكى مەتبۇئات ۋە مەكتەپلەر ھەققىدە نېمىلەر دېيىلگەن؟",
+        aiQuestionEn: "What role do early newspapers and printing presses play in the narrative?",
+        aiAnswerUg: "ئەسەردە مەتبەئە ۋە گېزىتلەر خەلقنىڭ دۇنياۋى ئۇچۇرلاردىن خەۋەردار بولۇشى ۋە يېڭى پىكىر ئېقىملىرىنىڭ تارقىلىشىدىكى كۆۋرۈك سۈپىتىدە تەسۋىرلىنىدۇ.",
+        aiAnswerEn: "Printing presses and local periodicals serve as vital forums connecting townspeople with modern science and literature.",
+        citationPage: 132,
+        entitiesUg: ["قەشقەر", "تۇرپان", "يېڭى مائارىپ", "ئابدۇرېھىم ئۆتكۈر"],
+        entitiesEn: ["Kashgar", "Turpan", "Print Culture", "Abdurehim Ötkür"]
+      },
+      {
+        id: "diwan",
+        ugTitle: "تۈركىي تىللار دىۋانى",
+        enTitle: "Dīwān Lughāt al-Turk",
+        ugAuthor: "مەھمۇد كاشغەرىي",
+        enAuthor: "Mahmud al-Kashgari",
+        volume: 1,
+        pages: 648,
+        views: 28450,
+        viewsLabel: "28.5k",
+        addedDaysAgo: 0,
+        categories: ["linguistics", "history", "folklore"],
+        palette: ["#0f172a", "#0369a1", "#fbbf24"],
+        featured: true,
+        progressPage: 220,
+        ugSynopsis: "XI ئەسىردە مەھمۇد كاشغەرىي تەرىپىدىن يېزىلغان دۇنياۋى قامۇس — قەدىمكى تۈركىي قەبىلىلەرنىڭ تىلى، شېئىرىيىتى، ماقال-تەمسىللىرى، جۇغراپىيەسى ۋە مەشھۇر يۇمىلاق دۇنيا خەرىتىسىنى ئۆز ئىچىگە ئالىدۇ.",
+        enSynopsis: "Mahmud al-Kashgari's monumental 11th-century compendium of Turkic dialects, oral poetry, proverbs, historical geography, and his famous circular world map.",
+        ugTakeaways: [
+          "7500 دىن ئارتۇق قەدىمكى سۆزلۈك، فونېتىكىلىق قائىدە ۋە قەبىلە شېۋىلىرى سىستېمىلىق سېلىشتۇرۇلغان.",
+          "يۈزلىگەن قەدىمكى خەلق قوشاقلىرى، مەرسىيەلەر ۋە ماقال-تەمسىللەر ئەسلى ھالىتىدە ساقلاپ قېلىنغان.",
+          "قاراخانىيلار دەۋرىدىكى شەھەرلەر، يىپەك يولى ئۆتەڭلىرى ۋە يېمەك-ئىچمەك مەدەنىيىتى خاتىرىلەنگەن."
+        ],
+        enTakeaways: [
+          "Documents over 7,500 lexical entries with comparative phonological rules across 11th-century dialects.",
+          "Preserves hundreds of pre-Islamic and Karakhanid-era folk quatrains, elegies, and proverbs.",
+          "Includes geographical descriptions of Silk Road cities alongside the renowned circular world map."
+        ],
+        aiQuestionUg: "مەھمۇد كاشغەرىي دىۋاندا قايسى تىل شېۋىلىرىنى سېلىشتۇرغان؟",
+        aiQuestionEn: "How does Mahmud al-Kashgari compare Khaqaniyya and Oghuz dialect phonology?",
+        aiAnswerUg: "مەھمۇد كاشغەرىي خاقانىيە تىلىنى ئەڭ ساپ ئەدەبىي ئۆلچەم قىلىپ، ئوغۇز، قىپچاق، چىگىل ۋە ياغما قاتارلىق تىللارنىڭ تاۋۇش ئالمىشىش قائىدىلىرىنى مىساللار بىلەن كۆرسىتىپ بەرگەن.",
+        aiAnswerEn: "Al-Kashgari treats Khaqaniyya (Karakhanid) Turkic as the literary benchmark while systematically mapping consonant and vowel shifts across Oghuz, Kipchak, Chigil, and Yaghma speech.",
+        citationPage: 49,
+        entitiesUg: ["مەھمۇد كاشغەرىي", "قاراخانىيلار", "ئوپال", "خاقانىيە تىلى", "دۇنيا خەرىتىسى"],
+        entitiesEn: ["Mahmud al-Kashgari", "Karakhanids", "Opal", "Comparative Linguistics", "Circular World Map"]
+      },
+      {
+        id: "izahliq-lughet",
+        ugTitle: "ئۇيغۇر تىلىنىڭ ئىزاھلىق لۇغىتى",
+        enTitle: "Explanatory Dictionary of Uyghur",
+        ugAuthor: "تىل-يېزىق تەتقىقات ئورنى",
+        enAuthor: "Language & Script Institute",
+        volume: 1,
+        pages: 890,
+        views: 26700,
+        viewsLabel: "26.7k",
+        addedDaysAgo: 12,
+        categories: ["linguistics"],
+        palette: ["#1e1b4b", "#4338ca", "#38bdf8"],
+        ugSynopsis: "ھازىرقى زامان ئۇيغۇر ئەدەبىي تىلىدىكى سۆز-ئىبارىلەرنىڭ مەنىسى، ئېتىمولوگىيەسى، گىرامماتىكىلىق خۇسۇسىيىتى ۋە ئەدەبىي مىساللىرى مۇجەسسەملەنگەن نوپۇزلۇق لۇغەت.",
+        enSynopsis: "Comprehensive authoritative reference defining modern Uyghur vocabulary, idioms, grammatical usage, and literary citations.",
+        ugTakeaways: [
+          "كۆپ مەنىلىك سۆزلەرنىڭ ئەسلى ۋە كۆچمە مەنىلىرى ئەدەبىي ئەسەرلەردىن ئېلىنغان جۈملىلەر بىلەن دەلىللەنگەن.",
+          "تۇراقلىق ئىبارىلەر ۋە كەسپىي ئاتالغۇلارنىڭ ئىملا ئۆلچىمى بېكىتىلگەن."
+        ],
+        enTakeaways: [
+          "Illustrates primary and figurative word senses with authentic literary examples.",
+          "Establishes standardized orthography for idioms and technical terminology."
+        ],
+        aiQuestionUg: "بۇ لۇغەتتە كۆچمە مەنىلىك ئىبارىلەر قانداق بەلگىلەنگەن؟",
+        aiQuestionEn: "How are idiomatic expressions and figurative senses organized in entries?",
+        aiAnswerUg: "ھەر بىر باش سۆزنىڭ ئاساسىي مەنىلىرى رەقەم بىلەن بېرىلىپ، كۆچمە مەنىسى ۋە تۇراقلىق بىرىكمىلەر مەخسۇس بەلگە ئاستىدا مىسال جۈملىلەر بىلەن ئىزاھلانغان.",
+        aiAnswerEn: "Headwords list numbered literal senses first, followed by marked figurative usages and fixed idiomatic phrases with source examples.",
+        citationPage: 14,
+        entitiesUg: ["ئۇيغۇر تىلى", "لېكسىكولوگىيە", "ئىملا قائىدىسى"],
+        entitiesEn: ["Uyghur Lexicography", "Orthography", "Idioms"]
+      },
+      {
+        id: "qutadghu-bilig",
+        ugTitle: "قۇتادغۇ بىلىگ",
+        enTitle: "Qutadghu Bilig (Wisdom of Royal Glory)",
+        ugAuthor: "يۈسۈپ خاس ھاجىپ",
+        enAuthor: "Yusuf Khass Hajib",
+        volume: null,
+        pages: 592,
+        views: 24120,
+        viewsLabel: "24.1k",
+        addedDaysAgo: 1,
+        categories: ["philosophy", "epics", "literature"],
+        palette: ["#3b0764", "#6d28d9", "#fbbf24"],
+        featured: true,
+        progressPage: 96,
+        ugSynopsis: "1069-يىلى قەشقەردە تاماملانغان بۇ شاھانە پەلسەپىۋى داستان ئادالەت، بەخت-سائادەت، ئەقىل-پاراسەت ۋە قانائەتتىن ئىبارەت تۆت سىمۋوللۇق پېرسوناژنىڭ سۆھبىتى ئارقىلىق دۆلەت ۋە كىشىلىك يولىنى شەرھلەيدۇ.",
+        enSynopsis: "Completed in Kashgar in 1069 CE, this 6,600-couplet philosophical poem stages a timeless dialogue among Justice, Fortune, Intellect, and Contentment.",
+        ugTakeaways: [
+          "كۈنتۇغدى (ئادالەت)، ئايتولدى (دۆلەت/بەخت)، ئۆگدۈلمىش (ئەقىل) ۋە ئودغۇرمىش (قانائەت) ئوتتۇرىسىدىكى مۇنازىرە شەكلىدە قۇرۇلمىلانغان.",
+          "بىلىم ۋە تىل ئادەمنىڭ قەدىر-قىممىتىنى بەلگىلەيدىغان ئەڭ يۈكسەك ئۆلچەم سۈپىتىدە مەدھىيەلەنگەن.",
+          "قاراخانىيلار دەۋرىنىڭ ئەخلاق، قانۇن ۋە پەلسەپە قاراشلىرىنىڭ يۇقىرى پەللىسىگە ۋەكىللىك قىلىدۇ."
+        ],
+        enTakeaways: [
+          "Structured around four allegorical figures: Küntogdi (Justice), Aytoldi (Fortune), Ögdülmish (Intellect), and Odghurmish (Ascetic Contentment).",
+          "Elevates knowledge (bilig) and ethical speech as the foundations of just governance.",
+          "Survives in three historic manuscripts (Vienna/Herat, Cairo, and Fergana)."
+        ],
+        aiQuestionUg: "ئۆگدۈلمىش بىلەن ئودغۇرمىشنىڭ مۇنازىرىسىدە قايسى ئىككى خىل ھايات قارىشى سېلىشتۇرۇلغان؟",
+        aiQuestionEn: "What philosophical tension unfolds between Ögdülmish and Odghurmish?",
+        aiAnswerUg: "ئۆگدۈلمىش جەمئىيەتكە ئارىلىشىپ خەلققە مەنپەئەت يەتكۈزۈشنى تەشەببۇس قىلسا، ئودغۇرمىش دۇنياۋى مەنسەپتىن يىراق تۇرۇپ مەنىۋى پاكلىق ۋە قانائەت بىلەن ياشاشنى ياقلايدۇ.",
+        aiAnswerEn: "Ögdülmish champions active civic service to benefit society, while Odghurmish defends contemplative solitude and inner detachment from worldly ambition.",
+        citationPage: 318,
+        entitiesUg: ["يۈسۈپ خاس ھاجىپ", "بۇغراخان", "ئۆگدۈلمىش", "قەشقەر", "بالاساغۇن"],
+        entitiesEn: ["Yusuf Khass Hajib", "Küntogdi", "Ögdülmish", "Kashgar", "Balasaghun"]
+      },
+      {
+        id: "toqquz-hikmet",
+        ugTitle: "يىپەك يولىدىكى توققۇز ھېكمەت",
+        enTitle: "Nine Wisdoms Along the Silk Road",
+        ugAuthor: "ئابدۇقادىر جالالىدىن",
+        enAuthor: "Abduqadir Jalalidin",
+        volume: null,
+        pages: 174,
+        views: 22630,
+        viewsLabel: "22.6k",
+        addedDaysAgo: 2,
+        categories: ["philosophy", "literature"],
+        palette: ["#0c4a6e", "#0284c7", "#f59e0b"],
+        ugSynopsis: "مەدەنىيەتلەر ئۇچراشقان يىپەك يولىدىكى تەپەككۇر دۇردانىلىرى، ئۆزلۈك ئېڭى ۋە زامانىۋى ئىنساننىڭ مەنىۋى ئىزدىنىشى ھەققىدىكى چوڭقۇر پەلسەپىۋى ئېسسېلار توپلىمى.",
+        enSynopsis: "Incisive philosophical essays reflecting on cultural dialogue along the Silk Road, self-knowledge, education, and intellectual renewal.",
+        ugTakeaways: [
+          "ئەنئەنىۋى ھېكمەت بىلەن زامانىۋى تەنقىدىي تەپەككۇرنى تەڭپۇڭ بىرلەشتۈرۈش يوللىرى مۇلاھىزە قىلىنغان.",
+          "ئىخچام، شېئىرىي ۋە پەلسەپىۋى تىل ئۇسلۇبى بىلەن ياش ئوقۇرمەنلەرنى چوڭقۇر ئويغا سالىدۇ."
+        ],
+        enTakeaways: [
+          "Bridges classical Central Asian humanism with contemporary critical inquiry.",
+          "Concise, lyrical essays ideal for reflective weekend reading."
+        ],
+        aiQuestionUg: "ئاپتور كىتاب ئوقۇش بىلەن مۇستەقىل تەپەككۇرنىڭ مۇناسىۋىتىنى قانداق چۈشەندۈرىدۇ؟",
+        aiQuestionEn: "How does the author connect deep reading with independent critical thought?",
+        aiAnswerUg: "ئاپتور كىتابنى پەقەت ئۇچۇر قاچىسى ئەمەس، بەلكى ئوقۇرمەننىڭ ئۆز تەپەككۇر چىرىغىنى ياندۇرىدىغان سۆھبەتداش دەپ تەرىپلەيدۇ.",
+        aiAnswerEn: "Reading is framed not as passive memorization, but as a Socratic dialogue that awakens independent judgment.",
+        citationPage: 42,
+        entitiesUg: ["ئابدۇقادىر جالالىدىن", "يىپەك يولى", "پەلسەپىۋى ئېسسې"],
+        entitiesEn: ["Abduqadir Jalalidin", "Silk Road", "Philosophical Essays"]
+      },
+      {
+        id: "tarikhi-hamidi",
+        ugTitle: "تارىخى ھەمىدى",
+        enTitle: "Tarikh-i Hamidi",
+        ugAuthor: "موللا مۇسا سايرامى",
+        enAuthor: "Molla Musa Sayrami",
+        volume: null,
+        pages: 540,
+        views: 21080,
+        viewsLabel: "21.1k",
+        addedDaysAgo: 5,
+        categories: ["history", "biographies"],
+        palette: ["#451a03", "#b45309", "#fcd34d"],
+        ugSynopsis: "XIX ئەسىرنىڭ كېيىنكى يېرىمىدىكى تارىخىي ۋەقەلەرنى ئۆز كۆزى بىلەن كۆرگەن مۆتىۋەر تارىخشۇناس موللا مۇسا سايرامىنىڭ تەنقىدىي ۋە تەپسىلىي تارىخنامىسى.",
+        enSynopsis: "Molla Musa Sayrami's celebrated eyewitness historical chronicle of late-19th-century Tarim Basin events, prized for its analytical rigor and wit.",
+        ugTakeaways: [
+          "ئوخشاش بىر ۋەقەگە ئائىت ئوخشىمىغان رىۋايەت ۋە مەلۇماتلارنى سېلىشتۇرۇپ باھالاشتەك ئىلمىي ئۇسۇل قوللىنىلغان.",
+          "شەھەرلەرنىڭ ئىقتىسادى، مەمۇرىي تۈزۈمى ۋە مەشھۇر شەخسلەرنىڭ تەرجىمىھالى تەپسىلىي خاتىرىلەنگەن."
+        ],
+        enTakeaways: [
+          "Renowned among historians for cross-examining competing eyewitness accounts.",
+          "Rich primary data on urban administration, trade, and biographical sketches."
+        ],
+        aiQuestionUg: "موللا مۇسا سايرامىنىڭ تارىخ يېزىش ئۇسۇلىنىڭ قانداق ئالاھىدىلىكى بار؟",
+        aiQuestionEn: "What distinguishes Molla Musa Sayrami's historiographical method?",
+        aiAnswerUg: "ئۇ ھادىسىلەرنى قۇرۇق بايان قىلىپلا قالماي، سەۋەب-نەتىجىسىنى تەھلىل قىلىپ، ئۆز كۆزى بىلەن كۆرگەن پاكىتلارنى ئاڭلىغان رىۋايەتلەردىن ئېنىق ئايرىپ يازغان.",
+        aiAnswerEn: "Sayrami explicitly separates firsthand observation from hearsay and analyzes structural causes rather than merely listing events.",
+        citationPage: 63,
+        entitiesUg: ["موللا مۇسا سايرامى", "ئاقسۇ", "سايرام", "تارىخشۇناسلىق"],
+        entitiesEn: ["Molla Musa Sayrami", "Aksu", "Sayram", "Historiography"]
+      },
+      {
+        id: "tarikhi-rashidi",
+        ugTitle: "تارىخى رەشىدىي",
+        enTitle: "Tarikh-i Rashidi",
+        ugAuthor: "مىرزا مۇھەممەد ھەيدەر كۆرەگان",
+        enAuthor: "Mirza Muhammad Haidar Dughlat",
+        volume: null,
+        pages: 712,
+        views: 19640,
+        viewsLabel: "19.6k",
+        addedDaysAgo: 9,
+        categories: ["history", "biographies"],
+        palette: ["#134e4a", "#0f766e", "#5eead4"],
+        ugSynopsis: "سەئىدىيە خانلىقى ۋە ئوتتۇرا ئاسىيا تارىخىنى تەتقىق قىلىشتىكى ئەڭ مۇھىم بىرىنچى قول كىلاسسىك مەنبە بولۇپ، شەخسلەر تەزكىرىسى ۋە ئەسلىمە قىسمى بىلەن داڭلىق.",
+        enSynopsis: "Indispensable 16th-century primary chronicle and personal memoir covering the Yarkent Khanate (Sa'idiya) and wider Central Asia.",
+        ugTakeaways: [
+          "ئىككى دەپتەردىن تۈزۈلگەن بولۇپ، بىرىنچى دەپتەر سىستېمىلىق تارىخ، ئىككىنچى دەپتەر جانلىق ئەسلىمە ۋە ئالىملار تەزكىرىسىدۇر.",
+          "يەركەن، قەشقەر ۋە خوتەننىڭ XVI ئەسىردىكى جۇغراپىيەسى ۋە مەدەنىيەت مەركەزلىرى تەپسىلىي تونۇشتۇرۇلغان."
+        ],
+        enTakeaways: [
+          "Divided into two parts: formal dynastic chronicle and vivid firsthand memoirs.",
+          "Details 16th-century Yarkent, Kashgar, and Khotan scholarship, music, and geography."
+        ],
+        aiQuestionUg: "«تارىخى رەشىدىي»دە سۇلتان سەئىدخان دەۋرىدىكى مەدەنىيەت قانداق بايان قىلىنغان؟",
+        aiQuestionEn: "How does Tarikh-i Rashidi describe cultural life under Sultan Sa'id Khan?",
+        aiAnswerUg: "ئەسەردە يەركەن ۋە قەشقەردە ئالىملار، شائىرلار، خەتتاتلار ۋە مۇزىكانتلارنىڭ توپلىنىپ، ئىلىم-پەن ۋە سەنئەت گۈللەنگەن مەنزىرە جانلىق خاتىرىلەنگەن.",
+        aiAnswerEn: "It records flourishing court patronage of poets, calligraphers, astronomers, and musicians in Yarkent and Kashgar.",
+        citationPage: 205,
+        entitiesUg: ["مىرزا ھەيدەر كۆرەگان", "سۇلتان سەئىدخان", "يەركەن", "سەئىدىيە خانلىقى"],
+        entitiesEn: ["Mirza Haidar Dughlat", "Sultan Sa'id Khan", "Yarkent", "Sa'idiya Khanate"]
+      },
+      {
+        id: "maqal-temsil",
+        ugTitle: "ئۇيغۇر خەلق ماقال-تەمسىللىرى",
+        enTitle: "Uyghur Folk Proverbs & Sayings",
+        ugAuthor: "مەممەتئېلى زۇنۇن",
+        enAuthor: "Memeteli Zunun",
+        volume: null,
+        pages: 168,
+        views: 18210,
+        viewsLabel: "18.2k",
+        addedDaysAgo: 3,
+        categories: ["folklore", "linguistics", "literature"],
+        palette: ["#701a75", "#a21caf", "#f472b6"],
+        progressPage: 64,
+        ugSynopsis: "ئەسىرلەر داۋامىدا تاۋلانغان خەلق دانالىقى، ئەخلاق مىزانى، تۇرمۇش تەجرىبىسى ۋە ئىخچام تىل سەنئىتى مۇجەسسەملەنگەن تاللانما ماقال-تەمسىللەر توپلىمى.",
+        enSynopsis: "A curated treasury of centuries-old Uyghur proverbs capturing folk philosophy, wit, craftsmanship, and oral poetic rhythm.",
+        ugTakeaways: [
+          "ئىلىم-مەرىپەت، ئەمگەكچانلىق، دوستلۇق ۋە تەبىئەت قانۇنىيەتلىرى تېما بويىچە تۈرگە ئايرىلغان.",
+          "ھەر بىر ماقالنىڭ قاپىيە قۇرۇلمىسى ۋە كۆچمە مەنىسى قىسقىچە ئىزاھلانغان."
+        ],
+        enTakeaways: [
+          "Organized thematically across learning, hospitality, labor, and ethics.",
+          "Annotates alliterative verse structures and contextual meanings."
+        ],
+        aiQuestionUg: "بىلىم ۋە ئۆگىنىش ھەققىدە قايسى مەشھۇر ماقاللار خاتىرىلەنگەن؟",
+        aiQuestionEn: "Which proverbs emphasize lifelong learning and craftsmanship?",
+        aiAnswerUg: "«بىلىم — تۈگىمەس خەزىنە، ھۈنەر — قانائەتلىك قانات» ۋە «سورىغان بىلىم ئاپتۇ، سورىمىغان كېيىن قاپتۇ» قاتارلىق ماقاللار بىلىمنىڭ قىممىتىنى يورۇتۇپ بېرىدۇ.",
+        aiAnswerEn: "Proverbs like 'Who asks gains knowledge; who hesitates falls behind' celebrate curiosity and practical mastery.",
+        citationPage: 29,
+        entitiesUg: ["ماقال-تەمسىل", "خەلق ئېغىز ئەدەبىياتى", "تىل سەنئىتى"],
+        entitiesEn: ["Oral Tradition", "Proverbs", "Folk Wisdom"]
+      },
+      {
+        id: "farabi",
+        ugTitle: "فارابى ۋە ئۇنىڭ پەلسەپە سىستېمىسى",
+        enTitle: "Al-Farabi & His Philosophical System",
+        ugAuthor: "ئابدۇشۈكۈر مۇھەممەتئىمىن",
+        enAuthor: "Abdushukur Muhammetimin",
+        volume: null,
+        pages: 312,
+        views: 17950,
+        viewsLabel: "18.0k",
+        addedDaysAgo: 7,
+        categories: ["philosophy", "history", "biographies"],
+        palette: ["#1e293b", "#334155", "#38bdf8"],
+        ugSynopsis: "«ئىككىنچى مۇئەللىم» ئەبۇ نەسىر فارابىنىڭ لوگىكا، مۇزىكا نەزەرىيەسى، ئىلىملەر تەسنىپاتى ۋە «پەزىلەتلىك شەھەر» تەلىماتىنى سىستېمىلىق تەتقىق قىلغان ئىلمىي ئەسەر.",
+        enSynopsis: "In-depth study of Abu Nasr al-Farabi ('The Second Teacher') covering his logic, classification of sciences, musicology, and Virtuous City philosophy.",
+        ugTakeaways: [
+          "فارابىنىڭ شەرق بىلەن غەرب پەلسەپە تارىخىدىكى كۆۋرۈكلۈك ئورنى دەلىللەنگەن.",
+          "«مۇزىكا چوڭ كىتابى» بىلەن ئون ئىككى مۇقام مۇزىكا تەپەككۇرىنىڭ تارىخىي باغلىنىشى تەھلىل قىلىنغان."
+        ],
+        enTakeaways: [
+          "Examines al-Farabi's pivotal bridge between classical Greek thought and Central Asian Renaissance scholarship.",
+          "Connects his Kitab al-Musiqa al-Kabir to modal traditions in Central Asian music."
+        ],
+        aiQuestionUg: "فارابىنىڭ «پەزىلەتلىك شەھەر ئاھالىسىنىڭ قاراشلىرى» ئەسىرىدە نېمە بايان قىلىنغان؟",
+        aiQuestionEn: "What defines al-Farabi's concept of the Virtuous City?",
+        aiAnswerUg: "فارابى ئىنسانلارنىڭ ئۆزئارا ھەمكارلىق، ئەقىل-پاراسەت ۋە ئادالەت ئاساسىدا قۇرغان جەمئىيىتىلا ھەقىقىي بەخت-سائادەتكە يېتەلەيدۇ دەپ قارايدۇ.",
+        aiAnswerEn: "A society achieves true flourishing (sa'ada) when citizens cooperate rationally under ethical, wisdom-guided leadership.",
+        citationPage: 118,
+        entitiesUg: ["ئەبۇ نەسىر فارابى", "ئابدۇشۈكۈر مۇھەممەتئىمىن", "پەزىلەتلىك شەھەر", "مۇزىكا نەزەرىيەسى"],
+        entitiesEn: ["Al-Farabi", "Abdushukur Muhammetimin", "Virtuous City", "Music Theory"]
+      },
+      {
+        id: "gherip-senem",
+        ugTitle: "غېرىپ - سەنەم",
+        enTitle: "Gherip and Senem (Classical Destan)",
+        ugAuthor: "ئۇيغۇر خەلق داستانى",
+        enAuthor: "Classical Folk Destan",
+        volume: null,
+        pages: 156,
+        views: 16540,
+        viewsLabel: "16.5k",
+        addedDaysAgo: 4,
+        categories: ["epics", "literature", "folklore"],
+        palette: ["#881337", "#e11d48", "#fda4af"],
+        ugSynopsis: "نەسىر بىلەن نەزم گىرەلىشىپ كەلگەن مەشھۇر مۇھەببەت داستانى بولۇپ، ساداقەت، ھەققانىيەت ۋە مۇقام ئاھاڭلىرىغا سىڭگەن نەپىس شېئىرىي مىسرالار بىلەن تولغان.",
+        enSynopsis: "Beloved prosimetric romance epic intertwining lyrical ghazals with dramatic storytelling, immortalized in Uyghur musical and theatrical tradition.",
+        ugTakeaways: [
+          "نەسرىي بايان بىلەن لىرىك قوشاق-غەزەللەرنىڭ ئالمىشىپ كېلىش سەنئىتى نامايان قىلىنغان.",
+          "خەلق مۇقامچىلىقى ۋە كىلاسسىك ئوپېرا سەنئىتىگە چوڭقۇر تەسىر كۆرسەتكەن."
+        ],
+        enTakeaways: [
+          "Alternates vivid narrative prose with sung lyric verse.",
+          "Foundation for classical Uyghur musical drama and twelve-muqam repertoire."
+        ],
+        aiQuestionUg: "«غېرىپ - سەنەم» داستانىنىڭ بەدىئىي قۇرۇلمىسى قانداق تۈزۈلگەن؟",
+        aiQuestionEn: "How are prose and sung poetry combined in Gherip-Senem?",
+        aiAnswerUg: "داستاندا ۋەقەلىك تەرەققىياتى نەسىر بىلەن بايان قىلىنىپ، پېرسوناژلارنىڭ ئەڭ كۈچلۈك ھېسسىيات پەيتلىرى غەزەل ۋە مۇخەممەسلەر بىلەن ئىپادىلىنىدۇ.",
+        aiAnswerEn: "Plot action advances in rhythmic prose while emotional turning points erupt into lyrical ghazals and mukhammas stanzas.",
+        citationPage: 22,
+        entitiesUg: ["خەلق داستانى", "مۇقام", "غەزەل"],
+        entitiesEn: ["Destan Tradition", "Muqam", "Prosimetrum"]
+      },
+      {
+        id: "klassik-edebiyat",
+        ugTitle: "ئۇيغۇر كىلاسسىك ئەدەبىياتى تارىخى",
+        enTitle: "History of Uyghur Classical Literature",
+        ugAuthor: "غەيرەتجان ئوسمان",
+        enAuthor: "Gheyretjan Osman",
+        volume: null,
+        pages: 480,
+        views: 15320,
+        viewsLabel: "15.3k",
+        addedDaysAgo: 6,
+        categories: ["literature", "history", "epics"],
+        palette: ["#312e81", "#4f46e5", "#a5b4fc"],
+        ugSynopsis: "ئورخۇن-يېنسەي مەڭگۈ تاشلىرىدىن تارتىپ قاراخانىيلار، چاغاتاي ئەدەبىياتى ۋە XIX ئەسىرگىچە بولغان مىڭ يىللىق ئەدەبىي تەرەققىيات جەريانىنى سىستېمىلىق يورۇتقان ئەسەر.",
+        enSynopsis: "Comprehensive literary history spanning Old Uyghur manuscripts, Karakhanid poetry, Chagatai classics, and 19th-century lyricists.",
+        ugTakeaways: [
+          "ھەر بىر تارىخىي دەۋردىكى ۋەكىللىك شائىرلار، ئەدەبىي ژانىرلار ۋە ئارۇز ۋەزنى تەپسىلىي تونۇشتۇرۇلغان.",
+          "نادىر قوليازمىلارنىڭ ساقلىنىش ئەھۋالى ۋە تېكىستشۇناسلىق تەتقىقات نەتىجىلىرى جەملەنگەن."
+        ],
+        enTakeaways: [
+          "Maps poetic meters, genres, and major authors across a millennium of literary history.",
+          "Catalogs surviving manuscript traditions and textual scholarship."
+        ],
+        aiQuestionUg: "چاغاتاي دەۋرى ئەدەبىياتىنىڭ ئاساسلىق ۋەكىللىرى كىملەر؟",
+        aiQuestionEn: "Who are the defining poets of the Chagatai literary era covered in the book?",
+        aiAnswerUg: "سەككاكى، لۇتفى، ئەلىشىر نەۋائىي ۋە كېيىنكى دەۋردىكى زەلىلى، نەۋبەتى، نىزارى قاتارلىق شائىرلارنىڭ ئىجادىيىتى نۇقتىلىق تەھلىل قىلىنغان.",
+        aiAnswerEn: "Major chapters examine Sakkaki, Lutfi, Alisher Navoi, and later masters including Zalili, Navbati, and Nizari.",
+        citationPage: 194,
+        entitiesUg: ["ئەلىشىر نەۋائىي", "لۇتفى", "زەلىلى", "ئارۇز ۋەزنى"],
+        entitiesEn: ["Alisher Navoi", "Lutfi", "Zalili", "Classical Prosody"]
+      },
+      {
+        id: "atabetul-haqaiq",
+        ugTitle: "ئەتەبەتۇل ھەقائىق",
+        enTitle: "Atabat al-Haqa'iq (Threshold of Truths)",
+        ugAuthor: "ئەھمەد يۈكنەكىي",
+        enAuthor: "Ahmad Yuknaki",
+        volume: null,
+        pages: 142,
+        views: 14890,
+        viewsLabel: "14.9k",
+        addedDaysAgo: 0,
+        categories: ["philosophy", "epics"],
+        palette: ["#065f46", "#0d9488", "#fde68a"],
+        ugSynopsis: "XII ئەسىردە يېزىلغان بۇ پەند-نەسىھەت داستانى بىلىمنىڭ پايدىسى، تىلنى ساقلاش، كەمتەرلىك، مەردلىك ۋە گۈزەل ئەخلاق پەزىلەتلىرىنى نەپىس تۆتلىكلەر بىلەن بايان قىلىدۇ.",
+        enSynopsis: "Ahmad Yuknaki's concise 12th-century didactic poem in four-line stanzas praising scholarship, humility, generosity, and mindful speech.",
+        ugTakeaways: [
+          "«بىلىملىك كىشى ئۆلسىمۇ ئىسمى تىرىك قالىدۇ» دېگەن يادرولۇق ئىدىيە پۈتكۈل ئەسەرگە سىڭدۈرۈلگەن.",
+          "قەدىمكى ئۇيغۇر يېزىقى ۋە ئەرەب يېزىقىدا كۆچۈرۈلگەن قوش تىللىق قوليازما نۇسخىلىرى سېلىشتۇرۇلغان."
+        ],
+        enTakeaways: [
+          "Centers on the enduring value of knowledge, humility, and ethical speech.",
+          "Preserved in prized bilingual Old Uyghur and Arabic-script manuscripts."
+        ],
+        aiQuestionUg: "ئەھمەد يۈكنەكىي كەمتەرلىك ۋە مەغرۇرلۇقنى نېمىگە ئوخشاتقان؟",
+        aiQuestionEn: "What metaphor does Ahmad Yuknaki use to contrast humility and arrogance?",
+        aiAnswerUg: "ئۇ مېۋىلىك دەرەخنىڭ شېخى مېۋە كۆپەيگەنسېرى تۆۋەن ئېگىلىدىغانلىقىنى مىسال كەلتۈرۈپ، بىلىملىك كىشىنىڭ كەمتەر بولىدىغانلىقىنى تەكىتلىگەن.",
+        aiAnswerEn: "He compares the wise person to a fruit-laden branch that bows low with abundance, while barren branches stand rigid.",
+        citationPage: 58,
+        entitiesUg: ["ئەھمەد يۈكنەكىي", "قاراخانىيلار", "ئەخلاق پەلسەپەسى"],
+        entitiesEn: ["Ahmad Yuknaki", "Karakhanids", "Didactic Poetry"]
+      },
+      {
+        id: "qeshqer-medeniyiti",
+        ugTitle: "قەشقەرنىڭ قەدىمكى مەدەنىيىتى",
+        enTitle: "Ancient Civilization of Kashgar",
+        ugAuthor: "ئابدۇقېيۇم خوجا",
+        enAuthor: "Abduqeyum Khoja",
+        volume: null,
+        pages: 188,
+        views: 11420,
+        viewsLabel: "11.4k",
+        addedDaysAgo: 1,
+        categories: ["history"],
+        palette: ["#78350f", "#d97706", "#fef08a"],
+        ugSynopsis: "يىپەك يولىنىڭ جەنۇبىي ۋە شىمالىي تۈگۈنى بولغان قەشقەرنىڭ بىناكارلىق سەنئىتى، قول ھۈنەرۋەنچىلىكى، مەدرىسە مائارىپى ۋە ئارخېئولوگىيەلىك يادىكارلىقلىرى ھەققىدىكى تەتقىقات.",
+        enSynopsis: "Illustrated historical survey of Kashgar's Silk Road architecture, artisan guilds, madrasa libraries, and archaeological sites.",
+        ugTakeaways: [
+          "قەشقەر كونا شەھەر كوچا قۇرۇلمىسى ۋە گەج ئويما بىناكارلىق سەنئىتى تەپسىلىي تونۇشتۇرۇلغان.",
+          "يىپەك يولى خەلقئارا سودا ئالاقىسىدىكى تارىخىي ئورنى ئارخىپ پاكىتلىرى بىلەن يورۇتۇلغان."
+        ],
+        enTakeaways: [
+          "Analyzes traditional earthen courtyard architecture and carved gypsum motifs.",
+          "Traces Kashgar's role as the crossroads connecting Tarim, Pamir, and Fergana routes."
+        ],
+        aiQuestionUg: "قەشقەر ئەنئەنىۋى ئۆي بىناكارلىقىنىڭ قانداق ئالاھىدىلىكلىرى بار؟",
+        aiQuestionEn: "What architectural features characterize traditional Kashgar courtyard homes?",
+        aiAnswerUg: "پىشايۋانلىق ھويلا، ياغاچ نەقىشلىك تۈۋرۈكلەر ۋە گەج ئويما تەكچىلەر ئىقلىمغا ماسلىشىش بىلەن گۈزەللىكنى مۇكەممەل بىرلەشتۈرگەن.",
+        aiAnswerEn: "Shaded verandas (pishaywan), carved wooden columns, and gypsum wall niches balance desert climate comfort with geometric artistry.",
+        citationPage: 74,
+        entitiesUg: ["قەشقەر", "يىپەك يولى", "بىناكارلىق سەنئىتى"],
+        entitiesEn: ["Kashgar", "Silk Road", "Traditional Architecture"]
+      },
+      {
+        id: "tezkirei-ezizan",
+        ugTitle: "تەزكىرەئى ئەزىزان",
+        enTitle: "Tazkira-i Azizan",
+        ugAuthor: "مۇھەممەد سادىق كاشغەرىي",
+        enAuthor: "Muhammad Sadiq Kashgari",
+        volume: null,
+        pages: 348,
+        views: 9870,
+        viewsLabel: "9.9k",
+        addedDaysAgo: 0,
+        categories: ["biographies", "history"],
+        palette: ["#1f2937", "#0369a1", "#eab308"],
+        ugSynopsis: "XVIII ئەسىردە مۇھەممەد سادىق كاشغەرىي تەرىپىدىن يېزىلغان تارىخىي تەزكىرە بولۇپ، مەشھۇر ئۆلىمالار، تارىخىي شەخسلەر ۋە جەمئىيەت تارىخىغا دائىر قىممەتلىك بايانلارنى ئۆز ئىچىگە ئالىدۇ.",
+        enSynopsis: "18th-century biographical compendium by Muhammad Sadiq Kashgari preserving lives of scholars, spiritual figures, and regional history.",
+        ugTakeaways: [
+          "ئۇيغۇر تەزكىرىچىلىك ئەدەبىياتىنىڭ تىپىك قۇرۇلمىسى ۋە نەسىر ئۇسلۇبىنى نامايان قىلىدۇ.",
+          "تارىخىي يەر ناملىرى ۋە شەجەرىلەرنى تەتقىق قىلىشتا مۇھىم پايدىلىنىش قىممىتىگە ئىگە."
+        ],
+        enTakeaways: [
+          "Exemplifies classical Central Asian biographical (tazkira) prose.",
+          "Provides rare genealogical and toponymic records for 17th–18th century history."
+        ],
+        aiQuestionUg: "«تەزكىرەئى ئەزىزان» قايسى ئەدەبىي-تارىخىي ژانىرغا تەۋە؟",
+        aiQuestionEn: "Why is Tazkira-i Azizan significant in biographical historiography?",
+        aiAnswerUg: "ئۇ تارىخىي شەخسلەرنىڭ ھايات-پائالىيىتىنى ئەدەبىي بايان بىلەن بىرلەشتۈرگەن كىلاسسىك تەزكىرىچىلىك ئەنئەنىسىنىڭ ۋەكىللىك ئەسىرىدۇر.",
+        aiAnswerEn: "It bridges literary biography and regional chronicle, preserving lineages and cultural landmarks of the Tarim cities.",
+        citationPage: 33,
+        entitiesUg: ["مۇھەممەد سادىق كاشغەرىي", "تەزكىرىچىلىك", "قەشقەر"],
+        entitiesEn: ["Muhammad Sadiq Kashgari", "Tazkira Genre", "Biographical History"]
+      }
+    ];
+
+    const COLLECTIONS = [
+      {
+        id: "karakhanid",
+        ugTitle: "قاراخانىيلار دەۋرى ئالتۇن مىراسلىرى",
+        enTitle: "Karakhanid Golden Age Masterpieces",
+        ugSub: "XI–XII ئەسىر تىل، پەلسەپە ۋە ئەدەبىيات قامۇسلىرى",
+        enSub: "11th–12th century pillars of lexicography, ethics, and statecraft",
+        bookIds: ["diwan", "qutadghu-bilig", "atabetul-haqaiq"],
+        gradient: "linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #b45309 100%)"
+      },
+      {
+        id: "historical-novels",
+        ugTitle: "XX ئەسىر نادىر تارىخىي رومانلار يۈرۈشلۈكى",
+        enTitle: "20th-Century Historical Novel Epics",
+        ugSub: "ئابدۇرېھىم ئۆتكۈر ۋە زوردۇن سابىرنىڭ نادىر ئەسەرلىرى",
+        enSub: "Monumental realist sagas by Abdurehim Ötkür and Zordun Sabir",
+        bookIds: ["iz", "oyghanghan-zemin", "ana-yurt"],
+        gradient: "linear-gradient(135deg, #3b0764 0%, #7c2d12 60%, #d97706 100%)"
+      },
+      {
+        id: "chronicles",
+        ugTitle: "كلاسسىك تارىخنامە ۋە تەزكىرىلەر",
+        enTitle: "Primary Chronicles & Tazkiras",
+        ugSub: "بىرىنچى قول تارىخىي قوليازمىلار ۋە شەخسلەر تەزكىرىسى",
+        enSub: "Firsthand court chronicles, eyewitness histories, and biographies",
+        bookIds: ["tarikhi-rashidi", "tarikhi-hamidi", "tezkirei-ezizan"],
+        gradient: "linear-gradient(135deg, #064e3b 0%, #0f766e 60%, #0369a1 100%)"
+      }
+    ];
+
+    // ============================================================================
+    // 2. APPLICATION STATE
+    // ============================================================================
+    const state = {
+      lang: "ug",            // 'ug' (RTL) | 'en' (LTR)
+      dark: true,            // Dark Cinema default
+      mode: "discover",      // 'discover' | 'continue' | 'bookmarks' | 'all'
+      category: "all",       // category id
+      collectionId: null,    // optional active collection filter
+      search: "",
+      sortBy: "popular",     // 'popular' | 'newest' | 'pagesAsc' | 'title'
+      heroIndex: 0,
+      bookmarks: new Set(["diwan", "iz", "qutadghu-bilig"]),
+      activeModalBookId: null,
+      activeModalTab: "summary"
+    };
+
+    const featuredBooks = BOOKS.filter((b) => b.featured);
+
+    function t(key, vars = {}) {
+      let str = I18N[state.lang][key] || key;
+      for (const [k, v] of Object.entries(vars)) {
+        str = str.replace(`{{${k}}}`, String(v));
+      }
+      return str;
+    }
+
+    function bookTitle(book) {
+      const base = state.lang === "ug" ? book.ugTitle : book.enTitle;
+      return book.volume ? `${base} (${t("volUnit", { vol: book.volume })})` : base;
+    }
+
+    function bookAuthor(book) {
+      return state.lang === "ug" ? book.ugAuthor : book.enAuthor;
+    }
+
+    function catLabel(catId) {
+      const found = CATEGORIES.find((c) => c.id === catId);
+      return found ? found[state.lang] : catId;
+    }
+
+    function addedBadgeText(days) {
+      if (days === 0) return t("addedToday");
+      if (days === 1) return t("addedYesterday");
+      return t("addedDaysAgo", { d: days });
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // ============================================================================
+    // 3. PROCEDURAL ARTISTIC SVG BOOK COVER GENERATOR
+    // ============================================================================
+    function renderBookCoverHTML(book, extraBadgesHtml = "") {
+      const [c1, c2, c3] = book.palette;
+      const title = escapeHtml(state.lang === "ug" ? book.ugTitle : book.enTitle);
+      const author = escapeHtml(bookAuthor(book));
+      const volPill = book.volume
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/35 text-amber-200 border border-amber-300/30">${escapeHtml(t("volUnit", { vol: book.volume }))}</span>`
+        : "";
+
+      return `
+        <div class="relative w-full h-full select-none overflow-hidden flex flex-col justify-between p-3.5 text-white"
+             style="background: linear-gradient(150deg, ${c1} 0%, ${c2} 58%, ${c3} 135%);">
+          <!-- Ornamental geometric frame -->
+          <div class="absolute inset-2.5 rounded-lg pointer-events-none border border-amber-200/30"></div>
+          <div class="absolute inset-3.5 rounded-md pointer-events-none border border-white/10"></div>
+          <!-- Subtle arabesque medallion SVG -->
+          <svg class="absolute -bottom-8 -left-8 w-36 h-36 opacity-15 pointer-events-none" viewBox="0 0 100 100" aria-hidden="true">
+            <polygon points="50,4 61,35 94,35 67,55 77,88 50,68 23,88 33,55 6,35 39,35" fill="none" stroke="white" stroke-width="2"/>
+            <circle cx="50" cy="50" r="28" fill="none" stroke="white" stroke-width="1.5"/>
+            <circle cx="50" cy="50" r="14" fill="none" stroke="white" stroke-width="1.5"/>
+          </svg>
+
+          <div class="relative z-10 flex items-start justify-between gap-1">
+            <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-black/25 text-white/90 font-semibold">
+              ${escapeHtml(catLabel(book.categories[0]))}
+            </span>
+            ${volPill}
+          </div>
+
+          <div class="relative z-10 my-auto py-2 text-center px-1">
+            <div class="w-8 h-0.5 mx-auto mb-2 rounded-full bg-amber-200/70"></div>
+            <div class="font-bold text-sm sm:text-base leading-snug drop-shadow line-clamp-2">${title}</div>
+            <div class="w-8 h-0.5 mx-auto mt-2 rounded-full bg-amber-200/70"></div>
+          </div>
+
+          <div class="relative z-10 text-center">
+            <div class="text-[11px] text-amber-100/95 truncate font-medium">${author}</div>
+          </div>
+          ${extraBadgesHtml}
+        </div>
+      `;
+    }
+
+    // ============================================================================
+    // 4. HERO BILLBOARD RENDERING
+    // ============================================================================
+    function renderHero(announce = false) {
+      const book = featuredBooks[state.heroIndex] || featuredBooks[0];
+      const rankIndex = [...BOOKS].sort((a, b) => b.views - a.views).findIndex((b) => b.id === book.id) + 1;
+      const [c1, c2, c3] = book.palette;
+
+      document.getElementById("hero-bg").style.background =
+        `radial-gradient(circle at 80% 35%, ${c3}38 0%, transparent 45%), linear-gradient(125deg, #060b18 8%, ${c1}eb 55%, ${c2}d8 100%)`;
+
+      document.getElementById("hero-rank-badge").textContent = t("heroTopRank", { rank: rankIndex });
+      document.getElementById("hero-title").textContent = bookTitle(book);
+
+      const estHours = Math.max(1.5, Math.round((book.pages / 65) * 2) / 2);
+      const catsHtml = book.categories
+        .map((cid) => `<span class="px-2.5 py-0.5 rounded-lg bg-white/12 text-white font-medium">${escapeHtml(catLabel(cid))}</span>`)
+        .join("");
+
+      document.getElementById("hero-meta").innerHTML = `
+        <span class="font-semibold text-amber-300">${escapeHtml(bookAuthor(book))}</span>
+        <span aria-hidden="true">•</span>
+        <span>${escapeHtml(t("pagesUnit", { count: book.pages }))}</span>
+        <span aria-hidden="true">•</span>
+        <span>${escapeHtml(t("readTimeUnit", { hours: estHours }))}</span>
+        <span aria-hidden="true">•</span>
+        <span>${escapeHtml(t("viewsUnit", { views: book.viewsLabel }))}</span>
+        <span class="flex flex-wrap gap-1.5">${catsHtml}</span>
+      `;
+
+      document.getElementById("hero-synopsis").textContent =
+        state.lang === "ug" ? book.ugSynopsis : book.enSynopsis;
+
+      document.getElementById("hero-ai-question").textContent =
+        `"${state.lang === "ug" ? book.aiQuestionUg : book.aiQuestionEn}"`;
+
+      document.getElementById("hero-cover-wrap").innerHTML = renderBookCoverHTML(book);
+
+      const isSaved = state.bookmarks.has(book.id);
+      const bmIcon = document.getElementById("hero-bookmark-icon");
+      bmIcon.setAttribute("fill", isSaved ? "currentColor" : "none");
+      document.getElementById("hero-bookmark-btn").style.color = isSaved ? "#fbbf24" : "#ffffff";
+
+      // Marker buttons (WCAG 1.4.1: active marker uses both width expansion and color)
+      const dotsEl = document.getElementById("hero-dots");
+      dotsEl.innerHTML = featuredBooks
+        .map((fb, idx) => {
+          const active = idx === state.heroIndex;
+          const label = escapeHtml(bookTitle(fb));
+          return `
+            <button type="button"
+                    data-hero-idx="${idx}"
+                    aria-current="${active ? "true" : "false"}"
+                    aria-label="${label}"
+                    class="h-6 px-1.5 flex items-center cursor-pointer bg-transparent border-0"
+                    style="min-width: 28px; touch-action: manipulation;">
+              <span class="block rounded-full transition-all duration-300 ${active ? "w-9 h-2.5 bg-amber-400 ring-2 ring-white/60" : "w-2.5 h-2.5 bg-white/40 hover:bg-white/70"}"></span>
+            </button>
+          `;
+        })
+        .join("");
+
+      if (announce) {
+        document.getElementById("hero-live-status").textContent =
+          `${bookTitle(book)} — ${t("slideOf", { index: state.heroIndex + 1, total: featuredBooks.length })}`;
+      }
+    }
+
+    // ============================================================================
+    // 5. CARD & SWIMLANE BUILDERS
+    // ============================================================================
+    function buildStandardBookCard(book, idx, total, opts = {}) {
+      const isSaved = state.bookmarks.has(book.id);
+      const isNew = book.addedDaysAgo <= 4;
+      const topBadge = opts.showNew || isNew
+        ? `<div class="absolute top-2.5 z-20 px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-md"
+                style="inset-inline-end: 0.6rem; background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff;">
+             ${escapeHtml(opts.showNew ? addedBadgeText(book.addedDaysAgo) : t("newBadge"))}
+           </div>`
+        : "";
+
+      const quickReadBadge = opts.showReadTime
+        ? `<div class="absolute bottom-2.5 z-20 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-950/80 text-sky-300 border border-sky-400/25 backdrop-blur-sm"
+                style="inset-inline-start: 0.6rem;">
+             ${escapeHtml(t("readTimeUnit", { hours: Math.max(1.5, Math.round((book.pages / 65) * 2) / 2) }))}
+           </div>`
+        : "";
+
+      return `
+        <article class="shelf-slide netflix-book-card flex flex-col justify-between"
+                 role="group"
+                 aria-roledescription="slide"
+                 aria-label="${escapeHtml(t("slideOf", { index: idx + 1, total }))}"
+                 data-book-card="${book.id}">
+          <div>
+            <div class="relative aspect-[5/7] w-full mb-3 book-3d">
+              ${renderBookCoverHTML(book, topBadge + quickReadBadge)}
+              <!-- Hover Quick-Action Bar (Netflix micro-interaction) -->
+              <div class="card-hover-overlay absolute inset-x-2 bottom-2 z-20 flex items-center justify-between gap-1.5 p-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-white/15">
+                <button type="button" data-action="read" data-id="${book.id}"
+                        class="flex-1 h-8 rounded-lg bg-white text-slate-950 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-sky-200 transition-colors"
+                        aria-label="${escapeHtml(t("ctaReadNow"))}: ${escapeHtml(bookTitle(book))}">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+                  <span>${escapeHtml(state.lang === "ug" ? "ئوقۇش" : "Read")}</span>
+                </button>
+                <button type="button" data-action="ask" data-id="${book.id}"
+                        class="w-8 h-8 rounded-lg bg-sky-500/25 text-sky-300 hover:bg-sky-500/40 flex items-center justify-center cursor-pointer transition-colors"
+                        title="${escapeHtml(t("ctaAskAi"))}"
+                        aria-label="${escapeHtml(t("ctaAskAi"))}">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+                    <path d="M12 3l1.9 3.9L18 8.8l-3 2.9.7 4.3-3.7-2-3.7 2 .7-4.3-3-2.9 4.1-1.9L12 3z"></path>
+                  </svg>
+                </button>
+                <button type="button" data-action="bookmark" data-id="${book.id}"
+                        class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors ${isSaved ? "text-amber-400" : "text-white"}"
+                        aria-label="${escapeHtml(t("modalBookmarkAdd"))}">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="${isSaved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <h3 class="font-bold text-sm sm:text-base leading-snug line-clamp-1 mb-1" style="color: var(--text-main);">
+              ${escapeHtml(bookTitle(book))}
+            </h3>
+            <p class="text-xs truncate mb-2" style="color: var(--primary);">
+              ${escapeHtml(bookAuthor(book))}
+            </p>
+          </div>
+
+          <div class="flex items-center justify-between text-xs pt-2 border-t" style="border-color: var(--border-subtle); color: var(--text-muted);">
+            <span class="flex items-center gap-1">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              ${escapeHtml(book.viewsLabel)}
+            </span>
+            <span>${escapeHtml(t("pagesUnit", { count: book.pages }))}</span>
+          </div>
+        </article>
+      `;
+    }
+
+    function buildContinueCard(book, idx, total) {
+      const pct = Math.round((book.progressPage / book.pages) * 100);
+      return `
+        <article class="shelf-slide glass-surface rounded-3xl p-3.5 sm:p-4 w-[300px] sm:w-[340px] flex gap-3.5 items-center cursor-pointer transition-all hover:-translate-y-1.5"
+                 style="box-shadow: var(--shadow-card);"
+                 role="group"
+                 aria-roledescription="slide"
+                 aria-label="${escapeHtml(t("slideOf", { index: idx + 1, total }))}"
+                 data-book-card="${book.id}">
+          <div class="w-20 sm:w-24 aspect-[5/7] shrink-0 book-3d">
+            ${renderBookCoverHTML(book)}
+          </div>
+          <div class="flex-1 min-w-0 space-y-2">
+            <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-lg"
+                  style="background: rgba(var(--primary-rgb), 0.14); color: var(--primary);">
+              ${escapeHtml(catLabel(book.categories[0]))}
+            </span>
+            <h3 class="font-bold text-sm sm:text-base truncate" style="color: var(--text-main);">${escapeHtml(bookTitle(book))}</h3>
+            <p class="text-xs truncate" style="color: var(--text-muted);">${escapeHtml(t("pageProgress", { current: book.progressPage, total: book.pages, pct }))}</p>
+            <div class="w-full h-2 rounded-full overflow-hidden bg-slate-500/20">
+              <div class="h-full rounded-full" style="width: ${pct}%; background: linear-gradient(90deg, var(--primary), var(--accent-gold));"></div>
+            </div>
+            <button type="button" data-action="read" data-id="${book.id}"
+                    class="mt-1 w-full py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
+                    style="background: var(--primary); color: #04101d;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+              <span>${escapeHtml(t("resumeAtPage", { page: book.progressPage }))}</span>
+            </button>
+          </div>
+        </article>
+      `;
+    }
+
+    function buildTop10Card(book, idx, total) {
+      return `
+        <article class="shelf-slide rank-card"
+                 role="group"
+                 aria-roledescription="slide"
+                 aria-label="#${idx + 1}: ${escapeHtml(bookTitle(book))}"
+                 data-book-card="${book.id}">
+          <span class="rank-number" aria-hidden="true">${idx + 1}</span>
+          <div class="flex-1 min-w-0 z-10">
+            <div class="aspect-[5/7] w-full book-3d mb-2.5">
+              ${renderBookCoverHTML(book, `
+                <div class="absolute bottom-2 inset-x-2 z-20 px-2 py-1 rounded-lg bg-black/65 backdrop-blur-sm text-[11px] text-amber-200 font-semibold flex items-center justify-between">
+                  <span>#${idx + 1}</span>
+                  <span>${escapeHtml(book.viewsLabel)}</span>
+                </div>
+              `)}
+            </div>
+            <h3 class="font-bold text-xs sm:text-sm truncate px-1" style="color: var(--text-main);">${escapeHtml(bookTitle(book))}</h3>
+          </div>
+        </article>
+      `;
+    }
+
+    function buildAiTrendingCard(book, idx, total) {
+      const q = state.lang === "ug" ? book.aiQuestionUg : book.aiQuestionEn;
+      return `
+        <article class="shelf-slide glass-surface rounded-3xl p-4 w-[320px] sm:w-[380px] flex flex-col justify-between gap-3 cursor-pointer transition-all hover:-translate-y-1.5"
+                 style="box-shadow: var(--shadow-card);"
+                 role="group"
+                 aria-roledescription="slide"
+                 aria-label="${escapeHtml(t("slideOf", { index: idx + 1, total }))}"
+                 data-action="ask-card" data-id="${book.id}">
+          <div class="flex items-start gap-3.5">
+            <div class="w-16 sm:w-20 aspect-[5/7] shrink-0 book-3d">
+              ${renderBookCoverHTML(book)}
+            </div>
+            <div class="min-w-0 flex-1 space-y-1.5">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-400/25">
+                <span>✨ Zérekchaq RAG</span>
+              </div>
+              <h3 class="font-bold text-sm sm:text-base line-clamp-1" style="color: var(--text-main);">${escapeHtml(bookTitle(book))}</h3>
+              <p class="text-xs" style="color: var(--text-muted);">${escapeHtml(bookAuthor(book))}</p>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-2xl text-xs sm:text-sm leading-relaxed"
+               style="background: rgba(var(--primary-rgb), 0.09); border: 1px solid var(--border-subtle); color: var(--text-main);">
+            “${escapeHtml(q)}”
+          </div>
+
+          <div class="flex items-center justify-between text-xs font-semibold" style="color: var(--primary);">
+            <span>${escapeHtml(t("askPromptAction"))}</span>
+            <span class="rtl-flip" aria-hidden="true">→</span>
+          </div>
+        </article>
+      `;
+    }
+
+    function buildCollectionCard(col, idx, total) {
+      const colBooks = col.bookIds.map((id) => BOOKS.find((b) => b.id === id)).filter(Boolean);
+      const title = state.lang === "ug" ? col.ugTitle : col.enTitle;
+      const sub = state.lang === "ug" ? col.ugSub : col.enSub;
+
+      const fannedCovers = colBooks
+        .map((b, i) => {
+          const offsets = ["-rotate-6 translate-y-2", "z-10 -translate-y-1 scale-105", "rotate-6 translate-y-2"];
+          return `<div class="w-16 sm:w-20 aspect-[5/7] book-3d ${offsets[i] || ""}">${renderBookCoverHTML(b)}</div>`;
+        })
+        .join("");
+
+      return `
+        <article class="shelf-slide rounded-3xl p-5 sm:p-6 w-[320px] sm:w-[420px] text-white relative overflow-hidden cursor-pointer transition-transform hover:-translate-y-1.5 shadow-xl border border-white/15"
+                 style="background: ${col.gradient};"
+                 role="group"
+                 aria-roledescription="slide"
+                 aria-label="${escapeHtml(t("slideOf", { index: idx + 1, total }))}"
+                 data-collection="${col.id}">
+          <div class="flex items-center justify-between gap-4">
+            <div class="space-y-2 flex-1 min-w-0">
+              <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/15 text-amber-200">
+                ${escapeHtml(t("collectionCount", { count: colBooks.length }))}
+              </span>
+              <h3 class="font-bold text-base sm:text-lg leading-snug">${escapeHtml(title)}</h3>
+              <p class="text-xs text-slate-200/85 line-clamp-2">${escapeHtml(sub)}</p>
+              <div class="pt-2 inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                <span>${escapeHtml(t("exploreCollection"))}</span>
+                <span class="rtl-flip" aria-hidden="true">→</span>
+              </div>
+            </div>
+            <div class="flex items-center -space-x-4 shrink-0 py-1" dir="ltr">
+              ${fannedCovers}
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function buildCarouselSection({ id, title, subtitle, slidesHtml, categoryJump }) {
+      const jumpBtn = categoryJump
+        ? `<button type="button" data-jump-cat="${categoryJump}"
+                   class="text-xs sm:text-sm font-semibold flex items-center gap-1 cursor-pointer hover:underline shrink-0"
+                   style="color: var(--primary);">
+             <span>${escapeHtml(t("seeAllCategory"))}</span>
+             <span class="rtl-flip" aria-hidden="true">›</span>
+           </button>`
+        : "";
+
+      return `
+        <section class="space-y-2.5" aria-roledescription="carousel" aria-label="${escapeHtml(title)}" data-carousel="${id}">
+          <div class="flex items-end justify-between gap-4">
+            <div class="space-y-0.5 min-w-0">
+              <div class="flex items-center gap-3">
+                <h2 class="text-lg sm:text-2xl font-bold truncate" style="color: var(--text-main);">${escapeHtml(title)}</h2>
+                ${jumpBtn}
+              </div>
+              <p class="text-xs sm:text-sm truncate" style="color: var(--text-muted);">${escapeHtml(subtitle)}</p>
+            </div>
+
+            <!-- Accessible HTML Previous/Next Controls before track in DOM order (modern-web-guidance) -->
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" class="carousel-arrow" data-dir="prev" aria-label="${escapeHtml(t("prevSlide"))}: ${escapeHtml(title)}">
+                <svg class="rtl-flip" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6"></path>
+                </svg>
+              </button>
+              <button type="button" class="carousel-arrow" data-dir="next" aria-label="${escapeHtml(t("nextSlide"))}: ${escapeHtml(title)}">
+                <svg class="rtl-flip" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="shelf-track" tabindex="0" role="group" aria-label="${escapeHtml(title)}">
+            ${slidesHtml}
+          </div>
+          <p class="sr-only carousel-status" role="status" aria-live="polite"></p>
+        </section>
+      `;
+    }
+
+    // ============================================================================
+    // 6. MAIN STAGE RENDERER (Netflix Swimlanes vs Filtered Category/Search/Tab Grid)
+    // ============================================================================
+    function renderStage() {
+      const stage = document.getElementById("library-stage");
+      const heroEl = document.getElementById("hero-billboard");
+      const query = state.search.trim().toLowerCase();
+
+      const hasFilteredGrid =
+        query.length > 0 ||
+        state.category !== "all" ||
+        state.collectionId !== null ||
+        state.mode !== "discover";
+
+      // Show Hero Billboard only on unfiltered Discover mode
+      heroEl.style.display = hasFilteredGrid ? "none" : "";
+
+      if (!hasFilteredGrid) {
+        const continueBooks = BOOKS.filter((b) => b.progressPage);
+        const top10Books = [...BOOKS].sort((a, b) => b.views - a.views).slice(0, 10);
+        const recentBooks = [...BOOKS].sort((a, b) => a.addedDaysAgo - b.addedDaysAgo).slice(0, 8);
+        const aiBooks = [BOOKS[3], BOOKS[5], BOOKS[0], BOOKS[10], BOOKS[7], BOOKS[6]];
+        const historyBooks = BOOKS.filter((b) => b.categories.includes("history") || b.categories.includes("biographies"));
+        const litBooks = BOOKS.filter((b) => b.categories.includes("literature") || b.categories.includes("epics"));
+        const quickBooks = BOOKS.filter((b) => b.pages < 200);
+
+        stage.innerHTML = [
+          buildCarouselSection({
+            id: "continue",
+            title: t("rowContinueTitle"),
+            subtitle: t("rowContinueSub"),
+            slidesHtml: continueBooks.map((b, i) => buildContinueCard(b, i, continueBooks.length)).join("")
+          }),
+          buildCarouselSection({
+            id: "top10",
+            title: t("rowTop10Title"),
+            subtitle: t("rowTop10Sub"),
+            slidesHtml: top10Books.map((b, i) => buildTop10Card(b, i, top10Books.length)).join("")
+          }),
+          buildCarouselSection({
+            id: "recent",
+            title: t("rowRecentTitle"),
+            subtitle: t("rowRecentSub"),
+            slidesHtml: recentBooks.map((b, i) => buildStandardBookCard(b, i, recentBooks.length, { showNew: true })).join("")
+          }),
+          buildCarouselSection({
+            id: "ai-trending",
+            title: t("rowAiTrendingTitle"),
+            subtitle: t("rowAiTrendingSub"),
+            slidesHtml: aiBooks.map((b, i) => buildAiTrendingCard(b, i, aiBooks.length)).join("")
+          }),
+          buildCarouselSection({
+            id: "collections",
+            title: t("rowCollectionsTitle"),
+            subtitle: t("rowCollectionsSub"),
+            slidesHtml: COLLECTIONS.map((c, i) => buildCollectionCard(c, i, COLLECTIONS.length)).join("")
+          }),
+          buildCarouselSection({
+            id: "history",
+            title: t("rowHistoryTitle"),
+            subtitle: t("rowHistorySub"),
+            categoryJump: "history",
+            slidesHtml: historyBooks.map((b, i) => buildStandardBookCard(b, i, historyBooks.length)).join("")
+          }),
+          buildCarouselSection({
+            id: "literature",
+            title: t("rowLiteratureTitle"),
+            subtitle: t("rowLiteratureSub"),
+            categoryJump: "literature",
+            slidesHtml: litBooks.map((b, i) => buildStandardBookCard(b, i, litBooks.length)).join("")
+          }),
+          buildCarouselSection({
+            id: "quick-reads",
+            title: t("rowQuickReadsTitle"),
+            subtitle: t("rowQuickReadsSub"),
+            slidesHtml: quickBooks.map((b, i) => buildStandardBookCard(b, i, quickBooks.length, { showReadTime: true })).join("")
+          })
+        ].join("");
+
+        wireCarousels();
+        return;
+      }
+
+      // Filtered / Tab Grid View
+      let list = [...BOOKS];
+      let heading = t("tabAllGrid");
+
+      if (state.mode === "continue") {
+        list = list.filter((b) => b.progressPage);
+        heading = t("tabContinue");
+      } else if (state.mode === "bookmarks") {
+        list = list.filter((b) => state.bookmarks.has(b.id));
+        heading = t("tabBookmarks");
+      }
+
+      if (state.collectionId) {
+        const col = COLLECTIONS.find((c) => c.id === state.collectionId);
+        if (col) {
+          list = list.filter((b) => col.bookIds.includes(b.id));
+          heading = state.lang === "ug" ? col.ugTitle : col.enTitle;
+        }
+      }
+
+      if (state.category !== "all") {
+        list = list.filter((b) => b.categories.includes(state.category));
+        heading = catLabel(state.category);
+      }
+
+      if (query) {
+        list = list.filter((b) =>
+          [b.ugTitle, b.enTitle, b.ugAuthor, b.enAuthor, ...b.categories.map(catLabel)]
+            .join(" ")
+            .toLowerCase()
+            .includes(query)
+        );
+      }
+
+      if (state.sortBy === "popular") list.sort((a, b) => b.views - a.views);
+      else if (state.sortBy === "newest") list.sort((a, b) => a.addedDaysAgo - b.addedDaysAgo);
+      else if (state.sortBy === "pagesAsc") list.sort((a, b) => a.pages - b.pages);
+      else if (state.sortBy === "title") list.sort((a, b) => bookTitle(a).localeCompare(bookTitle(b)));
+
+      const cardsHtml = list.length
+        ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 justify-items-center">
+             ${list.map((b, i) => buildStandardBookCard(b, i, list.length, { showNew: state.sortBy === "newest" })).join("")}
+           </div>`
+        : `<div class="glass-surface rounded-3xl p-12 text-center space-y-3 max-w-lg mx-auto">
+             <p class="text-lg font-bold" style="color: var(--text-main);">${escapeHtml(t("noMatchesTitle"))}</p>
+             <p class="text-sm" style="color: var(--text-muted);">${escapeHtml(t("noMatchesHint"))}</p>
+           </div>`;
+
+      stage.innerHTML = `
+        <section class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="button" id="reset-discover-btn"
+                      class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      style="background: var(--bg-chip); border: 1px solid var(--border-strong); color: var(--primary);">
+                <span class="rtl-flip" aria-hidden="true">←</span>
+                <span>${escapeHtml(t("clearFilter"))}</span>
+              </button>
+              <h2 class="text-xl sm:text-2xl font-bold" style="color: var(--text-main);">${escapeHtml(heading)}</h2>
+              <span class="px-3 py-1 rounded-full text-xs font-semibold" style="background: rgba(var(--primary-rgb), 0.12); color: var(--primary);">
+                ${escapeHtml(t("booksCountBadge", { count: list.length }))}
+              </span>
+            </div>
+
+            <label class="flex items-center gap-2 text-xs sm:text-sm" style="color: var(--text-secondary);">
+              <span>${escapeHtml(t("sortByLabel"))}</span>
+              <select id="grid-sort-select" class="px-3 py-2 rounded-xl text-xs sm:text-sm cursor-pointer"
+                      style="background: var(--bg-chip); border: 1px solid var(--border-subtle); color: var(--text-main);">
+                <option value="popular" ${state.sortBy === "popular" ? "selected" : ""}>${escapeHtml(t("sortPopular"))}</option>
+                <option value="newest" ${state.sortBy === "newest" ? "selected" : ""}>${escapeHtml(t("sortNewest"))}</option>
+                <option value="pagesAsc" ${state.sortBy === "pagesAsc" ? "selected" : ""}>${escapeHtml(t("sortPagesAsc"))}</option>
+                <option value="title" ${state.sortBy === "title" ? "selected" : ""}>${escapeHtml(t("sortTitle"))}</option>
+              </select>
+            </label>
+          </div>
+          ${cardsHtml}
+        </section>
+      `;
+
+      document.getElementById("reset-discover-btn")?.addEventListener("click", () => {
+        state.mode = "discover";
+        state.category = "all";
+        state.collectionId = null;
+        state.search = "";
+        document.getElementById("library-search").value = "";
+        renderAll();
+      });
+
+      document.getElementById("grid-sort-select")?.addEventListener("change", (e) => {
+        state.sortBy = e.target.value;
+        renderStage();
+      });
+    }
+
+    // ============================================================================
+    // 7. CAROUSEL WIRING (RTL + LTR Physical Rect Math, Settled Status, Focus Guard)
+    // ============================================================================
+    function wireCarousels() {
+      const supportsScrollTimeline = CSS.supports("animation-timeline", "scroll()");
+      const supportsScrollEnd = "onscrollend" in window;
+
+      for (const section of document.querySelectorAll("[data-carousel]")) {
+        const track = section.querySelector(".shelf-track");
+        const prevBtn = section.querySelector('[data-dir="prev"]');
+        const nextBtn = section.querySelector('[data-dir="next"]');
+        const statusEl = section.querySelector(".carousel-status");
+        const slides = Array.from(track.children);
+        if (!slides.length) continue;
+
+        let settledIndex = 0;
+
+        const computeBoundsAndNearest = () => {
+          const isRtl = document.documentElement.dir === "rtl";
+          const tr = track.getBoundingClientRect();
+          const firstRect = slides[0].getBoundingClientRect();
+          const lastRect = slides[slides.length - 1].getBoundingClientRect();
+
+          const canPrev = isRtl ? firstRect.right > tr.right + 4 : firstRect.left < tr.left - 4;
+          const canNext = isRtl ? lastRect.left < tr.left - 4 : lastRect.right > tr.right + 4;
+
+          // Nearest slide to inline-start edge
+          let nearest = 0;
+          let bestDist = Infinity;
+          slides.forEach((s, idx) => {
+            const sr = s.getBoundingClientRect();
+            const dist = isRtl ? Math.abs(tr.right - sr.right) : Math.abs(sr.left - tr.left);
+            if (dist < bestDist) {
+              bestDist = dist;
+              nearest = idx;
+            }
+          });
+
+          return { canPrev, canNext, nearest };
+        };
+
+        const syncControls = (announce = false) => {
+          const { canPrev, canNext, nearest } = computeBoundsAndNearest();
+
+          // Redirect focus before disabling so keyboard focus is never lost (WCAG / modern-web-guidance)
+          if (!canPrev && document.activeElement === prevBtn && canNext) {
+            nextBtn.focus();
+          } else if (!canNext && document.activeElement === nextBtn && canPrev) {
+            prevBtn.focus();
+          }
+
+          prevBtn.disabled = !canPrev;
+          nextBtn.disabled = !canNext;
+
+          if (announce && nearest !== settledIndex) {
+            settledIndex = nearest;
+            statusEl.textContent = t("slideOf", { index: nearest + 1, total: slides.length });
+          } else {
+            settledIndex = nearest;
+          }
+        };
+
+        // Initial button state sync (silent status region on initial load)
+        requestAnimationFrame(() => syncControls(false));
+
+        const scrollStep = (dir) => {
+          const isRtl = document.documentElement.dir === "rtl";
+          const tr = track.getBoundingClientRect();
+          const stepMagnitude = Math.max(240, tr.width * 0.78);
+          // In RTL, "next" moves leftward (negative physical X); in LTR, "next" moves rightward (positive physical X)
+          const sign = (dir === "next" ? 1 : -1) * (isRtl ? -1 : 1);
+          track.scrollBy({ left: sign * stepMagnitude });
+        };
+
+        prevBtn.addEventListener("click", () => scrollStep("prev"));
+        nextBtn.addEventListener("click", () => scrollStep("next"));
+
+        if (supportsScrollEnd) {
+          track.addEventListener("scrollend", () => syncControls(true));
+        } else {
+          let timer = null;
+          track.addEventListener("scroll", () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => syncControls(true), 140);
+          }, { passive: true });
+        }
+
+        // IntersectionObserver fallback for scrollability edge fades where scroll() timeline is unsupported
+        if (!supportsScrollTimeline) {
+          const observer = new IntersectionObserver((entries) => {
+            for (const { target, intersectionRatio } of entries) {
+              if (target === slides[0]) track.classList.toggle("more-start", intersectionRatio < 1);
+              if (target === slides[slides.length - 1]) track.classList.toggle("more-end", intersectionRatio < 1);
+            }
+          }, { root: track, threshold: 1, rootMargin: "2px" });
+          observer.observe(slides[0]);
+          observer.observe(slides[slides.length - 1]);
+        }
+      }
+    }
+
+    // ============================================================================
+    // 8. NATIVE <dialog closedby="any"> BOOK DETAIL & AI COMPANION MODAL
+    // ============================================================================
+    const dialog = document.getElementById("book-detail-dialog");
+
+    // Mandatory Safari / older browser light-dismiss fallback (pointerdown + pointerup outside check)
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const isOutside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (e) => { pressedOutside = e.target === dialog && isOutside(e); });
+      dialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && e.target === dialog && isOutside(e)) dialog.close();
+        pressedOutside = false;
+      });
+    }
+
+    dialog.addEventListener("close", () => {
+      dialog.returnValue = "";
+      state.activeModalBookId = null;
+    });
+
+    function openBookModal(bookId, initialTab = "summary") {
+      const book = BOOKS.find((b) => b.id === bookId);
+      if (!book) return;
+      state.activeModalBookId = bookId;
+      state.activeModalTab = initialTab;
+      renderModalContent();
+      if (!dialog.open) dialog.showModal();
+    }
+
+    function renderModalContent() {
+      const book = BOOKS.find((b) => b.id === state.activeModalBookId);
+      if (!book) return;
+      const [c1, c2] = book.palette;
+      const isSaved = state.bookmarks.has(book.id);
+      const takeaways = state.lang === "ug" ? book.ugTakeaways : book.enTakeaways;
+      const entities = state.lang === "ug" ? book.entitiesUg : book.entitiesEn;
+      const similar = BOOKS.filter((b) => b.id !== book.id && b.categories.some((c) => book.categories.includes(c))).slice(0, 3);
+
+      let tabBodyHtml = "";
+      if (state.activeModalTab === "summary") {
+        tabBodyHtml = `
+          <div class="space-y-4">
+            <p class="text-sm sm:text-base leading-relaxed" style="color: var(--text-secondary);">
+              ${escapeHtml(state.lang === "ug" ? book.ugSynopsis : book.enSynopsis)}
+            </p>
+            <div class="rounded-2xl p-4 sm:p-5 space-y-3" style="background: rgba(var(--primary-rgb), 0.07); border: 1px solid var(--border-subtle);">
+              <h2 class="text-sm sm:text-base font-bold flex items-center gap-2" style="color: var(--primary);">
+                <span>✨</span>
+                <span>${escapeHtml(t("modalKeyTakeaways"))}</span>
+              </h2>
+              <div class="space-y-2.5">
+                ${takeaways.map((item, i) => `
+                  <div class="flex items-start gap-3 text-sm leading-relaxed">
+                    <span class="w-6 h-6 rounded-lg shrink-0 flex items-center justify-center text-xs font-bold"
+                          style="background: rgba(var(--primary-rgb), 0.16); color: var(--primary);">${i + 1}</span>
+                    <span style="color: var(--text-main);">${escapeHtml(item)}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.activeModalTab === "ask") {
+        const sampleQ = state.lang === "ug" ? book.aiQuestionUg : book.aiQuestionEn;
+        const sampleA = state.lang === "ug" ? book.aiAnswerUg : book.aiAnswerEn;
+        tabBodyHtml = `
+          <div class="space-y-4">
+            <div class="text-xs font-semibold" style="color: var(--text-muted);">${escapeHtml(t("modalAskPromptLabel"))}</div>
+            <div class="p-4 rounded-2xl space-y-3" style="background: rgba(var(--primary-rgb), 0.08); border: 1px solid var(--border-strong);">
+              <div class="text-sm font-bold" style="color: var(--primary);">Q: ${escapeHtml(sampleQ)}</div>
+              <p id="modal-ai-answer-text" class="text-sm sm:text-base leading-relaxed" style="color: var(--text-main);">${escapeHtml(sampleA)}</p>
+              <button type="button" data-modal-cite="${book.citationPage}"
+                      class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-400/30 cursor-pointer hover:bg-amber-500/25">
+                <span>📖</span>
+                <span>${escapeHtml(t("modalCitationBadge", { page: book.citationPage }))}</span>
+              </button>
+            </div>
+
+            <form id="modal-ask-form" class="flex gap-2">
+              <input id="modal-ask-input" type="text"
+                     placeholder="${escapeHtml(t("modalAskInputPlaceholder"))}"
+                     class="flex-1 px-4 py-2.5 rounded-xl text-sm"
+                     style="background: var(--bg-chip); border: 1px solid var(--border-subtle); color: var(--text-main);" />
+              <button type="submit" class="px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer"
+                      style="background: var(--primary); color: #04101d;">
+                ${escapeHtml(t("modalAskSubmit"))}
+              </button>
+            </form>
+          </div>
+        `;
+      } else {
+        tabBodyHtml = `
+          <div class="space-y-5">
+            <div class="space-y-2.5">
+              <h2 class="text-sm font-bold" style="color: var(--text-secondary);">${escapeHtml(t("modalGraphEntities"))}</h2>
+              <div class="flex flex-wrap gap-2">
+                ${entities.map((ent) => `
+                  <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold"
+                        style="background: rgba(var(--primary-rgb), 0.12); border: 1px solid var(--border-subtle); color: var(--primary);">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                    ${escapeHtml(ent)}
+                  </span>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="space-y-2.5">
+              <h2 class="text-sm font-bold" style="color: var(--text-secondary);">${escapeHtml(t("modalSimilarBooks"))}</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                ${similar.map((sb) => `
+                  <button type="button" data-open-similar="${sb.id}"
+                          class="p-3 rounded-2xl flex items-center gap-3 text-start cursor-pointer transition-all hover:scale-[1.02]"
+                          style="background: var(--bg-chip); border: 1px solid var(--border-subtle);">
+                    <div class="w-12 aspect-[5/7] shrink-0 book-3d">${renderBookCoverHTML(sb)}</div>
+                    <div class="min-w-0">
+                      <div class="font-bold text-xs sm:text-sm truncate" style="color: var(--text-main);">${escapeHtml(bookTitle(sb))}</div>
+                      <div class="text-xs truncate" style="color: var(--text-muted);">${escapeHtml(bookAuthor(sb))}</div>
+                    </div>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      document.getElementById("dialog-inner").innerHTML = `
+        <!-- Modal Banner -->
+        <div class="relative p-5 sm:p-7 text-white shrink-0"
+             style="background: linear-gradient(135deg, #060b18 0%, ${c1} 55%, ${c2} 100%);">
+          <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-col sm:flex-row items-start sm:items-center gap-5 min-w-0">
+              <div class="w-24 sm:w-28 aspect-[5/7] shrink-0 book-3d">${renderBookCoverHTML(book)}</div>
+              <div class="space-y-2 min-w-0">
+                <div class="flex flex-wrap gap-1.5">
+                  ${book.categories.map((cid) => `<span class="px-2.5 py-0.5 rounded-full text-xs bg-white/15 text-amber-200 font-semibold">${escapeHtml(catLabel(cid))}</span>`).join("")}
+                </div>
+                <!-- Level-1 heading per modern-web-guidance dialog spec -->
+                <h1 id="dialog-book-title" class="text-xl sm:text-3xl font-bold leading-snug">${escapeHtml(bookTitle(book))}</h1>
+                <p class="text-xs sm:text-sm text-slate-200">
+                  ${escapeHtml(bookAuthor(book))} • ${escapeHtml(t("pagesUnit", { count: book.pages }))} • ${escapeHtml(t("viewsUnit", { views: book.viewsLabel }))}
+                </p>
+                <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button type="button" data-modal-read="${book.id}" autofocus
+                          class="px-5 py-2 rounded-xl bg-white text-slate-950 font-bold text-xs sm:text-sm cursor-pointer hover:bg-sky-100 transition-colors">
+                    ${escapeHtml(t("ctaReadNow"))}
+                  </button>
+                  <button type="button" data-modal-bookmark="${book.id}"
+                          class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-white/25 cursor-pointer transition-colors ${isSaved ? "bg-amber-400/25 text-amber-200" : "bg-white/10 text-white hover:bg-white/20"}">
+                    ${escapeHtml(isSaved ? t("modalBookmarked") : t("modalBookmarkAdd"))}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <form method="dialog" class="shrink-0">
+              <button type="submit" value="close" aria-label="${escapeHtml(t("modalClose"))}"
+                      class="w-10 h-10 rounded-xl bg-white/12 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12"></path>
+                </svg>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Modal Tabs -->
+        <div class="px-5 sm:px-7 pt-3 border-b flex gap-2 overflow-x-auto shrink-0" style="border-color: var(--border-subtle);">
+          ${[
+          ["summary", t("modalTabSummary")],
+          ["ask", t("modalTabAsk")],
+          ["graph", t("modalTabGraph")]
+        ].map(([key, label]) => {
+          const active = state.activeModalTab === key;
+          return `<button type="button" data-modal-tab="${key}"
+                            class="px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap"
+                            style="border-color: ${active ? "var(--primary)" : "transparent"}; color: ${active ? "var(--primary)" : "var(--text-muted)"};">
+                      ${escapeHtml(label)}
+                    </button>`;
+        }).join("")}
+        </div>
+
+        <!-- Modal Scrollable Content -->
+        <div class="p-5 sm:p-7 overflow-y-auto flex-1">
+          ${tabBodyHtml}
+        </div>
+      `;
+
+      document.getElementById("modal-ask-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = document.getElementById("modal-ask-input");
+        const q = input.value.trim();
+        if (!q) return;
+        const ansEl = document.getElementById("modal-ai-answer-text");
+        ansEl.textContent = state.lang === "ug"
+          ? `«${q}» ھەققىدە زېرەكچاق بۇ كىتابنىڭ ${book.citationPage}-بېتىدىكى مەزمۇنلارنى تەھلىل قىلىپ جاۋاب تەييارلىدى: ${book.aiAnswerUg}`
+          : `Grounded in page ${book.citationPage} for "${q}": ${book.aiAnswerEn}`;
+        input.value = "";
+      });
+    }
+
+    // ============================================================================
+    // 9. CHROME SYNC & EVENT DELEGATION
+    // ============================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById("prototype-toast");
+      toast.textContent = msg;
+      toast.style.opacity = "1";
+      toast.style.transform = "translate(-50%, 0)";
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translate(-50%, 12px)";
+      }, 2400);
+    }
+
+    function toggleBookmark(bookId) {
+      const book = BOOKS.find((b) => b.id === bookId);
+      if (!book) return;
+      if (state.bookmarks.has(bookId)) {
+        state.bookmarks.delete(bookId);
+        showToast(t("toastBookmarkRemoved", { title: bookTitle(book) }));
+      } else {
+        state.bookmarks.add(bookId);
+        showToast(t("toastBookmarkSaved", { title: bookTitle(book) }));
+      }
+      document.getElementById("badge-bookmarks-count").textContent = String(state.bookmarks.size);
+      renderHero(false);
+      renderStage();
+      if (state.activeModalBookId === bookId) renderModalContent();
+    }
+
+    function renderChrome() {
+      const htmlEl = document.documentElement;
+      htmlEl.lang = state.lang;
+      htmlEl.dir = state.lang === "ug" ? "rtl" : "ltr";
+      htmlEl.classList.toggle("dark", state.dark);
+
+      document.getElementById("lang-toggle-label").textContent = state.lang === "ug" ? "English" : "ئۇيغۇرچە";
+      document.getElementById("theme-icon-sun").classList.toggle("hidden", !state.dark);
+      document.getElementById("theme-icon-moon").classList.toggle("hidden", state.dark);
+
+      for (const el of document.querySelectorAll("[data-i18n]")) {
+        el.textContent = t(el.dataset.i18n);
+      }
+      document.getElementById("library-search").placeholder = t("searchPlaceholder");
+      document.getElementById("total-books-stat").textContent = t("totalBooksStat");
+      document.getElementById("badge-bookmarks-count").textContent = String(state.bookmarks.size);
+
+      // Mode tabs styling
+      for (const btn of document.querySelectorAll(".mode-tab")) {
+        const active = btn.dataset.mode === state.mode && !state.collectionId && state.category === "all";
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+        btn.style.background = active ? "var(--primary)" : "var(--bg-chip)";
+        btn.style.color = active ? (state.dark ? "#04101d" : "#ffffff") : "var(--text-secondary)";
+        btn.style.border = active ? "1px solid var(--primary)" : "1px solid var(--border-subtle)";
+      }
+
+      // Category pills
+      document.getElementById("category-pills").innerHTML = CATEGORIES.map((cat) => {
+        const active = state.category === cat.id;
+        return `
+          <button type="button" data-cat="${cat.id}"
+                  aria-pressed="${active ? "true" : "false"}"
+                  class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer transition-all shrink-0"
+                  style="background: ${active ? "rgba(var(--primary-rgb), 0.2)" : "var(--bg-chip)"};
+                         color: ${active ? "var(--primary)" : "var(--text-secondary)"};
+                         border: 1px solid ${active ? "var(--primary)" : "var(--border-subtle)"};">
+            ${escapeHtml(cat[state.lang])}
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderAll() {
+      renderChrome();
+      renderHero(false);
+      renderStage();
+      if (state.activeModalBookId) renderModalContent();
+    }
+
+    // Global click delegation
+    document.addEventListener("click", (e) => {
+      const heroDot = e.target.closest("[data-hero-idx]");
+      if (heroDot) {
+        state.heroIndex = Number(heroDot.dataset.heroIdx);
+        renderHero(true);
+        return;
+      }
+
+      const modeBtn = e.target.closest("[data-mode]");
+      if (modeBtn) {
+        state.mode = modeBtn.dataset.mode;
+        state.category = "all";
+        state.collectionId = null;
+        renderAll();
+        return;
+      }
+
+      const catBtn = e.target.closest("[data-cat]");
+      if (catBtn) {
+        state.category = catBtn.dataset.cat;
+        state.collectionId = null;
+        if (state.category === "all") state.mode = "discover";
+        renderAll();
+        return;
+      }
+
+      const jumpCat = e.target.closest("[data-jump-cat]");
+      if (jumpCat) {
+        state.category = jumpCat.dataset.jumpCat;
+        renderAll();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      const colCard = e.target.closest("[data-collection]");
+      if (colCard) {
+        state.collectionId = colCard.dataset.collection;
+        renderAll();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      const actionBtn = e.target.closest("[data-action]");
+      if (actionBtn) {
+        e.stopPropagation();
+        const { action, id } = actionBtn.dataset;
+        const book = BOOKS.find((b) => b.id === id);
+        if (action === "read" && book) {
+          showToast(t("toastOpeningReader", { title: bookTitle(book) }));
+        } else if (action === "ask" || action === "ask-card") {
+          openBookModal(id, "ask");
+        } else if (action === "bookmark") {
+          toggleBookmark(id);
+        }
+        return;
+      }
+
+      const modalTab = e.target.closest("[data-modal-tab]");
+      if (modalTab) {
+        state.activeModalTab = modalTab.dataset.modalTab;
+        renderModalContent();
+        return;
+      }
+
+      const modalRead = e.target.closest("[data-modal-read]");
+      if (modalRead) {
+        const book = BOOKS.find((b) => b.id === modalRead.dataset.modalRead);
+        dialog.close();
+        if (book) showToast(t("toastOpeningReader", { title: bookTitle(book) }));
+        return;
+      }
+
+      const modalBm = e.target.closest("[data-modal-bookmark]");
+      if (modalBm) {
+        toggleBookmark(modalBm.dataset.modalBookmark);
+        return;
+      }
+
+      const modalCite = e.target.closest("[data-modal-cite]");
+      if (modalCite) {
+        const book = BOOKS.find((b) => b.id === state.activeModalBookId);
+        dialog.close();
+        if (book) showToast(`${t("toastOpeningReader", { title: bookTitle(book) })} (p. ${modalCite.dataset.modalCite})`);
+        return;
+      }
+
+      const openSimilar = e.target.closest("[data-open-similar]");
+      if (openSimilar) {
+        openBookModal(openSimilar.dataset.openSimilar, "summary");
+        return;
+      }
+
+      const card = e.target.closest("[data-book-card]");
+      if (card) {
+        openBookModal(card.dataset.bookCard, "summary");
+      }
+    });
+
+    // Hero controls
+    document.getElementById("hero-read-btn").addEventListener("click", () => {
+      const b = featuredBooks[state.heroIndex];
+      showToast(t("toastOpeningReader", { title: bookTitle(b) }));
+    });
+    document.getElementById("hero-ask-btn").addEventListener("click", () => {
+      openBookModal(featuredBooks[state.heroIndex].id, "ask");
+    });
+    document.getElementById("hero-ai-prompt-chip").addEventListener("click", () => {
+      openBookModal(featuredBooks[state.heroIndex].id, "ask");
+    });
+    document.getElementById("hero-info-btn").addEventListener("click", () => {
+      openBookModal(featuredBooks[state.heroIndex].id, "summary");
+    });
+    document.getElementById("hero-cover-wrap").addEventListener("click", () => {
+      openBookModal(featuredBooks[state.heroIndex].id, "summary");
+    });
+    document.getElementById("hero-bookmark-btn").addEventListener("click", () => {
+      toggleBookmark(featuredBooks[state.heroIndex].id);
+    });
+
+    // Language & Theme toggles
+    document.getElementById("lang-toggle").addEventListener("click", () => {
+      state.lang = state.lang === "ug" ? "en" : "ug";
+      renderAll();
+    });
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      state.dark = !state.dark;
+      renderAll();
+    });
+
+    // Live search
+    document.getElementById("library-search").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderStage();
+    });
+
+    // Initial render
+    renderAll();
+  </script>
+</body>
+
+</html>

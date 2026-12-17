@@ -50,8 +50,25 @@ test('BookCard hides the ready-only summary and share actions while processing',
 });
 
 test('BookCard shows the summary and share actions for a ready book', () => {
-  render(<BookCard book={{ ...mockBook, status: 'ready' }} onClick={vi.fn()} />);
+  const { container } = render(<BookCard book={{ ...mockBook, status: 'ready' }} onClick={vi.fn()} />);
 
   expect(screen.getByTitle('bookCard.summary.title')).toBeInTheDocument();
   expect(screen.getByTitle('share.shareBook')).toBeInTheDocument();
+  expect(container.firstElementChild).toHaveClass('max-w-[232px]');
+});
+
+test('BookCard renders bold-wrapped numbered summary section headers as badges', async () => {
+  const { PersistenceService } = await import('@/src/services/persistenceService');
+  vi.spyOn(PersistenceService, 'getBookSummary').mockResolvedValueOnce({
+    summary: '**1. ئومۇمىي بايان:**\nبىرىنچى بۆلەك تېكىستى.\n\n**2. تەپسىلىي مەزمۇنى**\nئىككىنچى بۆلەك تېكىستى.',
+    generatedAt: '2026-12-01T00:00:00Z',
+  });
+
+  render(<BookCard book={{ ...mockBook, status: 'ready' }} onClick={vi.fn()} />);
+  fireEvent.click(screen.getByTitle('bookCard.summary.title'));
+
+  expect(await screen.findByText('ئومۇمىي بايان')).toBeInTheDocument();
+  expect(screen.getByText('تەپسىلىي مەزمۇنى')).toBeInTheDocument();
+  expect(screen.getByText('بىرىنچى بۆلەك تېكىستى.')).toBeInTheDocument();
+  expect(screen.getByText('ئىككىنچى بۆلەك تېكىستى.')).toBeInTheDocument();
 });

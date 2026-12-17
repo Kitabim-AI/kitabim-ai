@@ -17,6 +17,15 @@ CHUNK_RESULT_TOOLS = frozenset({"search_chunks", "search_keyword_phrase"})
 # Caps the deduped candidate set sent to the reranker LLM call, protecting
 # prompt size/cost against a turn where the agent calls search_chunks many times.
 RERANK_MAX_INPUT_CHUNKS = 50
+# Truncates each candidate's body preview inside the reranker prompt (the
+# winning Documents returned to AnswerAgent retain their full untruncated text).
+# Set above p99 chunk length (1,500 chars) so normal chunks are never blinded in
+# their second half, while still capping multi-thousand-char full-page keyword hits.
+RERANK_MAX_CANDIDATE_CHARS = 1600
+# Default cap on final reranked/graded chunks passed into KitabimAnswerAgent
+# (decoupled from rag_vector_top_k=25 so vector search keeps broad recall while
+# AnswerAgent only reads the highest-value passages).
+ANSWER_MAX_CONTEXT_CHUNKS_DEFAULT = 10
 
 # ── Context-switch detection ──────────────────────────────────────────────────
 # When the LLM reuses context_book_ids from the previous answer and the top

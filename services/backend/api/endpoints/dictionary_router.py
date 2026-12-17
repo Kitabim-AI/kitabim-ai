@@ -7,7 +7,7 @@ from __future__ import annotations
 import gzip
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +16,8 @@ from app.db.session import get_session
 from app.db.models import Dictionary, Word
 from app.db.repositories.dictionary_repository import DictionaryRepository
 from app.models.user import User
-from auth.dependencies import require_admin
+from app.services.cache_service import cache_service
+from auth.dependencies import require_admin, require_editor
 
 router = APIRouter()
 
@@ -52,6 +53,9 @@ class SpellingCheckOut(BaseModel):
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 
+_SPELL_CHECK_CACHE_TTL = 3600
+
+
 @router.get("/dictionary/check-spelling", response_model=SpellingCheckOut)
 async def check_spelling(
     word: str,
@@ -62,15 +66,26 @@ async def check_spelling(
     Public read-only lookup used by the home search box's "Spell Check" tab
     and the equivalent `check_word_spelling` chat tool.
     """
+    trimmed = word.strip()
+    if not trimmed:
+        return SpellingCheckOut(is_known=False, word=None, suggestions=[])
+
+    version = await cache_service.get_namespace_version("words")
+    cache_key = f"dict:check_spelling:v{version}:{trimmed}"
+    cached = await cache_service.get(cache_key)
+    if cached is not None:
+        return SpellingCheckOut(**cached)
+
     repo = DictionaryRepository(session)
-    result = await repo.check_word_spelling(word)
+    result = await repo.check_word_spelling(trimmed)
+    await cache_service.set(cache_key, result, ttl=_SPELL_CHECK_CACHE_TTL)
     return SpellingCheckOut(**result)
 
 
 @router.get("/dictionary/search", response_model=List[DictionaryEntryOut])
 async def search_dictionary(
     q: str,
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
 ):
     """Search for entries in the dictionary (autocomplete)."""
@@ -116,8 +131,8 @@ async def list_letter_groups(
 
 @router.get("/dictionary", response_model=List[DictionaryEntryOut])
 async def list_dictionary_entries(
-    skip: int = 0,
-    limit: int = 20,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=200),
     letter_group: Optional[str] = None,
     session: AsyncSession = Depends(get_session),
 ):
@@ -151,6 +166,7 @@ async def delete_dictionary_entry(
 @router.get("/dictionary/words-bundle")
 async def get_words_bundle(
     session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(require_editor),
 ):
     """Returns a gzip-compressed UTF-8 newline-delimited wordlist of all valid words.
 
@@ -166,6 +182,6 @@ async def get_words_bundle(
         media_type="text/plain; charset=utf-8",
         headers={
             "Content-Encoding": "gzip",
-            "Cache-Control": "public, max-age=604800",
+            "Cache-Control": "private, max-age=604800",
         },
     )

@@ -14,15 +14,6 @@ function Rebuild-Component {
 }
 
 if ($Component -eq "all") {
-    # Rotate App ID
-    $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(16)
-    $newAppId = [System.BitConverter]::ToString($bytes).Replace("-", "").ToLower()
-    Write-Host "Rotating App ID: $newAppId" -ForegroundColor Yellow
-    if (Test-Path .env) {
-        (Get-Content .env) -replace '^SECURITY_APP_ID=.*', "SECURITY_APP_ID=$newAppId" |
-            Set-Content .env
-    }
-
     docker compose build
 
     # Start postgres first so migrations can run against it

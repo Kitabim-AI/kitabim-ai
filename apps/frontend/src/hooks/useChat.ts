@@ -10,6 +10,7 @@ import {
   getUserConversations,
   submitChatFeedback,
 } from '../services/geminiService';
+import { PersistenceService } from '../services/persistenceService';
 import { useNotification } from '../context/NotificationContext';
 import { useAuth } from './useAuth';
 
@@ -29,7 +30,15 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   const { addNotification } = useNotification();
   const { t } = useI18n();
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>(DEFAULT_CHARACTER_ID);
-  const [chatMessages, setChatMessages] = useState<Message[]>([]);
+  const [chatMessages, setChatMessagesInternal] = useState<Message[]>([]);
+  const seededInitialMessagesRef = useRef(false);
+
+  const setChatMessages: React.Dispatch<React.SetStateAction<Message[]>> = useCallback((action) => {
+    if (Array.isArray(action)) {
+      seededInitialMessagesRef.current = action.length > 0;
+    }
+    setChatMessagesInternal(action);
+  }, []);
   const [chatInput, setChatInput] = useState('');
   const [isChatting, setIsChatting] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState('');
@@ -46,8 +55,15 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const contextBookIdsRef = useRef<string[]>([]);
   const pendingEvalIdRef = useRef<number | null>(null);
+  const pendingMessageIdRef = useRef<string | null>(null);
   const pendingCostRef = useRef<Message['cost']>(undefined);
+  const pendingSampleQuestionRef = useRef<{ question: string; evalId?: number } | null>(null);
   const streamUpdateTimerRef = useRef<number | null>(null);
+
+  const prepareSampleQuestion = useCallback((question: string, evalId?: number) => {
+    pendingSampleQuestionRef.current = { question, evalId };
+    setChatInput(question);
+  }, []);
 
   const scheduleStreamingUpdate = useCallback(() => {
     if (streamUpdateTimerRef.current !== null) return;
@@ -81,6 +97,36 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
     if (type === 'error' && event.code === 'tool_failure') {
       hasToolFailureRef.current = true;
       setStreamingPartialResult(true);
+      return;
+    }
+
+    if (type === 'page_hits') {
+      let displayText = typeof event.text === 'string' ? event.text : '';
+      if (Array.isArray(event.hits) && event.hits.length > 0) {
+        const headerLine = displayText ? displayText.split('\n')[0] : '';
+        const hitLines = event.hits.map((h: Record<string, any>) => {
+          const title = h.title || 'Unknown';
+          const authorPart = h.author ? ` (${h.author})` : '';
+          const volPart = h.volume != null ? `، ${h.volume}-توم` : '';
+          const secTitle = h.sectionTitle ?? h.section_title;
+          const secPart = secTitle ? ` — ${secTitle}` : '';
+          const bookId = h.bookId ?? h.book_id;
+          const physPage = h.page ?? h.page_number;
+          const dispPage = h.contentPageNumber ?? h.content_page_number ?? physPage;
+          const rawSnippet = typeof h.snippet === 'string' ? h.snippet.replace(/\s+/g, ' ').trim() : '';
+          const snippetPart = rawSnippet ? ` — «${rawSnippet}»` : '';
+          if (bookId && physPage != null) {
+            return `- [«${title}»${authorPart}${volPart}${secPart}، ${dispPage}-بەت](ref:${bookId}:${physPage})${snippetPart}`;
+          }
+          return `- «${title}»${authorPart}${volPart}${secPart}${snippetPart}`;
+        });
+        displayText = [headerLine, ...hitLines].filter(Boolean).join('\n');
+      }
+      streamingMessageRef.current = displayText;
+      setStreamingMessage(displayText);
+      setAgentSteps(prev =>
+        prev.map(s => (s.status === 'active' ? { ...s, status: 'done' as const } : s))
+      );
       return;
     }
 
@@ -180,6 +226,13 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
     abortOngoingChat();
     setConversationId(undefined);
 
+    if (view === 'reader' && selectedBook?.id && seededInitialMessagesRef.current) {
+      // Preserve stored Q&A explicitly seeded via openReader(..., initialMessages)
+      seededInitialMessagesRef.current = false;
+      setIsLoadingMessages(false);
+      return;
+    }
+
     if (view === 'reader' && selectedBook?.id && isAuthenticated) {
       setIsLoadingMessages(true);
       getUserConversations(1, 0, selectedBook.id)
@@ -189,13 +242,20 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
             setConversationId(latestConv.id);
             const msgs = await getConversationMessages(latestConv.id);
             const formatted: Message[] = msgs.map(m => ({
+              id: m.id,
               role: m.role,
               text: m.content,
               evalId: m.evalId ?? undefined,
               cost: m.cost ?? undefined,
               feedback: m.feedback ?? undefined,
             }));
-            setChatMessages(formatted);
+            const lastWithBooks = [...msgs]
+              .reverse()
+              .find(m => m.role === 'model' && Array.isArray(m.usedBookIds) && m.usedBookIds.length > 0);
+            contextBookIdsRef.current = Array.isArray(lastWithBooks?.usedBookIds)
+              ? lastWithBooks.usedBookIds
+              : [];
+            setChatMessagesInternal(formatted);
           } else {
             clearChat();
           }
@@ -229,19 +289,27 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
     try {
       const msgs = await getConversationMessages(convId);
       const formatted: Message[] = msgs.map(m => ({
+        id: m.id,
         role: m.role,
         text: m.content,
         evalId: m.evalId ?? undefined,
         cost: m.cost ?? undefined,
         feedback: m.feedback ?? undefined,
       }));
-      setChatMessages(formatted);
+      const lastWithBooks = [...msgs]
+        .reverse()
+        .find(m => m.role === 'model' && Array.isArray(m.usedBookIds) && m.usedBookIds.length > 0);
+      contextBookIdsRef.current = Array.isArray(lastWithBooks?.usedBookIds)
+        ? lastWithBooks.usedBookIds
+        : [];
+      setChatMessagesInternal(formatted);
     } finally {
       setIsLoadingMessages(false);
     }
   };
 
   const startNewChat = () => {
+    pendingSampleQuestionRef.current = null;
     abortOngoingChat();
     setConversationId(undefined);
     clearChat();
@@ -267,9 +335,17 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   const handleSendMessage = async () => {
     if (!chatInput.trim()) return;
     if (view !== 'global-chat' && !selectedBook) return;
-    if (usageStatus?.hasReachedLimit) return;
 
     const trimmedInput = chatInput.trim();
+    const pendingSample = pendingSampleQuestionRef.current;
+    const isSampleQuestion = Boolean(
+      pendingSample && pendingSample.question.trim() === trimmedInput
+    );
+    const sampleEvalId = isSampleQuestion ? pendingSample?.evalId : undefined;
+    pendingSampleQuestionRef.current = null;
+
+    if (usageStatus?.hasReachedLimit && !isSampleQuestion) return;
+
     if (trimmedInput.length > 500) {
       setChatMessages(prev => [
         ...prev,
@@ -309,6 +385,31 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
     setAgentSteps([{ id: 'initial-think', type: 'thinking', status: 'active' }]);
 
     try {
+      if (isSampleQuestion && !isAuthenticated) {
+        const cachedSample = await PersistenceService.getFeaturedQuestionAnswer(
+          trimmedInput,
+          sampleEvalId,
+        );
+        if (controller.signal.aborted) return;
+        if (cachedSample?.cached && cachedSample.answer) {
+          if (view === 'global-chat' && Array.isArray(cachedSample.usedBookIds)) {
+            contextBookIdsRef.current = cachedSample.usedBookIds;
+          }
+          setChatMessages(prev => [
+            ...prev,
+            {
+              role: 'model',
+              text: cachedSample.answer!,
+              characterId: selectedCharacterId,
+              cost: cachedSample.cost ?? undefined,
+            },
+          ]);
+          setIsChatting(false);
+          setAgentSteps([]);
+          return;
+        }
+      }
+
       const bookId = (view === 'global-chat') ? 'global' : selectedBook!.id;
       const historyToSend = [...chatMessages, userMsg];
 
@@ -321,6 +422,8 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
           characterId: selectedCharacterId,
           contextBookIds: view === 'global-chat' ? contextBookIdsRef.current : [],
           conversationId,
+          fromSampleQuestion: isSampleQuestion ? true : undefined,
+          sampleEvalId,
           signal: controller.signal,
         },
         {
@@ -333,9 +436,12 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
             const finalMessage = streamingMessageRef.current;
             const evalId = pendingEvalIdRef.current ?? undefined;
             pendingEvalIdRef.current = null;
+            const messageId = pendingMessageIdRef.current ?? undefined;
+            pendingMessageIdRef.current = null;
             const cost = pendingCostRef.current;
             pendingCostRef.current = undefined;
             setChatMessages(prev => [...prev, {
+              id: messageId,
               role: 'model',
               text: finalMessage,
               characterId: selectedCharacterId,
@@ -370,6 +476,7 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
           onContextBookIds: view === 'global-chat' ? (ids: string[]) => { contextBookIdsRef.current = ids; } : undefined,
           onAgentEvent: handleAgentEvent,
           onEvalId: (evalId: number) => { pendingEvalIdRef.current = evalId; },
+          onMessageId: (messageId: string) => { pendingMessageIdRef.current = messageId; },
           onConversationId: (convId: string) => { setConversationId(convId); },
           onCostUpdate: (cost) => { pendingCostRef.current = cost; },
         },
@@ -392,9 +499,11 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   };
 
   const clearChat = () => {
-    setChatMessages([]);
+    seededInitialMessagesRef.current = false;
+    setChatMessagesInternal([]);
     contextBookIdsRef.current = [];
     pendingEvalIdRef.current = null;
+    pendingMessageIdRef.current = null;
     pendingCostRef.current = undefined;
   };
 
@@ -412,6 +521,7 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
     setChatMessages,
     chatInput,
     setChatInput,
+    prepareSampleQuestion,
     isChatting,
     streamingMessage,
     streamingPartialResult,
