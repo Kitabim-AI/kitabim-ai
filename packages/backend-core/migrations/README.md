@@ -42,10 +42,16 @@ Provides sequential SQL migration scripts and rollbacks for the Kitabim AI Postg
 - `[101_add_book_structure_and_section_chunking.sql:book_sections]` — Adds `book_sections` hierarchy, `books.structure_milestone` and backfill provenance columns, `pages.detected_page_number`, and `chunks` section/page-span/hash columns.
 - `[102_drop_llm_spell_check_and_history_staging.sql:pages]` — Drops retired LLM spell-check and history concept extraction/staging tables, columns, and system configs.
 - `[103_strip_hypothetical_queries_from_book_summaries.sql:book_summaries]` — Strips retired Section 6 (`Hypothetical Queries`) and renumbers Section 7 (`Keywords`) to Section 6 in `book_summaries.summary`.
+- `[104_add_book_auto_correct_milestone.sql:books]` — Adds `books.auto_correct_milestone` tracking book-wide optical OCR auto-heal / auto-correct runs (`book_auto_correct_job`).
+- `[105_add_tts_tables_and_configs.sql:tts_audio_cache]` — Creates `tts_audio_cache` and `user_tts_usage` tables and seeds Gemini Q&A TTS runtime and role-quota keys in `system_configs`.
 - `[106_add_normalized_trgm_index_on_words.sql:words]` — Adds GIN trigram expression index `idx_words_norm_trgm` on normalized `words.word` for fast spell-check suggestions and drops duplicate `idx_words_trgm`.
+- `[107_rename_arabic_category_to_quran_tafsir.sql:books]` — Renames legacy Arabic category tags to `قرئان تەپسىرى` across `books.categories`.
 - `[108_clean_legacy_book_summaries_and_seed_model.sql:book_summaries]` — Seeds `summary_gemini_model` (`gemini-3.7-flash`) in `system_configs` and strips retired sections (`Domain`, `Topic Coverage`, `Places/Orgs` sub-bullets, `Keywords`, English header labels, and indexing preambles) from `book_summaries.summary` without clearing embeddings.
 - `[109_update_model_pricing_system_config.sql:system_configs]` — Updates `sys_llm_model_pricing` in `system_configs` to current December 2026 Gemini Developer API Paid Tier Standard rates across Gemini 2.5, 3.x, 4, TTS, and Embedding models.
+- `[110_add_chat_cost_optimization_configs.sql:system_configs]` — Seeds chat cost optimization configuration toggles in `system_configs`.
+- `[111_add_ios_app_attest_keys.sql:ios_app_attest_keys]` — Creates `ios_app_attest_keys` storing verified Apple `DCAppAttestService` public keys, environments, and monotonic assertion counters, and seeds `security_turnstile_enabled` / `security_enforce_get_attestation`.
 - `[112_add_batch_summary_jobs.sql:batch_summary_jobs]` — Adds `batch_summary_jobs` tracking table, `books.summary_retry_count`, and seeds `summary_batch_enabled` (`true`), `summary_batch_timeout_hours`, and `summary_batch_max_retry_count` in `system_configs`.
+- `[113_add_chunks_morphology_bm25.sql:chunks]` — Adds morphology-aware lemmatized Uyghur `bm25_text` support on `chunks`.
 - `[114_import_imla_words.sql:words]` — Imports 51,623 new Uyghur words (`len >= 2`) from Uighursoft IMLA (`UIGHUR.DAT`) into `words` with `ON CONFLICT (word) DO NOTHING`.
 - `[115_import_tilkandict_words.sql:words]` — Imports 23,004 new single Uyghur words (`len >= 3`) from TilkanDict (`dict.db`: `ug_cn`, `ug_ug`, `ug_en`) into `words` with `ON CONFLICT (word) DO NOTHING`.
 - `[116_import_tilkandict_ug_ug_dictionary_part1.sql:dictionary]` — Imports missing Uyghur-Uyghur explanatory dictionary entries from TilkanDict (`dict.db`: `ug_ug`, part 1/2, 7,643 entries) into `dictionary` with `ON CONFLICT (word) DO NOTHING`.
@@ -66,6 +72,8 @@ Provides sequential SQL migration scripts and rollbacks for the Kitabim AI Postg
 - `[131_import_tilkandict_ug_en_part5.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 5/7, 20,770 entries).
 - `[132_import_tilkandict_ug_en_part6.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 6/7, 20,886 entries).
 - `[133_import_tilkandict_ug_en_part7.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 7/7, 19,810 entries).
+- `[134_create_chunk_bm25_sidecar.sql:chunks]` — Adds morphology-aware BM25 sidecar column/index on `chunks`.
+- `[135_switch_reranker_and_judge_to_decision2.sql:system_configs]` — Switches `rag_gemini_reranker_model` and `rag_gemini_judge_model` to `gemini-decision-2`, removes `rag_judge_followup_sample_rate` selective sampling, and adds `gemini-decision-1` / `gemini-decision-2` rates to `sys_llm_model_pricing`.
 
 ## Invariants
 - `[001_initial_baseline.sql:books]` — Migrations `002`-`033` are squashed into `001_initial_baseline.sql`; active sequential numbering begins at `034`.

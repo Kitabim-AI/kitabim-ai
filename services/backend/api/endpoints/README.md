@@ -4,15 +4,23 @@
 FastAPI `APIRouter` modules implementing the HTTP route handlers for Kitabim.AI across authentication, book management, OCR/pipeline reprocessing, RAG chat, Uyghur spell-checking, dictionaries, knowledge graph administration, social sharing previews, and system telemetry.
 
 ## Interface
-- `[__init__.py:__all__]`: Exports `ai_router`, `auth_router`, `books_router`, `chat_router`, `users_router`, `system_configs_router`, `stats_router`, `contact_router`, `spell_check_router`, `auto_correct_rules_router`, `dictionary_router`, `words_router`, `synonyms_router`, `history_dictionary_router`, `names_dictionary_router`, `english_uyghur_router`, `share_router`, `cache_router`, `questions_router`, `proverbs_router`, and `quran_router`.
+- `[__init__.py:__all__]`: Exports `ai_router`, `attest_router`, `auth_router`, `books_router`, `chat_router`, `users_router`, `system_configs_router`, `stats_router`, `contact_router`, `spell_check_router`, `auto_correct_rules_router`, `dictionary_router`, `words_router`, `synonyms_router`, `history_dictionary_router`, `names_dictionary_router`, `english_uyghur_router`, `share_router`, `cache_router`, `questions_router`, `proverbs_router`, `quran_router`, and `tts_router` (plus `bookmarks_router` and `graph_admin_router` mounted directly in `main.py`).
 - **AI Proxy (`ai_router.py`)**:
   - `[ai_router.py:router]`, `[ai_router.py:OcrRequest]`, `[ai_router.py:OcrResponse]`
   - `POST /ocr` (`[ai_router.py:ocr_image]`)
+- **Client Attestation (`attest_router.py`)**:
+  - `[attest_router.py:router]`, `[attest_router.py:WEB_CLEARANCE_COOKIE]`, `[attest_router.py:IosRegisterRequest]`, `[attest_router.py:IosAssertRequest]`, `[attest_router.py:TurnstileVerifyRequest]`
+  - `GET /challenge` (`[attest_router.py:get_attest_challenge]`)
+  - `POST /ios/register` (`[attest_router.py:register_ios_app_attest]`)
+  - `POST /ios/assert` (`[attest_router.py:assert_ios_app_attest]`)
+  - `POST /web/turnstile` (`[attest_router.py:verify_web_turnstile]`)
 - **Authentication (`auth_router.py`)**:
-  - `[auth_router.py:router]`, `[auth_router.py:limiter]`, `[auth_router.py:OAUTH_STATE_COOKIE]`, `[auth_router.py:REFRESH_TOKEN_COOKIE]`
+  - `[auth_router.py:router]`, `[auth_router.py:limiter]`, `[auth_router.py:OAUTH_STATE_COOKIE]`, `[auth_router.py:REFRESH_TOKEN_COOKIE]`, `[auth_router.py:GoogleMobileTokenRequest]`, `[auth_router.py:AppleMobileTokenRequest]`
   - `GET /me` (`[auth_router.py:get_current_user_profile]`)
   - `GET /{provider}/login` (`[auth_router.py:oauth_login]`)
   - `GET /{provider}/callback` (`[auth_router.py:oauth_callback]`)
+  - `POST /google/token` (`[auth_router.py:exchange_google_mobile_token]`)
+  - `POST /apple/token` (`[auth_router.py:exchange_apple_mobile_token]`)
   - `POST /refresh` (`[auth_router.py:refresh_access_token]`)
   - `POST /logout` (`[auth_router.py:logout]`)
   - `GET /health` (`[auth_router.py:auth_health]`)
@@ -36,7 +44,7 @@ FastAPI `APIRouter` modules implementing the HTTP route handlers for Kitabim.AI 
 - **Books, Pages, Pipeline & Graph (`books_router.py`)**:
   - `[books_router.py:router]`, `[books_router.py:PUBLIC_BOOK_CACHE_SCOPE]`, `[books_router.py:STAFF_BOOK_CACHE_SCOPE]`, `[books_router.py:camel_to_snake]`, `[books_router.py:convert_dict_keys_to_snake]`, `[books_router.py:can_access_book]`, `[books_router.py:ensure_book_access]`, `[books_router.py:get_book_cache_scope]`, `[books_router.py:get_book_cache_key]`, `[books_router.py:read_limited_upload_bytes]`, `[books_router.py:load_safe_cover_image]`, `[books_router.py:process_cover_upload]`
   - `[books_router.py:MergeEntitiesRequest]`, `[books_router.py:DeleteRelationshipRequest]`, `[books_router.py:RenameEntityRequest]`, `[books_router.py:ReprocessGraphRequest]`
-  - `GET /` (`[books_router.py:get_books]`), `POST /` (`[books_router.py:create_book]`), `GET /backfill-candidates` (`[books_router.py:get_backfill_candidates]`)
+  - `GET /` (`[books_router.py:get_books]`), `POST /` (`[books_router.py:create_book]`), `GET /showcase` (`[books_router.py:get_library_showcase]`), `GET /backfill-candidates` (`[books_router.py:get_backfill_candidates]`), `POST /{book_id}/lease` (`[books_router.py:acquire_book_ocr_lease]`), `DELETE /{book_id}/lease` (`[books_router.py:release_book_ocr_lease]`)
   - `GET /content-search` (`[books_router.py:search_book_content]`), `GET /random-proverb` (`[books_router.py:get_random_proverb]`), `GET /top-categories` (`[books_router.py:get_top_categories]`), `GET /suggest` (`[books_router.py:suggest_books]`), `GET /stats` (`[books_router.py:get_book_stats]`)
   - `GET /graph` (`[books_router.py:get_global_graph]`), `GET /graph/chunk` (`[books_router.py:get_graph_chunk_detail]`), `POST /graph/merge` (`[books_router.py:merge_graph_entities]`), `POST /graph/relationship/delete` (`[books_router.py:delete_graph_relationship]`), `POST /graph/entity/rename` (`[books_router.py:rename_graph_entity]`)
   - `GET /{book_id}` (`[books_router.py:get_book]`), `PUT /{book_id}` (`[books_router.py:update_book_details]`), `DELETE /{book_id}` (`[books_router.py:delete_book]`), `POST /{book_id}/replace-ocr` (`[books_router.py:replace_book_ocr]`)
@@ -77,6 +85,9 @@ FastAPI `APIRouter` modules implementing the HTTP route handlers for Kitabim.AI 
 - **System Configs & Circuit Breakers (`system_configs_router.py`)**:
   - `[system_configs_router.py:router]`, `[system_configs_router.py:SystemConfigResponse]`, `[system_configs_router.py:SystemConfigCreate]`, `[system_configs_router.py:SystemConfigUpdate]`
   - `GET /` (`[system_configs_router.py:list_configs]`), `GET /{key}` (`[system_configs_router.py:get_config]`), `POST /` (`[system_configs_router.py:create_config]`), `PUT /{key}` (`[system_configs_router.py:update_config]`), `GET /circuit-breaker/status` (`[system_configs_router.py:get_circuit_breaker_status_endpoint]`), `POST /circuit-breaker/reset` (`[system_configs_router.py:reset_circuit_breaker_endpoint]`), `POST /circuit-breaker/open` (`[system_configs_router.py:force_open_circuit_breaker_endpoint]`)
+- **Text-to-Speech (`tts_router.py`)**:
+  - `[tts_router.py:router]`, `[tts_router.py:AnswerTtsRequest]`, `[tts_router.py:TtsUsageResponse]`
+  - `GET /usage` (`[tts_router.py:get_tts_usage]`), `POST /answer` (`[tts_router.py:synthesize_answer_tts]`), `GET /cache/{content_hash}/cost` (`[tts_router.py:get_tts_cache_cost]`), `GET /admin/eval/{eval_id}/audio` (`[tts_router.py:get_admin_cached_eval_audio]`)
 - **Users (`users_router.py`)**:
   - `[users_router.py:router]`, `[users_router.py:UserRoleUpdate]`, `[users_router.py:UserStatusUpdate]`, `[users_router.py:PaginatedUsers]`
   - `GET /` (`[users_router.py:list_all_users]`), `GET /{user_id}` (`[users_router.py:get_user]`), `PATCH /{user_id}/role` (`[users_router.py:change_user_role]`), `PATCH /{user_id}/status` (`[users_router.py:change_user_status]`)

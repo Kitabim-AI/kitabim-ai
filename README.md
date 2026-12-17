@@ -40,10 +40,11 @@ Uyghur literature and historical publications exist overwhelmingly in physical f
 ## Key Features
 
 ### 📄 Ingestion & Digitization Pipeline
-- **Gemini Vision OCR**: Page-by-page text extraction from uploaded PDFs with automated text normalization for Uyghur script. Supports interactive API execution as well as asynchronous **Gemini Batch API** modes (`ocr_batch_enabled` / `embed_batch_enabled`).
-- **Milestone State Machine**: Resumable, multi-stage processing pipeline (`OCR → Chunking → Embedding → Spell-Check → Summary → Graph Extraction`).
+- **Gemini Vision & Standalone Surya + Pütük ONNX OCR**: Page-by-page text extraction from uploaded PDFs/DOCXs with Uyghur script normalization. Supports cloud interactive/Gemini Batch API modes (`ocr_batch_enabled`, `embed_batch_enabled`, `summary_batch_enabled`) as well as the standalone local/Colab GPU client (`clients/kitabim-ocr`: Surya 2.5 Uyghur v2 + Pütük ONNX + `gemini-decision-2` tie-breaking).
+- **Milestone State Machine**: Resumable, multi-stage processing pipeline (`OCR → Spell-Check → Structure → Chunking → Embedding → Summary → Graph Extraction`).
+- **Two-Tier Book Structure & Printed Page Alignment**: Deterministic printed-page solver and `BookSection` hierarchy (`chapter → work`) feeding section-aware chunking (`structure_scanner` / `structure_job`).
 - **Event-Driven Outbox**: Low-latency reactive trigger system (`pipeline_events` outbox + Event Dispatcher) ensuring swift stage handoffs without waiting for cron intervals.
-- **Smart Chunking & Embeddings**: Overlapping window chunking stored with `pgvector` similarity indexes using Gemini Embedding v2.
+- **Hybrid Embeddings & Morphology-Aware BM25**: Overlapping section-scoped chunks indexed with `pgvector(3072)` embeddings (`gemini-embedding-2`) alongside a morphology-aware Uyghur `pg_textsearch` BM25 sidecar (`chunk_bm25_docs`).
 
 ### 🤖 Agentic RAG & Natural Language QA
 - **`ChatOrchestrator`** (the only chat pipeline): Persistent conversation history, query-signal analysis, ADK Retrieval Agent (20 tools), context reranking / context grading, and ADK Answer Agent with streaming SSE output.
@@ -59,16 +60,17 @@ Uyghur literature and historical publications exist overwhelmingly in physical f
 ### 📖 Editorial Workspace & Quality Layer
 - **Uyghur Spell-Checking**: Per-page spell audit against an extensive Uyghur dictionary with custom auto-correct rules.
 - **Human-in-the-Loop OCR Correction**: Dedicated spell-check review workspace (`SpellCheckPanel` / `SpellCheckView`) where editors accept, edit, skip, or dictionary-add flagged OCR words per page, with confidence badges and full state tracking (`page_spell_issues`).
-- **Bulk OCR Auto-Correction**: Scheduled daily job (`auto_correct_scanner`) applying auto-correction rules across processed pages.
-- **LLM-Based Spell Correction**: Admin-triggered Gemini-powered spell correction per book (`llm_spell_check_job`), with an asynchronous Gemini Batch API mode (`llm_spell_check_batch_enabled` / `batch_llm_spell_check_poller_scanner`) as an alternative to the dictionary-based pipeline above.
+- **Bulk & Per-Book OCR Auto-Correction**: Scheduled daily job (`auto_correct_scanner` / `auto_correct_job`), per-book admin trigger (`book_auto_correct_job`), and high-precision lexicon/1-edit optical auto-healing (`ocr_auto_heal_service`).
+- **Gemini Text-to-Speech (TTS) Audio**: Streaming Uyghur answer audio synthesis with MP3 caching and per-role daily quotas (`tts_router`, `tts_service`, `AnswerAudioPlayer`).
 - **Interactive Reader & Curation UI**: Modern React 19 SPA with PDF viewer, in-reader query assistant, spellcheck review workspace, and admin analytics panel.
 
-### 📚 AI-Driven History Dictionary Extraction
-- **Gemini-Powered Fact Extraction**: Extracts structured Uyghur history-dictionary entries from book content (interactive and Gemini Batch API modes, `batch_history_poller_scanner` / `history_extraction_job`).
-- **Admin Review & Staging Workflow**: Extracted entries land in a staging queue for admin approval/conflict-resolution before merging into the live `history_dictionary` table (`admin_history_dictionary_router`, `history_dictionary_router`).
+### 📚 Reference Dictionaries & Admin CRUD
+- **8 Integrated Reference Corpora**: General Uyghur dictionary, lexicon words, Uyghur personal names, historical terms (`history_dictionary_router` with full admin CRUD), proverbs, synonyms, English–Uyghur glossary, and Quran verses (`quran_router`).
 
-### 🔐 User Management & Access Control
-- **OAuth2 & JWT Authentication**: Support for Google, Facebook, Twitter/X, and Instagram login with secure `httpOnly` cookies.
+### 🔐 User Management, Multi-Client Attestation & Post-Quantum Security
+- **OAuth2, Mobile OIDC & `HS384` JWTs**: Browser login via Google, Facebook, and Twitter/X (PKCE) plus native mobile token exchange for Sign in with Apple and Google iOS SDK (`POST /api/auth/{google,apple}/token`), backed by 512-bit `HS384` HMAC JWTs (`HS256`/`HS384`/`HS512` zero-downtime key rotation) and `UserCheck` signup email-domain gating.
+- **Multi-Client API Verification (`enforce_app_id`)**: Hardware-backed Apple iOS App Attest (`DCAppAttestService` at `/api/attest/*`), Web browser origin + optional Cloudflare Turnstile clearance cookies, and named `X-Kitabim-CLI-Key` worker authentication.
+- **Post-Quantum Cryptography (PQC) Transport & Supply-Chain Hardening**: OpenSSL 3.5+ containers (`nginx:1.28-alpine` and `python:3.13-slim-trixie`) negotiating hybrid **`X25519MLKEM768`** (NIST FIPS 203 `ML-KEM-768` + `X25519`) TLS 1.3, Cloud SQL `ENCRYPTED_ONLY` Direct TLS (`DB_SSL_MODE=verify-ca`), keyless GCE Metadata Server IAM credentials, IAP-only SSH (`--tunnel-through-iap`), keyed `HMAC-SHA256` IP anonymization, and `SHA-384` / SRI verification on downloaded ONNX models and CDN scripts.
 - **Role Hierarchy**: Strict role-based access control for authenticated users (**Admin**, **Editor**, **Reader**).
 - **Guest Reading Wall**: Unauthenticated visitors can read up to the first 20 pages of any book before hitting a sign-in wall (`GuestAuthWall`) prompting OAuth login.
 
@@ -111,13 +113,16 @@ flowchart TD
     InitDB(["Book: status=pending<br/>Pages: all milestones idle"])
 
     %% Mandatory sequential pipeline
-    subgraph Pipeline ["Mandatory Pipeline — OCR → Chunking → Embedding"]
+    subgraph Pipeline ["Mandatory Pipeline — OCR → Structure → Chunking → Embedding"]
         S_OCR["OCR Scanner<br/>groups claim by book"] -->|Claim idle, dispatch per book| J_OCR[OCR Job]
+        S_ST["Structure Scanner<br/>book-scoped"] -->|"Extract TOC/sections &<br/>solve printed page numbers"| J_ST[Structure Job]
         S_CH["Chunking Scanner<br/>cross-book"] -->|"Claim idle<br/>dep: ocr=succeeded<br/>+ spell_check terminal when<br/>spell_check_enabled"| J_CH[Chunking Job]
         S_EM["Embedding Scanner<br/>cross-book"] -->|"Claim idle<br/>dep: chunking=succeeded"| J_EM[Embedding Job]
     end
 
     InitDB --> S_OCR
+    J_OCR -.-> S_ST
+    J_ST -.-> S_CH
 
     %% Event Bus / Outbox — reactive low-latency triggers
     subgraph Outbox [Transactional Outbox]
@@ -152,14 +157,12 @@ flowchart TD
 
     %% Quality layer
     subgraph SpellCheck ["Quality Layer"]
-        S_SC["Spell Check Scanner<br/>(dictionary-based)"] -->|Claim idle| J_SC[Spell Check Job]
+        S_SC["Spell Check Scanner<br/>(dictionary + morphology)"] -->|Claim idle| J_SC[Spell Check Job]
     end
     InitDB -.->|ocr done| S_SC
     J_SC -->|"Write Event"| OB
-
-    %% LLM-based spell check — admin-triggered, independent of the pipeline above
-    Ready -.->|"Manual trigger only (admin)<br/>POST /reprocess/llm-spell-check"| J_LSC[LLM Spell Check Job]
-    J_LSC -->|"Save corrected text"| PG
+    Ready -.->|"Manual trigger (admin)<br/>POST /auto-correct"| J_BAC[Book Auto-Correct Job]
+    J_BAC -->|"Apply rules & re-chunk"| PG
 ```
 
 ### Agentic RAG Question Answering Pipeline
@@ -223,8 +226,8 @@ kitabim-ai/
 
 ### Core Package Breakdown (`packages/backend-core/app/`)
 
-- **`core/`**: Environment configurations (`config.py`), cache templates (`cache_config.py`), pipeline state constants (`pipeline.py`), character personas (`characters.py`), and i18n (`i18n.py`).
-- **`db/`**: SQLAlchemy models (`models.py` — 31 PostgreSQL tables), database engine factory (`session.py`), system configuration seeds (`seeds.py`), and 18 repository classes in `db/repositories/`.
+- **`core/`**: Environment configurations (`config.py` — including `DB_SSL_MODE`, `OIDC_ALLOWED_ALGORITHMS`, attestation & CLI keys), cache templates (`cache_config.py`), pipeline state constants (`pipeline.py`), character personas (`characters.py`), and i18n (`i18n.py`).
+- **`db/`**: SQLAlchemy models (`models.py` — 37 PostgreSQL tables), database engine & Direct TLS factory (`session.py`), system configuration seeds (`seeds.py`), and 24 repository modules in `db/repositories/`.
 - **`llm/`**: `GeminiLLM` client, `TextChain` / `StructuredChain` wrappers, Redis rate limiting, and circuit breaker resilience.
 - **`services/`**: Core business services including OCR, chunking, embeddings, spell-check, auto-correction, summary generation, storage abstraction, and sub-packages:
   - **`services/rag/`**: Shared retrieval primitives used by `ChatOrchestrator` — no handlers. Retrieval engine (`retrieval.py`), `QueryContext`, the 20 ADK tools (`rag/agent/tools.py`), the LLM reranker, and other tool-implementation helpers.
@@ -236,15 +239,15 @@ kitabim-ai/
 
 | Layer | Technologies Used |
 |---|---|
-| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, PDF.js |
-| **Backend API** | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy (Async IO) |
-| **Worker / Queue** | Python 3.13, ARQ (Async Redis Queue) |
-| **Relational Database** | PostgreSQL 16+ with `pgvector` extension (Vector Similarity Search) |
-| **Graph Database** | Neo4j 5+ (Cypher Graph Database for GraphRAG) |
-| **Cache & Locking** | Redis (L0-L2 Query Caching, Distributed `MultiPageLock`, Rate Limiting) |
-| **Storage** | Google Cloud Storage (GCS) with local `./data/` volume fallback |
-| **AI & LLM Frameworks** | Google Gemini API (`google-genai` SDK), Google ADK (`google-adk` framework) |
-| **Authentication** | JWT (httpOnly Cookies) + OAuth2 (Google, Facebook, Twitter/X, Instagram) |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, PDF.js (SHA-384 SRI), Nginx 1.28-alpine (OpenSSL 3.5) |
+| **Backend API** | Python 3.13 (`slim-trixie`, OpenSSL 3.5+), FastAPI (25 routers), Pydantic v2, SQLAlchemy 2.0 (Async IO) |
+| **Worker / Queue** | Python 3.13 (`slim-trixie`, OpenSSL 3.5+), ARQ (Async Redis Queue — 17 scanners, 11 jobs) |
+| **Relational Database** | PostgreSQL 17 with `pgvector(3072)` + `pg_textsearch` BM25 (Cloud SQL `ENCRYPTED_ONLY` Direct TLS in prod) |
+| **Graph Database** | Neo4j 5.26 (Cypher Graph Database + GDS for GraphRAG) |
+| **Cache & Locking** | Redis 7 (L0–L2 Query Caching, Distributed `MultiPageLock`, Book Leases, Rate Limiting) |
+| **Storage** | Google Cloud Storage (keyless GCE Metadata Server ADC in prod) with local `./data/` volume fallback |
+| **AI & LLM Frameworks** | Google Gemini API (`google-genai` SDK), Google ADK (`google-adk[gcp]==2.14.1`) |
+| **Auth & PQC Security** | `HS384` JWTs (`PyJWT`), OAuth2 + Mobile OIDC (Google, Apple, Facebook, Twitter/X), iOS App Attest, Turnstile, Hybrid `X25519MLKEM768` TLS 1.3 |
 
 ---
 
@@ -313,16 +316,16 @@ docker compose logs -f worker
 
 ## Production Deployment & Data Safety
 
-Production releases use automated GCP Compute Engine deployment scripts.
+Production releases run on GCP (`kitabim-ai-prod`: single Compute Engine VM `kitabim-prod` in `us-south1-c` with `nginx:1.28-alpine` hybrid `X25519MLKEM768` post-quantum TLS 1.3, Cloud SQL PostgreSQL 17 `ENCRYPTED_ONLY` via `DB_SSL_MODE=verify-ca`, keyless GCE Attached Service Account `ai-kitabim-prod-sa`, and IAP-only SSH `--tunnel-through-iap`).
 
 ```bash
-# Deploy to GCP production VM
+# Deploy to GCP production VM (tunnels SCP/SSH via Google IAP)
 ./deploy/gcp/scripts/deploy.sh [IMAGE_TAG]
 ```
 
 ### 🔒 Data Safety Rules
 1. **Never run `docker system prune --volumes`** or any command that deletes persistent storage volumes in production or local environments.
-2. **Never stop or remove stateful database containers** (`neo4j`, `postgres`, `redis`) during routine application code deployments.
+2. **Never stop or remove stateful database containers** (`neo4j`, `redis`) during routine application code deployments (PostgreSQL runs standalone on host locally and as managed Cloud SQL in production).
 3. **Never execute destructive graph data reset operations** (`scripts/reset_graph_data.py`) without explicit permission (`--confirm-reset-all-graph-data`).
 
 ---

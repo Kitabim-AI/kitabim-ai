@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import string
 import uuid
 import logging
 from datetime import datetime, timedelta, timezone
@@ -14,6 +15,9 @@ from app.core.config import settings
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+# Allowed symmetric HMAC algorithms (immune to Shor's algorithm; compact for <4KB cookies)
+ALLOWED_HMAC_JWT_ALGORITHMS: tuple[str, ...] = ("HS256", "HS384", "HS512")
 
 
 class TokenError(Exception):
@@ -229,11 +233,17 @@ def decode_jwt(token: str, expected_type: str = "access") -> Dict[str, Any]:
             f"JWT signature verification failed: unknown kid '{kid}'"
         )
 
+    allowed_algs = (
+        list(ALLOWED_HMAC_JWT_ALGORITHMS)
+        if settings.jwt_algorithm in ALLOWED_HMAC_JWT_ALGORITHMS
+        else [settings.jwt_algorithm]
+    )
+
     try:
         payload = jwt.decode(
             token,
             secret,
-            algorithms=[settings.jwt_algorithm],
+            algorithms=allowed_algs,
         )
 
         # Validate token type
@@ -257,12 +267,19 @@ def validate_jwt_secret() -> None:
     Should be called at application startup.
 
     Raises:
-        ValueError: If any key is missing or too short.
+        ValueError: If any key is missing, uses an unsupported algorithm, or has <256-bit entropy.
     """
+    if settings.jwt_algorithm not in ALLOWED_HMAC_JWT_ALGORITHMS:
+        raise ValueError(
+            f"Unsupported JWT_ALGORITHM '{settings.jwt_algorithm}'; "
+            f"must be one of {ALLOWED_HMAC_JWT_ALGORITHMS}"
+        )
+
     secrets_map = settings.jwt_secrets
     if not secrets_map:
         raise ValueError("No JWT secret keys configured")
 
+    hex_chars = frozenset(string.hexdigits)
     for kid, secret in secrets_map.items():
         if not secret:
             raise ValueError(f"JWT secret for kid '{kid}' is empty")
@@ -270,7 +287,12 @@ def validate_jwt_secret() -> None:
             raise ValueError(
                 f"JWT secret for kid '{kid}' must be at least 32 characters (256 bits)"
             )
+        # A 32..63 char pure hex string carries <256 bits of entropy (<128-bit security under Grover's algorithm)
+        if len(secret) < 64 and all(ch in hex_chars for ch in secret):
+            raise ValueError(
+                f"Hex-encoded JWT secret for kid '{kid}' must be at least 64 hex characters (256 bits entropy)"
+            )
 
     logger.info(
-        f"JWT secrets validated successfully (loaded {len(secrets_map)} key(s))"
+        f"JWT secrets validated successfully (loaded {len(secrets_map)} key(s), alg={settings.jwt_algorithm})"
     )

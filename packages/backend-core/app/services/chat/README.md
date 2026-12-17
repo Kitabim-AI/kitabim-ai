@@ -20,7 +20,7 @@ Coordinates conversational AI queries over Uyghur literary works, managing query
 - `[history.py:format_history_for_analysis]` — Formats and length-bounds recent conversation history turns (`MAX_HISTORY_ASSISTANT_CHARS = 450`) for query reformulation and multi-turn continuity.
 
 ## Invariants
-- `[orchestrator.py:ChatOrchestrator]` — Bypasses multi-step agent retrieval for verified cached first-turn evaluations (`>= 85%` judge scores), catalog shortcuts, and unambiguous single-tool lookups (`try_direct_signal_retrieval`); caps Answer Agent chunk count via `rag_answer_max_chunks` and samples follow-up judge scoring via `rag_judge_followup_sample_rate`.
+- `[orchestrator.py:ChatOrchestrator]` — Bypasses multi-step agent retrieval for verified cached first-turn evaluations (`>= 85%` judge scores), catalog shortcuts, and unambiguous single-tool lookups (`try_direct_signal_retrieval`); caps Answer Agent chunk count via `rag_answer_max_chunks` and mandatorily queues `rag_eval_job` (`gemini-decision-2`) for every synthesized RAG chat turn.
 - `[answer_prompts.py:build_answer_instructions]` — Answers must strictly adhere to provided factual context and cite source books and page numbers.
 - `[exact_phrase.py:run_exact_phrase_retrieval]` — Restricts phrase search scope to specified books when scope constraints are present.
 

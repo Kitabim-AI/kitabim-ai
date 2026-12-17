@@ -19,10 +19,10 @@
 
 **Kitabim.AI** is a monorepo digital library and conversational query engine for Uyghur literature. It has four moving parts:
 
-- An **OCR ingestion pipeline** (worker) that extracts text page-by-page from PDFs using Gemini Vision.
-- A **curation workspace** (frontend + backend) for spell-checking, dictionary lookups, and editorial review.
-- A **RAG chat system** (`ChatOrchestrator`) — an LLM-driven Google ADK agent loop searching pgvector passages and a Neo4j knowledge graph.
-- **User identity**: JWT auth with four OAuth providers and role-based access control.
+- An **OCR & structure ingestion pipeline** (worker + optional standalone `clients/kitabim-ocr` Surya/Pütük ONNX client) that extracts text page-by-page, solves printed page numbers, builds two-tier `book_sections`, and indexes vector + morphology-aware BM25 chunks.
+- A **curation workspace** (frontend + backend) for morphological spell-checking, optical OCR auto-healing, dictionary lookups, and editorial review.
+- A **RAG chat & TTS system** (`ChatOrchestrator` + `tts_service`) — an LLM-driven Google ADK agent loop searching `pgvector` + `pg_textsearch` BM25 passages and a Neo4j knowledge graph, with streaming/cached Gemini TTS playback for answers.
+- **User identity & multi-client security**: `HS384` HMAC JWT auth with Web OAuth, native iOS Google/Apple OIDC, UserCheck signup domain gating, Apple App Attest / Cloudflare Turnstile / CLI key client attestation, and role-based access control.
 
 ---
 
@@ -70,54 +70,53 @@ packages/backend-core/app/
 │   ├── prompts.py             # Base prompt templates
 │   └── providers.py           # LLM/storage provider protocols
 ├── db/
-│   ├── models.py               # SQLAlchemy ORM models (31 tables)
-│   ├── session.py               # Async engine/session factory, init/close hooks
+│   ├── models.py               # SQLAlchemy ORM models (37 tables)
+│   ├── session.py               # Async engine/session factory, build_db_ssl_context() Direct TLS, init/close hooks
 │   ├── seeds.py                   # Default system_configs seeding
-│   └── repositories/               # 17 repository modules, ~one per table, incl. graph_repository.py (Neo4j)
-│                                      and conversation_repository.py (Conversation/ConversationMessage);
-│                                      batch_ocr_jobs/batch_embedding_jobs/batch_history_extraction_jobs/
-│                                      batch_llm_spell_check_jobs/pipeline_events are queried inline from
-│                                      their owning service (or books_repository.py, for the batch job tables)
-│                                      instead of through a dedicated repository
+│   └── repositories/               # 24 repository modules (books, book_sections, pages, chunks, book_summaries,
+│                                      users, refresh_tokens, ios_app_attest, system_configs, user_chat_usage,
+│                                      user_tts_usage, tts_cache, rag_evaluations, auto_correct_rules, dictionary,
+│                                      synonyms, proverbs, contact_submissions, conversation, reading_progress,
+│                                      bookmarks, graph, graph_resolution, base)
+├── decorators/
+│   └── cache_decorator.py       # Shared async Redis caching decorator
 ├── llm/
-│   ├── models.py                # GeminiLLM/ProtectedLLM client, CircuitBreaker wiring, RedisRateLimiter
-│   └── chains.py                  # TextChain/StructuredChain .ainvoke()/.astream() wrappers
+│   ├── models.py                # GeminiLLM/ProtectedLLM client, stream_tts_pcm, CircuitBreaker & RedisRateLimiter
+│   ├── chains.py                  # TextChain/StructuredChain .ainvoke()/.astream() wrappers
+│   ├── cost_tracker.py              # Per-turn LLM token usage accumulator
+│   └── pricing.py                     # Model token pricing lookup (system_configs + fallback table)
 ├── models/
 │   ├── schemas.py                # Pydantic request/response schemas
 │   └── user.py                     # UserRole enum, user Pydantic model
 ├── services/
 │   ├── cache_service.py           # Redis caching wrapper (circuit-breaker protected)
 │   ├── ocr_service.py                 # OCR image → text extraction (interactive Gemini Vision)
-│   ├── batch_ocr_service.py             # Gemini Batch API OCR submission + result polling (feature-flagged)
-│   ├── chunking_service.py                # Text cleaning + chunk splitting
-│   ├── batch_embedding_service.py           # Gemini Batch API embedding submission + result polling (feature-flagged)
-│   ├── knowledge_graph_service.py             # Entity/relation extraction orchestration
-│   ├── entity_resolution_service.py             # Merge/split algorithm (scope-parameterized), used by graph_resolution_job
-│   │                                                and the admin merge/split/unmerge endpoints alike
-│   ├── history_extraction_service.py              # History-term extraction + fact classification/synthesis from book pages
-│   ├── batch_history_extraction_service.py          # Gemini Batch API history-extraction submission + result polling (feature-flagged)
-│   ├── history_fact_utils.py                          # Pure dedup/similarity helpers for extracted history facts (no I/O)
-│   ├── dictionary_staging_service.py                    # Reviews history_dictionary_staging candidates, publishes approvals
-│   ├── spell_check_service.py                             # Dictionary-based spell-check
-│   ├── llm_spell_check_service.py                           # On-demand, admin-triggered Gemini-based spell correction for
-│   │                                                           context-dependent real-word errors; shared by llm_spell_check_job
-│   │                                                           (live path) and batch_llm_spell_check_service (batch path)
-│   ├── batch_llm_spell_check_service.py                       # Gemini Batch API request formatting, submission, and result
-│   │                                                           polling for the on-demand LLM spell-check pass (feature-flagged),
-│   │                                                           mirrors batch_history_extraction_service.py
-│   ├── auto_correct_service.py                              # Bulk OCR auto-correction rule application
-│   ├── book_milestone_service.py                              # Milestone transition helpers
-│   ├── storage_service.py                                       # GCS / local filesystem storage abstraction
-│   ├── pdf_service.py, docx_service.py                             # PDF/DOCX parsing helpers
+│   ├── batch_ocr_service.py             # Gemini Batch API OCR submission + result polling
+│   ├── book_structure_service.py          # Printed page-number DP alignment + two-tier BookSection extraction
+│   ├── chunking_service.py                  # Section-stream chunking, footnote binding, cross-page stitching & text_hash
+│   ├── uyghur_morphology.py                   # Strip-and-reinflect Modern Uyghur morphological analyzer & lemmatizer
+│   ├── uyghur_bm25.py                           # Morphology-aware Uyghur BM25 document & query lemmatizer (pg_textsearch)
+│   ├── batch_embedding_service.py                 # Gemini Batch API embedding submission + result polling
+│   ├── batch_summary_service.py                     # Gemini Batch API book summary submission + result polling
+│   ├── library_showcase_service.py                    # Curated Library Discover shelves & summary format normalization
+│   ├── knowledge_graph_service.py                       # Entity/relation extraction orchestration
+│   ├── entity_resolution_service.py                       # Merge/split/unmerge algorithm (scope-parameterized)
+│   ├── spell_check_service.py                               # Dictionary + morphological Uyghur spell-check
+│   ├── ocr_auto_heal_service.py                               # Per-book optical 1-edit uniqueness OCR auto-healer
+│   ├── auto_correct_service.py                                  # Bulk OCR auto-correction rule application
+│   ├── tts_service.py, tts_limit_service.py                       # Q&A Gemini TTS streaming/MP3 cache & daily role quotas
+│   ├── book_milestone_service.py                                    # Milestone transition helpers
+│   ├── storage_service.py                                             # GCS (keyless ADC) / local filesystem storage abstraction
+│   ├── pdf_service.py, docx_service.py                                  # PDF/DOCX parsing helpers
 │   ├── token_service.py, user_service.py, chat_limit_service.py
-│   ├── rag/                                                         # Retrieval primitives + ADK tools shared by the chat pipeline (see below)
-│   └── chat/                                                          # ADK-native ChatOrchestrator — the chat pipeline (see below)
+│   ├── rag/                                                               # Retrieval primitives + ADK tools shared by the chat pipeline (see below)
+│   └── chat/                                                                # ADK-native ChatOrchestrator — the chat pipeline (see below)
 ├── utils/
 │   ├── circuit_breaker.py     # Generic Redis-backed CircuitBreaker
 │   ├── rate_limiter.py          # RedisRateLimiter
 │   ├── citation_fixer.py          # Post-processes malformed inline citations
 │   ├── observability.py             # log_json(), request_id contextvar
-│   ├── security.py, redis_lock.py, lru_cache.py, markdown.py, text.py, errors.py
+│   ├── security.py, tts_text.py, categories.py, redis_lock.py, lru_cache.py, markdown.py, text.py, errors.py
 ├── queue.py                    # ARQ client (enqueue_job)
 └── jobs.py                       # create_or_reset_job / update_job_status helpers
 ```
@@ -169,18 +168,20 @@ app/services/chat/
 
 ```
 services/backend/
-├── main.py                  # FastAPI app factory, router registration, CORS, rate limiting, /health
-├── api/endpoints/            # One router module per resource (23 files): books, chat, auth, users,
-│                                 system_configs, stats, contact, spell_check, auto_correct_rules,
-│                                 dictionary, words, synonyms, history_dictionary, names_dictionary,
-│                                 english_uyghur, share, cache, questions, proverbs, quran, ai,
-│                                 admin_history_dictionary (admin-only history-extraction/staging-review
-│                                 actions), graph_admin (admin-only entity split/unmerge/review-queue actions)
+├── main.py                  # FastAPI app factory, multi-client attestation (enforce_app_id), CORS, rate limiting, /health
+├── api/endpoints/            # One router module per resource (25 files): ai, attest, auth, auto_correct_rules,
+│                                 bookmarks, books, cache, chat, contact, dictionary, english_uyghur,
+│                                 graph_admin, history_dictionary, names_dictionary, proverbs, questions,
+│                                 quran, share, spell_check, stats, synonyms, system_configs, tts, users, words
 ├── auth/
-│   ├── dependencies.py         # get_current_user, require_role() dependency factory
-│   ├── jwt_handler.py            # JWT issue/verify, refresh-token rotation
-│   └── providers/                  # google_provider.py, facebook_provider.py, twitter_provider.py,
-│                                       instagram_provider.py, base_provider.py
+│   ├── app_attest.py           # Self-hosted Apple DCAppAttestService & Cloudflare Turnstile verification
+│   ├── dependencies.py           # get_current_user, CLI API key resolution, require_role() dependency factory
+│   ├── email_domain_guard.py       # UserCheck pre-signup disposable email domain gate
+│   ├── jwt_handler.py                # HS384/HS256/HS512 HMAC JWT issue/verify, multi-key kid rotation
+│   ├── mobile_id_tokens.py             # Native Google & Apple iOS OIDC ID-token JWKS verification
+│   ├── oauth_providers.py                # OAuth state JWTs, admin promotion & placeholder email guards
+│   └── providers/                          # google_provider.py, facebook_provider.py, twitter_provider.py,
+│                                               instagram_provider.py, base_provider.py
 ├── locales/                      # i18n translation files (t() lookups)
 ├── requirements.txt                # Backend + worker shared Python deps
 └── requirements.postgres.txt         # Postgres/pgvector-specific deps
@@ -198,38 +199,34 @@ services/worker/
 ├── manual_scan.py             # CLI to trigger a scanner pass on demand
 ├── jobs/                        # Per-unit-of-work executors (11)
 │   ├── ocr_job.py                  # Renders a page, calls Gemini Vision (or submits a batch_ocr_job if ocr_batch_enabled)
-│   ├── chunking_job.py               # Cleans text, writes chunk rows
-│   ├── embedding_job.py                # Vectorizes chunks (synchronous path; batch path is submitted inline by embedding_scanner)
-│   ├── spell_check_job.py                # Flags likely OCR errors per page
-│   ├── llm_spell_check_job.py              # On-demand Gemini-based spell correction for admin-selected pages (or submits a
-│   │                                          batch_llm_spell_check_job if llm_spell_check_batch_enabled); not a pipeline
-│   │                                          stage — no PipelineEvent rows, no scanner-driven page claiming
-│   ├── auto_correct_job.py                 # Applies bulk auto-correction rules
-│   ├── summary_job.py                        # Generates + embeds a book summary
-│   ├── knowledge_graph_job.py                  # Extracts entities/relations, writes to Neo4j
-│   ├── graph_resolution_job.py                   # Resolves/merges duplicate graph entities against Neo4j fuzzy-match candidates
-│   ├── history_extraction_job.py                   # Extracts + stages history-dictionary terms/facts for a book (or submits a
-│   │                                                   batch_history_extraction_job if history_batch_enabled);
-│   │                                                   admin-triggered, not on a cron schedule
-│   └── rag_eval_job.py                             # Post-turn async judge scoring for rag_evaluations (enqueued by ChatOrchestrator, not a scanner)
+│   ├── spell_check_job.py            # Dictionary + morphological Uyghur spell-check per page
+│   ├── structure_job.py                # Solves printed page numbers & extracts two-tier book_sections
+│   ├── chunking_job.py                   # Section-stream chunking, contextual text_hash vector carry-over & chunk_bm25 upsert
+│   ├── embedding_job.py                    # Vectorizes unembedded chunks (interactive path)
+│   ├── auto_correct_job.py                   # Applies active auto-correction rules to open page_spell_issues
+│   ├── book_auto_correct_job.py                # Admin/editor-triggered per-book optical OCR auto-healer (ocr_auto_heal_service)
+│   ├── summary_job.py                            # Generates + embeds book summary (or submits batch_summary_job if summary_batch_enabled)
+│   ├── knowledge_graph_job.py                      # Extracts entities/relations, writes to Neo4j
+│   ├── graph_resolution_job.py                       # Resolves/merges duplicate graph entities against Neo4j candidates
+│   └── rag_eval_job.py                                 # Post-turn async judge scoring for rag_evaluations (enqueued by ChatOrchestrator)
 └── scanners/                             # Periodic pollers + the event-driven dispatcher (17)
-    ├── ocr_scanner.py                        # Leases idle pages, enqueues ocr_job
+    ├── ocr_scanner.py                        # Leases idle pages per book, enqueues ocr_job
     ├── batch_ocr_poller_scanner.py              # Polls in-flight batch_ocr_jobs, ingests results when Gemini finishes
-    ├── chunking_scanner.py                        # Leases OCR'd pages, enqueues chunking_job
-    ├── embedding_scanner.py                         # Leases chunked pages; dispatches embedding_job, or submits a batch_embedding_job inline if embed_batch_enabled
-    ├── batch_embedding_poller_scanner.py               # Polls in-flight batch_embedding_jobs, writes vectors back when Gemini finishes
-    ├── spell_check_scanner.py                            # Leases indexed pages, enqueues spell_check_job
-    ├── batch_llm_spell_check_poller_scanner.py             # Polls in-flight batch_llm_spell_check_jobs, applies corrections to pages.text when Gemini finishes
-    ├── auto_correct_scanner.py                             # Enqueues auto_correct_job
-    ├── summary_scanner.py                                    # Leases ready books, enqueues summary_job
-    ├── graph_scanner.py                                        # Leases ready books, enqueues knowledge_graph_job (implemented but NOT wired into WorkerSettings.cron_jobs — see WORKER_DESIGN.md)
-    ├── graph_resolution_scanner.py                               # Claims graph_resolution_queue rows, dispatches one graph_resolution_job per scope
-    ├── batch_history_poller_scanner.py                             # Polls in-flight batch_history_extraction_jobs, stages results when Gemini finishes
-    ├── event_dispatcher.py                                       # Reacts to pipeline_events for immediate next-step triggering
-    ├── gcs_discovery_scanner.py                                    # Discovers books uploaded directly to GCS
-    ├── pipeline_driver.py                                            # Coordinates scanner scheduling
-    ├── stale_watchdog_scanner.py                                       # Recovers pages stuck mid-processing
-    └── maintenance_scanner.py                                            # Cleans up processed pipeline_events
+    ├── spell_check_scanner.py                    # Leases OCR'd pages, enqueues spell_check_job
+    ├── structure_scanner.py                        # Leases OCR/spell-check-complete books, enqueues structure_job
+    ├── chunking_scanner.py                           # Leases structured books / re-opened pages, enqueues chunking_job
+    ├── embedding_scanner.py                            # Leases chunked pages; dispatches embedding_job or submits batch_embedding_job
+    ├── batch_embedding_poller_scanner.py                  # Polls in-flight batch_embedding_jobs, writes vectors back
+    ├── auto_correct_scanner.py                              # Claims auto-correctable spell issues, enqueues auto_correct_job
+    ├── summary_scanner.py                                     # Leases ready books missing latest-format summaries, enqueues summary_job
+    ├── batch_summary_poller_scanner.py                          # Polls in-flight batch_summary_jobs, cleans/embeds/upserts summaries
+    ├── graph_scanner.py                                           # Leases ready books, enqueues knowledge_graph_job (implemented, NOT scheduled in cron_jobs)
+    ├── graph_resolution_scanner.py                                  # Claims graph_resolution_queue rows, dispatches graph_resolution_job per scope
+    ├── event_dispatcher.py                                            # Reacts to pipeline_events for immediate next-step triggering
+    ├── gcs_discovery_scanner.py                                         # Discovers PDFs uploaded directly to GCS
+    ├── pipeline_driver.py                                                 # State machine: retries, book ready/error transitions, auto-enqueues summary_job
+    ├── stale_watchdog_scanner.py                                            # Recovers pages/books stuck mid-processing via Redis worker heartbeats
+    └── maintenance_scanner.py                                                 # Cleans up processed pipeline_events
 ```
 
 16 of these 17 scanners are wired into `WorkerSettings.cron_jobs` — `graph_scanner.py` is the one exception (see [WORKER_DESIGN.md](WORKER_DESIGN.md)). Each scanner uses a fresh `async with async_session_factory()` per page/batch it processes — no session is held or shared across pages within a run. `ocr_job`, `chunking_job`, `embedding_job`, and `spell_check_job` additionally take a Redis `MultiPageLock` (namespaced per stage via a `prefix` argument) around their claimed page IDs as a second line of defense against double-processing.
@@ -279,7 +276,7 @@ apps/frontend/src/
 └── tests/                            # Vitest specs mirroring components/hooks/context/services
 ```
 
-PDF rendering uses `pdf.js` loaded from a CDN `<script>` tag at runtime (`pdfService.ts`), not an npm dependency — there is no `pdfjs-dist` entry in `package.json`.
+PDF rendering uses `pdf.js` (`3.11.174`) loaded from a CDN `<script>` tag at runtime with SHA-384 Subresource Integrity (`pdfService.ts`), not an npm dependency — there is no `pdfjs-dist` entry in `package.json`.
 
 ---
 
@@ -291,31 +288,31 @@ PDF rendering uses `pdf.js` loaded from a CDN `<script>` tag at runtime (`pdfSer
 - **Styling**: Tailwind CSS 3.4
 - **Testing**: Vitest 4 + Testing Library
 - **Graph visualization**: `react-force-graph-2d`
-- **PDF rendering**: pdf.js v3.11 via CDN (not bundled)
-- **Dev server port**: 3000 (Vite); production served on port 80 behind Nginx
+- **PDF rendering**: `pdf.js` v3.11.174 via CDN with SHA-384 SRI (not bundled)
+- **Dev server port**: 3000 (Vite); containerized runtime served by `nginx:1.28-alpine` (OpenSSL 3.5+)
 
 ### Backend & Worker
-- **Runtime**: Python 3.13
+- **Runtime**: Python 3.13 (`python:3.13-slim-trixie`, OpenSSL 3.5+ enforced at build time for `X25519MLKEM768` outbound TLS 1.3)
 - **Framework**: FastAPI + Uvicorn
-- **ORM / DB driver**: SQLAlchemy 2.0 (async) + asyncpg, Alembic migrations
-- **Database**: PostgreSQL 17 + pgvector (`Vector(3072)` embeddings)
+- **ORM / DB driver**: SQLAlchemy 2.0 (async) + `asyncpg` (Direct TLS `verify-ca` in production), raw sequential SQL migrations (`packages/backend-core/migrations/`)
+- **Database**: PostgreSQL 17 + `pgvector` (`Vector(3072)` embeddings) + `pg_textsearch` (`chunk_bm25` morphology-aware BM25) + `pg_trgm`
 - **Graph DB**: Neo4j 5.26 (Bolt protocol, Cypher queries)
 - **Queue / cache**: Redis 7 + ARQ
-- **AI stack**: `google-adk` (`google-adk[gcp]==2.5.0` — agent tool orchestration for `ChatOrchestrator`'s retrieval + answer agents) and `google-genai` (direct generation, embeddings, structured extraction)
-- **Other notable deps**: `pymupdf` (PDF parsing/rendering), `python-jose` (JWT), `slowapi` (rate limiting), `neo4j` (driver), `flashrank`, `tenacity` (retry), `python-docx`
+- **AI stack**: `google-adk` (`google-adk[gcp]==2.14.1` — agent tool orchestration for `ChatOrchestrator`'s retrieval + answer agents) and `google-genai` (direct generation, embeddings, Batch API, Gemini Decisions API `gemini-decision-2`, and Gemini TTS)
+- **Other notable deps**: `pymupdf` (PDF parsing/rendering), `PyJWT>=2.10.1` (`HS384`/`HS256`/`HS512` JWTs & JWKS OIDC), `cbor2` (Apple App Attest CBOR), `publicsuffix2` (UserCheck `eTLD+1` domain gating), `slowapi` (rate limiting), `neo4j` (driver), `flashrank`, `tenacity` (retry), `python-docx`
 
 ### Infrastructure
-- **Local dev**: `docker-compose.yml` runs Redis, backend, worker, frontend, and Neo4j as containers; PostgreSQL runs standalone on the host.
-- **Production (GCP)**: `deploy/gcp/docker-compose.yml` runs backend, worker, frontend, Redis, Neo4j, plus an Nginx reverse proxy for TLS termination behind a single Compute Engine VM.
+- **Local dev**: `docker-compose.yml` runs Redis, backend, worker, frontend, and Neo4j as containers; PostgreSQL runs standalone on the host (`host.docker.internal:5432`).
+- **Production (GCP)**: `deploy/gcp/docker-compose.yml` runs backend, worker, frontend, Redis, Neo4j, and `nginx:1.28-alpine` (hybrid post-quantum `X25519MLKEM768` TLS 1.3 termination) on a single Compute Engine VM (`kitabim-prod`, IAP-only SSH `--tunnel-through-iap`, keyless GCE Attached Service Account ADC for GCS), connected over VPC private IP to Cloud SQL for PostgreSQL 17 (`ENCRYPTED_ONLY`, `DB_SSL_MODE=verify-ca`).
 
 ---
 
 ## Data Flow
 
-1. **Upload** → backend saves the PDF to GCS, creates `books`/`pages` rows with `pending` milestones.
-2. **OCR → Chunking → Embedding → Spell-check** run as an event-driven pipeline: each worker scanner leases `idle` pages, the matching job processes them, and the event dispatcher enqueues the next step immediately when a milestone succeeds (see `SYSTEM_DESIGN.md` §6A for the full sequence).
-3. **Book ready** → summary and (if enabled) knowledge-graph extraction run concurrently.
-4. **Chat** → both the streaming and non-streaming endpoints build a `ChatOrchestrator` unconditionally: a retrieval agent → grading → answer agent pipeline that persists conversation history and records telemetry to `rag_evaluations`.
+1. **Upload / Backfill** → backend saves the PDF to GCS (or ingests pre-OCR'd pages from `clients/kitabim-ocr`), creating `books`/`pages` rows.
+2. **OCR → Spell-check → Structure → Chunking (+ BM25) → Embedding** run as an event-driven pipeline: each worker scanner leases `idle` pages/books, the matching job processes them, and the event dispatcher triggers downstream steps via `pipeline_events` (see `SYSTEM_DESIGN.md` §6A for the full sequence).
+3. **Book ready** → summary generation (`summary_job` / `batch_summary_jobs`) runs automatically; knowledge-graph extraction (`knowledge_graph_job`) runs on manual admin trigger when `kg_enabled=true`.
+4. **Chat & TTS** → both streaming and non-streaming endpoints build a `ChatOrchestrator` unconditionally (retrieval agent → `gemini-decision-2` reranking → answer agent), persisting conversation history and telemetry to `rag_evaluations`, while `/api/tts/answer` streams or serves cached MP3 audio for Q&A answers.
 
 ---
 
@@ -323,7 +320,7 @@ PDF rendering uses `pdf.js` loaded from a CDN `<script>` tag at runtime (`pdfSer
 
 - **Local rebuild**: `./deploy/local/rebuild-and-restart.sh [backend|worker|frontend|all]`
 - **Local URLs**: Frontend `http://localhost:30080`, Backend `http://localhost:30800`, Neo4j Browser `http://localhost:37474` (Bolt on `37687`)
-- **Production deploy**: `./deploy/gcp/scripts/deploy.sh [tag]` — builds and pushes `kitabim-backend`, `kitabim-worker`, `kitabim-frontend` images, then runs `deploy/gcp/docker-compose.yml` on the target VM.
+- **Production deploy**: `./deploy/gcp/scripts/deploy.sh [tag]` — builds and pushes `linux/amd64` `kitabim-backend`, `kitabim-worker`, and `kitabim-frontend` images, syncs config over IAP (`--tunnel-through-iap`), and updates `deploy/gcp/docker-compose.yml` (including `nginx:1.28-alpine`) on `kitabim-prod`.
 
 ---
 
@@ -331,13 +328,14 @@ PDF rendering uses `pdf.js` loaded from a CDN `<script>` tag at runtime (`pdfSer
 
 | File | Purpose |
 |------|---------|
-| `packages/backend-core/app/core/config.py` | Env-backed `Settings` dataclass. Deliberately holds no AI model names — those live only in `system_configs`. |
-| `packages/backend-core/app/db/models.py` | All 31 SQLAlchemy ORM table definitions. |
-| `packages/backend-core/app/db/repositories/conversation_repository.py` | `ConversationRepository` — CRUD + soft-delete for `conversations`/`conversation_messages`, used only by `ChatOrchestrator`. |
-| `packages/backend-core/app/services/chat/orchestrator.py` | `ChatOrchestrator` — the only chat pipeline; `stream_response()` for `POST /api/chat/stream`, `answer()` for `POST /api/chat/`. |
-| `packages/backend-core/app/services/batch_ocr_service.py` / `batch_embedding_service.py` / `batch_history_extraction_service.py` / `batch_llm_spell_check_service.py` | Gemini Batch API submission + polling for OCR, embeddings, history-dictionary extraction, and LLM spell-check, feature-flagged off by default. |
-| `packages/backend-core/app/db/seeds.py` | Default `system_configs` rows, including default model names and pipeline-tuning toggles. |
-| `packages/backend-core/app/llm/models.py` | `ProtectedLLM`/`GeminiEmbeddings` clients wrapping `google-genai`, with per-call-type `CircuitBreaker`s and `RedisRateLimiter`. |
+| `packages/backend-core/app/core/config.py` | Env-backed `Settings` dataclass (DB Direct TLS, `HS384` JWTs, OIDC alg allowlists, multi-client attestation). Holds no AI model names — those live only in `system_configs`. |
+| `packages/backend-core/app/db/models.py` | All 37 SQLAlchemy ORM table definitions. |
+| `packages/backend-core/app/db/repositories/conversation_repository.py` | `ConversationRepository` — CRUD + soft-delete for `conversations`/`conversation_messages`, used by `ChatOrchestrator`. |
+| `packages/backend-core/app/services/chat/orchestrator.py` | `ChatOrchestrator` — the unified chat pipeline; `stream_response()` for `POST /api/chat/stream`, `answer()` for `POST /api/chat/`. |
+| `packages/backend-core/app/services/batch_ocr_service.py` / `batch_embedding_service.py` / `batch_summary_service.py` | Gemini Batch API submission + polling for OCR, embeddings, and book summaries. |
+| `packages/backend-core/app/db/seeds.py` | Default `system_configs` rows, including default model names, security gates, and pipeline-tuning toggles. |
+| `packages/backend-core/app/llm/models.py` | `ProtectedLLM`/`GeminiEmbeddings`/`stream_tts_pcm` clients wrapping `google-genai`, with per-call-type `CircuitBreaker`s and `RedisRateLimiter`. |
 | `packages/backend-core/app/services/rag/agent/tools.py` | The 20 ADK-callable tool functions used by the retrieval agent. |
-| `services/backend/main.py` | FastAPI app factory — router registration, CORS, rate limiting, `/health`. |
-| `services/worker/worker.py` | ARQ `WorkerSettings` entrypoint wiring scanners and jobs into the worker process. |
+| `services/backend/auth/app_attest.py` | Self-hosted Apple `DCAppAttestService` X.509/CBOR verifier and Cloudflare Turnstile verifier. |
+| `services/backend/main.py` | FastAPI app factory — `enforce_app_id` multi-client verification, router registration, CORS, rate limiting, `/health`. |
+| `services/worker/worker.py` | ARQ `WorkerSettings` entrypoint wiring 16 scheduled cron scanners and 11 jobs into the worker process. |

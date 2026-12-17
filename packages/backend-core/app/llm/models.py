@@ -741,6 +741,116 @@ def build_text_llm(model_name: str) -> ProtectedLLM:
     return ProtectedLLM(model_name, _TEXT_BREAKER)
 
 
+DEFAULT_DECISION_MODEL = "gemini-decision-2"
+
+
+def is_decision_model(model_name: str | None) -> bool:
+    """Return True when `model_name` targets the Gemini Decisions API (`gemini-decision-*`)."""
+    if not model_name:
+        return False
+    clean = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    ).strip()
+    return clean.startswith("gemini-decision")
+
+
+async def create_decision(
+    input_content: Any,
+    questions: dict[str, Any],
+    *,
+    model_name: str = DEFAULT_DECISION_MODEL,
+    stage: str = "decision",
+    timeout: float | None = None,
+    usage_out: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Evaluate 1..1000 typed questions against `input_content` via the Gemini Decisions API
+    (`POST /v1beta/decisions`) with zero output tokens.
+
+    Protected by `_TEXT_BREAKER` and attributes token usage automatically to the active
+    `QueryContext.cost_tracker` (if inside a live chat turn) and/or `usage_out` (e.g.
+    `rag_eval_job`).
+    """
+    import aiohttp
+    from app.core.config import settings
+
+    if not questions:
+        return {
+            "answers": {},
+            "usage": {"total_input_tokens": 0, "total_output_tokens": 0},
+        }
+
+    model = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    ).strip() or DEFAULT_DECISION_MODEL
+
+    effective_timeout = timeout or await get_system_config_timeout(
+        "rag_gemini_chat_timeout", _INVOKE_TIMEOUT
+    )
+
+    async def _call() -> dict[str, Any]:
+        url = "https://generativelanguage.googleapis.com/v1beta/decisions"
+        headers = {
+            "x-goog-api-key": settings.gemini_api_key or "",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": model,
+            "input": input_content,
+            "questions": questions,
+        }
+        session = _get_embed_http_session()
+        async with session.post(
+            url,
+            json=payload,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=effective_timeout),
+        ) as resp:
+            if resp.status >= 400:
+                err_body = (await resp.text())[:500]
+                raise RuntimeError(
+                    f"Gemini Decisions API HTTP {resp.status} for model={model}: {err_body}"
+                )
+            data = await resp.json()
+            if not isinstance(data, dict) or not isinstance(data.get("answers"), dict):
+                raise ValueError(f"Malformed Gemini Decisions API response: {data!r}")
+            return data
+
+    data = await _call_with_breaker(_TEXT_BREAKER, _call, timeout=effective_timeout)
+    inp, out = _extract_interaction_usage(data.get("usage"))
+    if inp > 0 or out > 0:
+        from app.services.rag.context import get_current_query_context
+
+        ctx = get_current_query_context()
+        if ctx is not None:
+            ctx.cost_tracker.add(
+                stage=stage,
+                model=model,
+                input_tokens=inp,
+                output_tokens=out,
+            )
+        if usage_out is not None:
+            usage_out["input_tokens"] = usage_out.get("input_tokens", 0) + inp
+            usage_out["output_tokens"] = usage_out.get("output_tokens", 0) + out
+            usage_out.setdefault("cached_input_tokens", 0)
+            usage_out.setdefault("thinking_tokens", 0)
+
+    log_json(
+        _logger,
+        logging.INFO,
+        "Gemini Decisions API call completed",
+        model=model,
+        stage=stage,
+        question_count=len(questions),
+        input_tokens=inp,
+        output_tokens=out,
+    )
+    return data
+
+
 def _extract_interaction_usage(usage_obj: Any) -> tuple[int, int]:
     """Extract (input_tokens, output_tokens) from an Interactions API usage object."""
     if usage_obj is None:

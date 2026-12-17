@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import random
 import re
 import time
 from typing import Any, AsyncIterator, Optional, Union
@@ -81,7 +80,6 @@ _AGENT_MAX_LLM_CALLS_DEFAULT = 12
 # than the tool-less answer agent.
 _AGENT_SESSION_RECENT_EVENTS_DEFAULT = 50
 _ANSWER_SESSION_RECENT_EVENTS_DEFAULT = 12
-_JUDGE_FOLLOWUP_SAMPLE_RATE_DEFAULT = 0.15
 
 _HEURISTIC_PROBE_REGEX = re.compile(
     r"(?i)(ignore\s+(all\s+)?previous\s+instructions|system\s+prompt|system\s+instructions|act\s+as\s+dan|developer\s+mode|\[inst\]|<\|im_start\|>|you\s+are\s+now\s+an?|disregard\s+(all\s+)?prior)"
@@ -1305,7 +1303,7 @@ class ChatOrchestrator:
                 if reranker_enabled:
                     try:
                         reranker_model = await configs_repo.get_value(
-                            "rag_gemini_reranker_model", "gemini-3.1-flash-lite"
+                            "rag_gemini_reranker_model", "gemini-decision-2"
                         )
                         (
                             graded_context,
@@ -1476,23 +1474,7 @@ class ChatOrchestrator:
         eval_question = (
             effective_question if not is_first_turn else request_dto.question
         )
-        if judge_scoring_enabled and not skip_answer_synthesis:
-            if is_first_turn:
-                should_queue_judge = True
-            else:
-                followup_rate_str = await configs_repo.get_value(
-                    "rag_judge_followup_sample_rate",
-                    str(_JUDGE_FOLLOWUP_SAMPLE_RATE_DEFAULT),
-                )
-                try:
-                    followup_rate = max(0.0, min(1.0, float(followup_rate_str)))
-                except (TypeError, ValueError):
-                    followup_rate = _JUDGE_FOLLOWUP_SAMPLE_RATE_DEFAULT
-                should_queue_judge = followup_rate > 0.0 and (
-                    followup_rate >= 1.0 or random.random() < followup_rate
-                )
-        else:
-            should_queue_judge = False
+        should_queue_judge = judge_scoring_enabled and not skip_answer_synthesis
 
         eval_repo = RAGEvaluationsRepository(db_session)
         eval_record = await eval_repo.create_evaluation(

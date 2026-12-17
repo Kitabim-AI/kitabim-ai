@@ -27,6 +27,11 @@ class Settings:
 
     # Database
     database_url: str | None = os.getenv("DATABASE_URL")  # PostgreSQL connection string
+    # Direct TLS settings for PostgreSQL / Cloud SQL (disable | require | verify-ca | verify-full)
+    db_ssl_mode: str = os.getenv("DB_SSL_MODE", "").strip().lower()
+    db_ssl_root_cert: str = os.getenv("DB_SSL_ROOT_CERT", "").strip()
+    db_ssl_cert: str = os.getenv("DB_SSL_CERT", "").strip()
+    db_ssl_key: str = os.getenv("DB_SSL_KEY", "").strip()
     # Pool configuration (production-optimized)
     # Backend pool: Serves web requests (should have priority)
     # Worker pool: Background processing (limited to reserve connections for backend)
@@ -133,6 +138,7 @@ class Settings:
     )
     jwt_active_kid: str = os.getenv("JWT_ACTIVE_KID", "v1")
     jwt_rotation_secrets: str = os.getenv("JWT_ROTATION_SECRETS", "")
+    oidc_allowed_algorithms: str = os.getenv("OIDC_ALLOWED_ALGORITHMS", "RS256,ES256")
 
     # Google OAuth
     google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
@@ -296,6 +302,13 @@ class Settings:
                     cli_pairs.append((w_name, w_secret))
         object.__setattr__(self, "_cli_api_key_pairs", tuple(cli_pairs))
 
+        oidc_algs = tuple(
+            alg.strip()
+            for alg in (self.oidc_allowed_algorithms or "").split(",")
+            if alg.strip()
+        ) or ("RS256",)
+        object.__setattr__(self, "_oidc_algorithms", oidc_algs)
+
     @property
     def jwt_secrets(self) -> dict[str, str]:
         return self._jwt_secrets_cache
@@ -303,6 +316,10 @@ class Settings:
     @property
     def cli_api_key_pairs(self) -> tuple[tuple[str, str], ...]:
         return self._cli_api_key_pairs
+
+    @property
+    def oidc_algorithms(self) -> tuple[str, ...]:
+        return self._oidc_algorithms
 
 
 settings = Settings()

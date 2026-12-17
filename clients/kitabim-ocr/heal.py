@@ -76,7 +76,7 @@ from kitabim_client.api import KitabimClient
 
 logger = logging.getLogger("kitabim_ocr_client.heal")
 
-PUTUK_HEALED_OCR_VERSION = f"{OCR_ENGINE_VERSION}+putuk-2.1"
+PUTUK_HEALED_OCR_VERSION = f"{OCR_ENGINE_VERSION}+putuk-2.3"
 DEFAULT_HEAL_WORKERS = 4
 
 

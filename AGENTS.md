@@ -26,7 +26,7 @@ This file provides guidance for automated agents working in this repo.
 - **Cache / Queue**: Redis
 - **Storage**: Google Cloud Storage + local `./data/` volume
 - **AI/ML**: Google Gemini API, Google ADK, vector embeddings
-- **Auth**: JWT + OAuth2 (Google, Facebook, Twitter/X)
+- **Auth & Security**: `HS384` HMAC JWTs (`HS256`/`HS384`/`HS512` rotation agility) + OAuth2 (Google, Facebook, Twitter/X) + Native iOS OIDC (Apple, Google) + Multi-Client Attestation (Apple App Attest, Cloudflare Turnstile, `X-Kitabim-CLI-Key`) + Post-Quantum TLS 1.3 (`X25519MLKEM768` on OpenSSL 3.5+)
 
 ## Key Domains
 1. **OCR Pipeline**: PDF → OCR → Chunking → Embedding → Word Index
@@ -51,7 +51,11 @@ This file provides guidance for automated agents working in this repo.
 - **CRITICAL PRODUCTION RULE**: Use the automated deployment script for all production releases. This ensures the correct architecture (linux/amd64), registry tagging, and VM sync.
 - Run: `./deploy/gcp/scripts/deploy.sh [IMAGE_TAG]` from the repository root.
 - The script handles building, pushing, and remote deployment commands.
-- GCP infra: Compute Engine VM + Cloud Storage + Nginx reverse proxy (`deploy/gcp/nginx/`) + **Cloud SQL for PostgreSQL** (external managed instance — not a container; reached via a private IP set in `DATABASE_URL`).
+- GCP infra: Compute Engine VM (`kitabim-prod`, `us-south1-c`) + Cloud Storage (`us-south1`) + Nginx reverse proxy (`nginx:1.28-alpine`, OpenSSL 3.5+ with hybrid `X25519MLKEM768` post-quantum TLS 1.3 in `deploy/gcp/nginx/`) + **Cloud SQL for PostgreSQL 17** (`ENCRYPTED_ONLY` external managed instance reached over private IP `10.158.0.5` with `DB_SSL_MODE=verify-ca` and `/etc/cloudsql/server-ca.pem`).
+- **GCP Zero-Trust & PQC Posture**:
+  - `Dockerfile.backend` and `Dockerfile.worker` pin `python:3.13-slim-trixie` (enforcing OpenSSL >= 3.5 at build time for outbound `X25519MLKEM768` TLS 1.3).
+  - Production `backend` and `worker` authenticate to GCS keylessly via the GCE VM's attached IAM Service Account (`ai-kitabim-prod-sa`, GCE Metadata Server) — never re-add static `/etc/gcs/key.json` mounts to `deploy/gcp/docker-compose.yml`.
+  - Production SSH port `22` (`allow-ssh-internal`) is restricted strictly to Google Identity-Aware Proxy (`35.235.240.0/20`); all `gcloud compute ssh` / `scp` calls to `kitabim-prod` MUST pass `--tunnel-through-iap`.
 - **DATA SAFETY RULES**:
   1. Never run `docker system prune --volumes` or any prune flag that deletes persistent storage volumes in production or local environments.
   2. Never stop or remove stateful database containers (`neo4j`, `redis`) during routine application code deployments. PostgreSQL is Cloud SQL in production, not a container, so it has no container lifecycle to protect — the equivalent risk there is an accidental Cloud SQL instance stop/delete.

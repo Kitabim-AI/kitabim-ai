@@ -1,12 +1,12 @@
-# Spellcheck, Auto-Correct & LLM Spell Correction — Design
+# Spellcheck, Auto-Correct & Per-Book OCR Auto-Healing — Design
 
 See also: [WORKER_DESIGN.md](WORKER_DESIGN.md) for the full pipeline overview and [BOOK_PROCESSING_DIAGRAM.md](BOOK_PROCESSING_DIAGRAM.md) for the cross-stage diagram this stage's Data Flow is scoped from. Prior stages: [OCR_DESIGN.md](OCR_DESIGN.md), [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md), [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md). Next stage: [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md).
 
-This doc covers **three** distinct text-quality mechanisms that all end up writing `pages.text`, in order of introduction:
+This doc covers **three** cooperating text-quality mechanisms that validate or heal `pages.text`:
 
-1. **Dictionary-based spellcheck** (`SpellCheckScanner`/`SpellCheckJob`) — automatic, pipeline-scanner-driven, detects unknown words.
-2. **Auto-correct** (`AutoCorrectScanner`/`AutoCorrectJob`) — automatic, batch-applies admin-curated corrections to spellcheck's findings.
-3. **LLM spell correction** (`llm_spell_check_job` / `batch_llm_spell_check_service`) — **on-demand, admin-triggered only**, added later (migrations 090/091) to catch context-dependent real-word errors the first two structurally cannot. See [LLM Spell Correction](#llm-spell-correction-on-demand-layer) below.
+1. **Lexicon + morphological spellcheck** (`SpellCheckScanner` / `SpellCheckJob` / `uyghur_morphology.py`) — automatic, pipeline-scanner-driven; validates words against the `words` lexicon plus recursive Modern Uyghur *Imla* suffix stripping/reinflection, and records unknown words with valid OCR confusion candidates.
+2. **Scheduled rule auto-correct** (`AutoCorrectScanner` / `AutoCorrectJob`) — automatic, batch-applies active `auto_correct_rules` to open `page_spell_issues` and resets modified pages for re-chunking/re-embedding.
+3. **On-demand per-book OCR auto-healing** (`book_auto_correct_job` / `ocr_auto_heal_service.py`, `POST /api/books/{book_id}/auto-correct`) — editor/admin-triggered high-precision per-book healer combining active `AutoCorrectRule`s, a conservative 32-letter 1-edit lexicon uniqueness veto, and honorific proper-name protection (replacing the retired migration-090/091 LLM spell-correction pass dropped in migration `102_drop_llm_spell_check_and_history_staging.sql`). See [Per-Book OCR Auto-Healing](#per-book-ocr-auto-healing-on-demand-layer) below.
 
 ## Overview
 
@@ -18,8 +18,8 @@ Spellcheck and auto-correct are two cooperating stages that form an independent 
 - **Auto-correct is the batch mechanism that both rewrites text for open issues and re-opens chunking/embedding.** `apply_auto_corrections_to_page` (`auto_correct_service.py`) finds a page's open/processing `page_spell_issues` that match an active `auto_correct_rules` entry, rewrites `page.text` end-to-start (to preserve character offsets), marks those issues `corrected`, and sets `chunking_milestone = 'idle'`, `embedding_milestone = 'idle'`, `is_indexed = false` on the page — this is exactly why `ChunkingScanner`/`EmbeddingScanner` do **not** exclude `book.status = 'ready'` books (see [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md#overview) / [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md#overview)): a `ready` book's page can be silently reopened for re-chunking/re-embedding by auto-correct at any time.
 - **Spellcheck's exhaustion never affects `book.status`.** `PipelineDriver` (`services/worker/scanners/pipeline_driver.py`) computes book-ready/book-error purely from `ocr_milestone`/`chunking_milestone`/`embedding_milestone` (its `terminal_case`/`success_case`/`failed_case` SQL expressions never reference `spell_check_milestone`). `spell_check_milestone` is, however, included in `PipelineDriver`'s separate Reset step: a page with `spell_check_milestone` in `('failed', 'error')` and `retry_count < ocr_max_retry_count` is reset to `idle` (same shared `retry_count` counter and the same `~Book.status.in_(('ready','error'))` reset-eligibility gate used for OCR/chunking/embedding) — so spellcheck does get automatic retries, it just never determines whether the book itself is ready or errored.
 - **`auto_correct_rules` also feeds the OCR prompt, independent of the auto-correct pipeline described here.** `AutoCorrectRulesRepository.get_frequent_corrections_block()` formats all active rules into the `{frequent_corrections}` placeholder of `OCR_PROMPT` (`ocr_service.py`), cached under `cache_config.KEY_OCR_FREQUENT_CORRECTIONS` and invalidated by every rule create/update/delete. This is a second, independent consumer of the same rules table — not part of the spellcheck/auto-correct job flow — see [OCR_DESIGN.md](OCR_DESIGN.md).
-- **LLM spell correction is a third, fully independent layer — not a rename or successor of the above.** Added in migrations `090`/`091` (2026-09-08), it runs neither before nor after the dictionary-based stages, is never dispatched by a scanner, and does not read or write `spell_check_milestone`, `page_spell_issues`, or `auto_correct_rules` at all. It has its own status column (`pages.llm_spell_check_status`) and is never triggered automatically: an admin runs it per-book (corrections auto-applied), or an editor runs it per-page from page edit mode as a non-persisting preview — changed words are highlighted and the editor saves or discards the page. It exists to catch **context-dependent real-word errors** — a valid Uyghur word substituted for a different valid word that breaks the sentence's meaning — which the dictionary-based `find_unknown_words` check structurally cannot catch (both words are "known"). See [LLM Spell Correction](#llm-spell-correction-on-demand-layer) for the full design.
-- **The three layers are uncoordinated and can race.** All three write `page.text` and none locks against the others: `run_spell_check_for_page`'s inline rule pass, `apply_auto_corrections_to_page`, and the LLM job's text overwrite can all touch the same page's text with no mutual exclusion. This was an accepted, low-probability trade-off for the LLM layer specifically (each of the three is triggered independently — automatically for the first two, manually for the third).
+- **Morphology-aware lexicon validation dramatically reduces agglutinative false positives.** In addition to exact `words`-table lookup, `spell_check_service.py` invokes `uyghur_morphology.is_word_verified_by_lexicon` — a strip-and-reinflect Modern Uyghur morphological analyzer covering nominal, verbal (converbs, finite/evidential tenses, participles, verbal nouns, velar devoicing), copula, and pronoun paradigms — so valid inflected Uyghur forms whose bare stem exists in `words` are accepted without inflating `page_spell_issues`.
+- **Per-book OCR auto-healing (`book_auto_correct_job`) provides safe, deterministic whole-book cleanup.** Triggered via `POST /api/books/{book_id}/auto-correct` (`require_editor`), `UyghurOcrAutoHealer` (`ocr_auto_heal_service.py`) sweeps all pages of a book, applies active `AutoCorrectRule`s plus conservative 1-edit lexicon repairs (vetoing any token that has more than one valid 1-edit lexicon neighbor or sits adjacent to an honorific/proper name), logs line-level changes to `pipeline_events`, and resets modified pages' `chunking_milestone`/`embedding_milestone` to `idle` (benefiting from `chunks.text_hash` vector carry-over on unchanged chunks). (An earlier migration-090/091 generative Gemini page-rewrite pass was retired in migration `102_drop_llm_spell_check_and_history_staging.sql`; optical dot/visual-family tie-breaking now runs on physical line crops in the standalone `clients/kitabim-ocr` client via Pütük ONNX + `gemini-decision-2`.)
 - **"Dictionary" is two different tables — a naming trap worth calling out.** The table spellcheck actually checks for "is this word known" is `words` (SQLAlchemy model `Word`, `unnest(...) NOT EXISTS (SELECT 1 FROM words WHERE word = w)` in `spell_check_service.find_unknown_words`). The `dictionary` table (model `Dictionary`, columns `word`/`definition`/`audio`) is an unrelated word-definitions table used only by `DictionaryRepository`/`dictionary_router.py` for RAG/UI lookups — it plays no role in spellcheck's unknown-word detection. Migration `058_rename_dictionary_to_words_and_create_new_dictionary.sql` is the origin of this split: it renamed the original spellcheck word list from `dictionary` to `words`, then created a brand-new `dictionary` table for definitions. The spell-check editor UI's "add to dictionary" action (`is_dictionary_addition` in `POST /{book_id}/pages/{page_num}/spell-check/apply`) inserts into `words`, not `dictionary`, despite the name. One exception to "`dictionary_router.py` plays no role in spellcheck": `GET /api/dictionary/check-spelling` (`DictionaryRepository.check_word_spelling`) queries the `words` table directly — it's a public word-known/suggestions lookup for the home search box's "Spell Check" tab and the `check_word_spelling` chat tool, not part of the page-scanning pipeline described in this doc, but it does share the `words` table.
 
 ## Feature Flags
@@ -28,7 +28,6 @@ Spellcheck and auto-correct are two cooperating stages that form an independent 
 |---|---|---|
 | `spell_check_enabled` (`system_configs`) | `"true"` — present as a seed row in `seed_system_configs()` (`packages/backend-core/app/db/seeds.py`), which runs on every backend/worker startup and inserts the row whenever it's absent; also present in the `001_initial_baseline.sql` data dump. The code-level fallback passed to `config_repo.get_value("spell_check_enabled", "false")` in both `spell_check_scanner.py` and `chunking_scanner.py`/`event_dispatcher.py` is `"false"`, but that path is only reached if the row was never seeded. | `SpellCheckScanner` — returns immediately if not `"true"`. Also read by `ChunkingScanner`/`EventDispatcher` to decide whether to add the `spell_check_milestone` eligibility gate (see Overview). |
 | `auto_correct_enabled` (`system_configs`) | `"true"` — present as a data row in `001_initial_baseline.sql` (`auto_correct_enabled true Enable automatic spell check corrections`), but **not** one of the keys `seed_system_configs()` re-inserts on startup. The code fallback in `auto_correct_scanner.py` (`config_repo.get_value("auto_correct_enabled", "false")`) is `"false"`. In any environment seeded from the baseline migration the effective default is enabled; an environment where that row was deleted and never restored would have auto-correct silently off. | `AutoCorrectScanner` — returns immediately (before even querying for candidate pages) if not `"true"`. |
-| `llm_spell_check_batch_enabled` (`system_configs`) | `"false"` — opt-in, seeded by both migration `091` (`INSERT ... ON CONFLICT DO NOTHING`) and `seed_system_configs()`'s `defaults` list (dual-seed convention). | `POST /{book_id}/reprocess/llm-spell-check` — when `"true"`, the per-book trigger submits a Gemini Batch API job (`submit_batch_llm_spell_check`) instead of enqueuing the live worker job. Ignored by the edit-mode preview endpoint, which always calls Gemini synchronously. Also gates `batch_llm_spell_check_poller_scanner`, which returns immediately if not `"true"`. |
 
 ## Schema
 
@@ -45,8 +44,6 @@ Spellcheck and auto-correct are two cooperating stages that form an independent 
 | `worker_id` / `claimed_at` | `varchar(255)` / `timestamptz`, nullable | Set by `SpellCheckScanner` at claim time (`spell_check_milestone → in_progress`), overwritten by `SpellCheckJob` with the executing worker's ID once it starts. |
 | `pipeline_step` | `varchar(20)`, nullable | Set to `"spell_check"` on the owning `Book` by `SpellCheckScanner` when it claims pages for that book; reset to `"ready"` by `SpellCheckJob` once the book has no more `idle`/`in_progress` spell-check pages. |
 | `milestone` | `varchar(20)`, nullable | Legacy pre-v2 pipeline column. No current job (`ocr_job.py`, `chunking_job.py`, `embedding_job.py`, `spell_check_job.py`) ever sets this to `"succeeded"` — the only writer left is `stale_watchdog_scanner.py`'s legacy `in_progress → idle` reset. Two of this stage's own endpoints (`POST /{book_id}/spell-check/trigger` and `POST /{book_id}/pages/{page_num}/spell-check/trigger`) still gate on `Page.milestone == 'succeeded'`; see API Endpoints for the practical consequence. |
-| `llm_spell_check_status` | `varchar(20)`, default `"idle"`, **not nullable** (`migration 090`) | `idle \| in_progress \| succeeded \| failed`. Belongs to the independent LLM spell correction layer (see [LLM Spell Correction](#llm-spell-correction-on-demand-layer)) — set to `in_progress` by the two trigger endpoints, to `succeeded`/`failed` by `PagesRepository.set_llm_spell_check_status` from `llm_spell_check_job`/the batch poller. Unlike `spell_check_milestone`, this column is `NOT NULL` at the schema level and is never read by `PipelineDriver`, `ChunkingScanner`, or any scanner. |
-| `llm_spell_check_at` | `timestamptz`, nullable (`migration 090`) | Set by `set_llm_spell_check_status` only when the status transitions to a terminal value (`succeeded`/`failed`) — not on the `in_progress` transition. Displayed in the admin/reader UI. |
 
 ### `books` table (columns this stage reads/writes)
 
@@ -91,24 +88,6 @@ Spellcheck and auto-correct are two cooperating stages that form an independent 
 | `created_at` / `updated_at` | `timestamptz` | Row bookkeeping; `updated_at` has `onupdate=func.now()`. |
 | `created_by` | `varchar(36)`, FK → `users.id` (`ondelete=SET NULL`), nullable | The editor/admin who created the rule (via API or via an "is_auto_correction" spell-check apply). |
 
-### `batch_llm_spell_check_jobs` table (LLM spell correction batch path only — migration `091`)
-
-| Column | Type | Description |
-|---|---|---|
-| `id` | `integer`, PK | Autoincrement. |
-| `gemini_batch_id` | `varchar(255)`, unique, not null | The Gemini Batch API job name (`client.batches.create(...).name`), e.g. `batches/...`. Polled by `batch_llm_spell_check_poller_scanner`. |
-| `book_id` | `varchar(64)`, FK → `books.id` (`ondelete=CASCADE`), indexed, not null | Owning book. |
-| `page_ids` | `integer[]`, not null | Exactly which pages this batch job covers — same convention as `batch_ocr_jobs`/`batch_embedding_jobs`/`batch_history_extraction_jobs`. |
-| `status` | `varchar(20)`, default `"submitting"` | `submitting \| running \| succeeded \| failed` (app-level values, no DB `CHECK`). Set to `running` once the poller observes a Gemini `RUNNING` state; `succeeded`/`failed` are terminal, set by the poller. |
-| `gcs_input_uri` / `gcs_output_uri` | `text`, nullable | Audit copy of the submitted JSONL (`gcs_input_uri`, written at submit time) and, when available, the batch's GCS output location (`gcs_output_uri`, written at completion). |
-| `total_batches` | `integer`, default `1` | Reserved for splitting one book's pages across multiple Gemini Batch files; unused in v1 — a single book's page-text volume fits in one file. |
-| `model_name` | `varchar(100)`, nullable | The `gemini_llm_spell_check_model` value in effect at submission time, snapshotted onto the job row. |
-| `error` | `text`, nullable | Set to `"Gemini Batch job ended with state {STATE}"` on a `FAILED`/`CANCELLED`/`EXPIRED` terminal state. |
-| `submitted_at` / `completed_at` | `timestamptz`, nullable | Set at submission and at terminal-state observation, respectively. |
-| `created_at` / `updated_at` | `timestamptz` | Row bookkeeping. |
-
-Two `system_configs` rows are also seeded by migration `091` (and mirrored in `seed_system_configs()`'s `defaults` list): `llm_spell_check_batch_enabled` (`"false"`) and `gemini_llm_spell_check_model` (`"gemini-3.1-flash-lite"`) — see Feature Flags and Configuration Reference.
-
 ## Architecture
 
 | File | Purpose |
@@ -126,15 +105,14 @@ Two `system_configs` rows are also seeded by migration `091` (and mirrored in `s
 | `services/backend/api/endpoints/dictionary_router.py` | Read-only search/list/stats over the `dictionary` (definitions) table — unrelated to spellcheck's own `words` table; see Overview. |
 | `services/worker/scanners/stale_watchdog_scanner.py` | Resets pages stuck `spell_check_milestone = 'in_progress'` back to `idle` (heartbeat-aware, same as OCR/chunking/embedding). |
 | `services/worker/scanners/pipeline_driver.py` | Resets `spell_check_milestone` `failed → idle` when `retry_count < ocr_max_retry_count` (same shared budget as the mandatory steps); never includes `spell_check_milestone` in its book-ready/book-error computation. |
-| `services/backend/api/endpoints/books_router.py` | Hosts `POST /{book_id}/reprocess/spell-check` (dictionary-based) and, separately, the two LLM spell correction trigger endpoints — see [LLM Spell Correction](#llm-spell-correction-on-demand-layer). |
-| `packages/backend-core/app/services/llm_spell_check_service.py` | LLM spell correction's shared core (live path): `build_correction_prompt`, `correct_page_text` (one `generate_content` call via `build_text_llm`), `_validate_correction` (guardrail, also imported by the batch service). |
-| `services/worker/jobs/llm_spell_check_job.py` | `llm_spell_check_job` — the live-path worker job; per-page session, semaphore-bounded, no scanner/claiming involved (`page_ids` passed in directly by the triggering endpoint). |
-| `packages/backend-core/app/services/batch_llm_spell_check_service.py` | `submit_batch_llm_spell_check` (JSONL build + GCS/Gemini Files upload + `batches.create`) and `poll_and_process_batch_llm_spell_check_jobs` (polling + result ingestion), both used by the batch path. |
-| `services/worker/scanners/batch_llm_spell_check_poller_scanner.py` | `run_batch_llm_spell_check_poller_scanner` — thin flag-gated cron wrapper around `poll_and_process_batch_llm_spell_check_jobs`. |
+| `services/backend/api/endpoints/books_router.py` | Hosts `POST /{book_id}/reprocess/spell-check` (re-queues dictionary/morphological spellcheck) and `POST /{book_id}/auto-correct` (enqueues `book_auto_correct_job`). |
+| `packages/backend-core/app/services/uyghur_morphology.py` | Recursive Modern Uyghur strip-and-reinflect morphological analyzer (`analyze_uyghur_word`, `is_word_verified_by_lexicon`, `extract_verified_lemmas`) backing unknown-word filtering and BM25 lemmatization. |
+| `packages/backend-core/app/services/ocr_auto_heal_service.py` | `UyghurOcrAutoHealer` / `auto_heal_book_pages` — per-book high-precision Uyghur OCR auto-healer combining active `AutoCorrectRule`s, 32-letter 1-edit lexicon uniqueness veto, honorific proper-name protection, and `PipelineEvent` audit logging. |
+| `services/worker/jobs/book_auto_correct_job.py` | `book_auto_correct_job` — on-demand ARQ job running `auto_heal_book_pages` across a book and resetting modified pages for re-chunking/re-embedding. |
 
 ## Data Flow
 
-This diagram covers the two **automatic** stages only (dictionary-based spellcheck and auto-correct). The LLM spell correction layer is admin-triggered, not scanner-driven, and has its own diagram — see [LLM Spell Correction](#llm-spell-correction-on-demand-layer).
+This diagram covers the two **automatic** stages (lexicon + morphological spellcheck and scheduled rule auto-correct). The on-demand per-book OCR auto-healer is triggered via `POST /api/books/{book_id}/auto-correct` — see [Per-Book OCR Auto-Healing](#per-book-ocr-auto-healing-on-demand-layer).
 
 ```mermaid
 flowchart TD
@@ -392,11 +370,7 @@ Unlike `EXHAUSTED` in the OCR/chunking/embedding state machines, `SC_TERMINAL` i
 | `apply_auto_corrections_to_page` raises inside `AutoCorrectJob` | Emits `auto_correct_failed` (duration_ms, error) and commits that event — but **no page milestone is set to `failed`**; the page's `page_spell_issues` rows remain `status='processing'` (not reverted to `open`) until `cleanup_stale_auto_corrections`'s 15-minute stale-claim sweep reverts them on `AutoCorrectScanner`'s next invocation. |
 | `AutoCorrectScanner` finds candidate issues but zero active `auto_correct_rules` at job-start time (race: rules deactivated between `find_pages_with_auto_correctable_issues`'s claim and `AutoCorrectJob`'s rule fetch) | `AutoCorrectJob` logs a warning and returns immediately — the claimed `page_spell_issues` stay `status='processing'` until the stale-claim sweep reverts them. |
 | `POST /{book_id}/spell-check/trigger` or `POST /{book_id}/pages/{page_num}/spell-check/trigger` | Both gate on the legacy `Page.milestone` column (`== PAGE_MILESTONE_SUCCEEDED`), which no current pipeline job writes (see Schema). In practice this means both endpoints return their "no OCR-complete pages" / "Page has not completed OCR/embedding pipeline yet" `400` for pages processed under the current decoupled pipeline, regardless of actual `ocr_milestone`/`embedding_milestone` state — a page would need `Page.milestone` to have been set to `"succeeded"` by pre-v2 code for either endpoint to succeed. `POST /{book_id}/reprocess/spell-check`, which gates on nothing but book existence and resets `spell_check_milestone` directly, is unaffected by this and is the working way to re-queue spellcheck today. |
-| `correct_page_text` (LLM live path) raises (Gemini timeout/rate-limit/API error, or `_validate_correction`'s guardrail rejecting empty/wildly-length-deviated output) | Caught per-page in `llm_spell_check_job`; page's `llm_spell_check_status` set to `failed` (`llm_spell_check_at` recorded), logged via `log_json` (WARNING). No automatic retry, no `retry_count` bookkeeping — the admin re-triggers manually. A failing page does not block sibling pages in the same `asyncio.gather` batch. |
-| A batch-path result line fails `_validate_correction` or fails to parse (`poll_and_process_batch_llm_spell_check_jobs`) | That page is left out of `succeeded_page_ids`; after the loop, every `job.page_ids` entry not in that set is explicitly set to `llm_spell_check_status='failed'`. Parse/validation exceptions are caught per-line (`session.rollback()`), so one bad line doesn't stop the rest of the batch's lines from being applied. |
-| `POST /{book_id}/reprocess/llm-spell-check` fails to enqueue (live) or submit (batch: `client.batches.create`/file upload) | The endpoint rolls the affected page(s)' `llm_spell_check_status` back to `idle`, logs the error, and returns `500` (`t("errors.llm_spell_check_enqueue_failed")`) — mirrors `reprocess_graph`'s rollback pattern. |
-| Gemini Batch job reaches `FAILED`/`CANCELLED`/`EXPIRED` | `batch_llm_spell_check_poller_scanner`'s poll function sets the `BatchLlmSpellCheckJob.status='failed'` (with `error`, `completed_at`) and resets every page in `job.page_ids` to `llm_spell_check_status='failed'`, so the admin can re-trigger either path. No local timeout is enforced — the scanner relies entirely on Gemini's own terminal batch states. |
-| Edit-mode preview (`POST .../pages/{page_num}/llm-spell-check/preview`) fails | Guardrail (`_validate_correction`) rejects the output → `422` (`t("errors.llm_spell_check_invalid_output")`); Gemini call itself fails → `502` (`t("errors.llm_spell_check_enqueue_failed")`); empty request text → `400` (`t("errors.llm_spell_check_empty_text")`). Nothing is persisted in any case — the editor's textarea is left unchanged. The per-book trigger silently skips `in_progress` pages (no error) when building its `page_ids` list. |
+| `book_auto_correct_job` raises an exception mid-book | Caught and logged with structured `log_json`; `auto_heal_book_pages` commits per modified batch/book transaction cleanly so partial database state is never left corrupted. |
 
 ## Configuration Reference
 
@@ -411,9 +385,6 @@ Unlike `EXHAUSTED` in the OCR/chunking/embedding state machines, `SC_TERMINAL` i
 | `MAX_PARALLEL_AUTO_CORRECT` (env, `settings.max_parallel_auto_correct`) | `10` | `auto_correct_job` — concurrent `apply_auto_corrections_to_page` calls per job invocation. |
 | `cleanup_stale_auto_corrections`'s `timeout_minutes` | `15` (hardcoded Python default; not read from `system_configs` or env) | `auto_correct_scanner` — always called with no explicit argument, so this is a fixed, non-configurable timeout. |
 | `ocr_max_retry_count` (`system_configs`) | `10` (seeded/baseline; code fallback in `pipeline_driver.py` is `3`) | `PipelineDriver` — the same shared pipeline-level retry budget used by OCR/chunking/embedding also governs when a `spell_check_milestone='failed'` page is reset to `idle`. There is no spell-check-specific retry-count key. |
-| `llm_spell_check_batch_enabled` (`system_configs`) | `"false"` | `POST /{book_id}/reprocess/llm-spell-check` — see Feature Flags. |
-| `gemini_llm_spell_check_model` (`system_configs`) | `"gemini-3.1-flash-lite"` (seeded by migration `091` and `seed_system_configs()`) | `correct_page_text` (live path) and `submit_batch_llm_spell_check`/the batch poller (batch path) — single source of truth for the model used by both LLM spell correction paths; runtime-overridable from the system-configs admin panel, matching `gemini_ocr_model`/`gemini_embedding_model`'s pattern. Never hardcoded in either path. |
-| `MAX_PARALLEL_LLM_SPELL_CHECK` (env, `settings.max_parallel_llm_spell_check`) | `6` | `llm_spell_check_job` — concurrent `correct_page_text` (Gemini) calls per job invocation, bounding live-path API concurrency the same way `MAX_PARALLEL_SPELL_CHECK` bounds the dictionary-based job. Not used by the batch path (Gemini's Batch API manages its own concurrency). |
 
 ## API Endpoints
 
@@ -434,18 +405,15 @@ Unlike `EXHAUSTED` in the OCR/chunking/embedding state machines, `SC_TERMINAL` i
 | `PATCH /api/auto-correct-rules/{word}` | `Depends(require_editor)` | Partial update (`corrected_word`/`is_active`/`description`). Rejects `corrected_word == word`. Invalidates the cache. |
 | `DELETE /api/auto-correct-rules/{word}` | `Depends(require_editor)` | Deletes the rule. Invalidates the cache. |
 | `GET /api/dictionary/search`, `GET /api/dictionary/stats`, `GET /api/dictionary/letter-groups`, `GET /api/dictionary` | **None — no auth dependency at all** | Read-only search/stats/list over the `dictionary` (definitions/audio) table. Registered with no `Depends(require_editor)`/`Depends(get_current_user)` on any handler and no router-level `dependencies=[...]`, so these four endpoints are publicly reachable. As covered in Overview, this table is unrelated to spellcheck's own unknown-word detection (`words` table) — despite the name, `dictionary_router.py` has no role in the spellcheck/auto-correct pipeline described in this doc. |
-| `GET /api/dictionary/check-spelling` | **None — no auth dependency at all** | `DictionaryRepository.check_word_spelling` — is-known/suggestions lookup against the `words` table (not `dictionary`), for the home search box's "Spell Check" tab and the `check_word_spelling` chat tool. Also public, but unlike the four endpoints above, it does read the same `words` table this doc's pipeline uses for unknown-word detection. |
-| `POST /api/books/{book_id}/reprocess/llm-spell-check` | `Depends(require_admin)` (**ADMIN only** — not `require_editor`, unlike every other mutating endpoint in this doc) | Triggers LLM spell correction for every page on the book not currently `llm_spell_check_status='in_progress'`. Branches on `llm_spell_check_batch_enabled`: submits a Gemini Batch job (`submit_batch_llm_spell_check`) if `"true"`, otherwise bulk-sets pages `in_progress` and enqueues `llm_spell_check_job` directly via `redis_pool.enqueue_job` (`_job_id=f"llm_spell_check:book:{book_id}"`). Rolls affected pages back to `idle` and returns `500` on enqueue/submit failure. See [LLM Spell Correction](#llm-spell-correction-on-demand-layer). |
-| `POST /api/books/{book_id}/pages/{page_num}/llm-spell-check/preview` | `Depends(require_editor)` | Edit-mode preview: runs `correct_page_text` synchronously on the editor's current (possibly unsaved) text (body `{text}`, prev/next page text loaded as context) and returns `{corrected_text}`. **Writes nothing** — no page text, status, or spell-issue changes. The frontend highlights changed words in the editor; saving through `POST .../pages/{page_num}/update` with `llm_spell_checked: true` sets `llm_spell_check_status='succeeded'` and `llm_spell_check_at`, so a non-forced per-book run skips that page. |
+| `GET /api/dictionary/check-spelling` | **None — no auth dependency at all** | `DictionaryRepository.check_word_spelling` — is-known/suggestions lookup against the `words` table (not `dictionary`), for the home search box's "Spell Check" tab and the `check_word_spelling` chat tool. Note: `GET /api/dictionary/words-bundle` (the full lexicon download endpoint used by `clients/kitabim-ocr`) **does** require `Depends(require_editor)`. |
+| `POST /api/books/{book_id}/auto-correct` | `Depends(require_editor)` | Enqueues `book_auto_correct_job` (`_job_id=f"book_auto_correct:{book_id}"`) to run `UyghurOcrAutoHealer` across all pages of the book and reset modified pages for re-chunking/re-embedding. |
 
-Every mutating dictionary-based spellcheck/auto-correct-rules endpoint requires `require_editor` (ADMIN or EDITOR); only the read-only `dictionary`/`check-spelling` endpoints are unauthenticated. The per-book LLM spell correction trigger is the exception — it requires `require_admin` specifically, since one trigger costs a real Gemini call per page (same reasoning as `reprocess_graph`/`reprocess_summary`). The per-page edit-mode preview is `require_editor`, matching the page-save endpoint it sits beside.
+Every mutating spellcheck, auto-correct-rules, and per-book OCR auto-heal endpoint requires `require_editor` (ADMIN or EDITOR); `GET /api/dictionary/words-bundle` also requires `require_editor`, while the interactive read-only `dictionary`/`check-spelling` search endpoints are accessible to public readers (subject to `enforce_app_id` client attestation when `security_enforce_get_attestation=true`).
 
 ## Security Considerations
 
 - **Admin-writable content flows into an LLM prompt.** `auto_correct_rules` (editable via `POST`/`PATCH`/`DELETE /api/auto-correct-rules`, `require_editor`) feeds `AutoCorrectRulesRepository.get_frequent_corrections_block()`, which is interpolated into `OCR_PROMPT`'s `{frequent_corrections}` placeholder (see [OCR_DESIGN.md](OCR_DESIGN.md)) — an editor's rule text reaches a live Gemini Vision call on every subsequent OCR run, not just this stage's own auto-correct pass.
-- **Five `dictionary_router.py` endpoints are unauthenticated.** `GET /api/dictionary/search`, `/stats`, `/letter-groups`, the bare `/dictionary` listing, and `/dictionary/check-spelling` (see API Endpoints) carry no auth dependency at all and are publicly reachable. The first four only expose the read-only `dictionary` definitions table; `check-spelling` is the exception — it's a read-only lookup, but against spellcheck's own `words` table — none of the five have any access control.
-- **The per-book LLM spell correction trigger is gated tighter than the rest of this doc's mutating endpoints.** `POST .../reprocess/llm-spell-check` requires `require_admin`, not `require_editor` — a deliberate divergence, since one trigger fans out to a real (billed) Gemini call per page, same reasoning already applied to `reprocess_graph`/`reprocess_summary`. The per-page edit-mode preview (`POST .../pages/{page_num}/llm-spell-check/preview`) is `require_editor`: it is one Gemini call per click, and it never writes to the page — the editor must review and save.
-- **The LLM correction pass has a cheap output guardrail but no semantic/dictionary validation.** `_validate_correction` (`llm_spell_check_service.py`, shared by the live and batch paths) only rejects empty output or output whose length deviates >~30% from the original page — a defense against catastrophic model failures (truncation, garbling), not against a plausible-looking but wrong correction. On the per-book path, changed words are never checked against the `words` table before being written to `pages.text` (the per-page path is human-reviewed in edit mode before saving); this is an explicit v1 scope decision (see the design spec's Future Enhancements), not an oversight.
+- **Bulk lexicon export is gated behind `require_editor`.** While single-query `GET /api/dictionary/search` and `/dictionary/check-spelling` remain public for library readers, `GET /api/dictionary/words-bundle` requires an authenticated `editor`/`admin` (or named `X-Kitabim-CLI-Key`) to prevent unauthenticated bulk scraping of the curated Uyghur lexicon.
 
 ## Testing
 
@@ -462,140 +430,25 @@ Every mutating dictionary-based spellcheck/auto-correct-rules endpoint requires 
 - `services/worker/tests/scanners/chunking_scanner_test.py` and `services/worker/tests/scanners/event_dispatcher_test.py` — cover the *chunking-side* half of the cross-stage gate described in Overview: `test_chunking_scanner_requires_spell_check_done_when_enabled`, `test_chunking_scanner_omits_spell_check_filter_when_disabled`, `test_event_dispatcher_ocr_succeeded_does_not_trigger_chunking_when_spell_check_enabled`, `test_event_dispatcher_spell_check_done_triggers_chunking_when_enabled` (parametrized over `spell_check_succeeded`/`spell_check_failed`).
 - `services/backend/tests/api/endpoints/dictionary_router_test.py` — `test_check_spelling_known_word`, `test_check_spelling_unknown_word_returns_suggestions` (the `words`-table lookup path used by `check-spelling`), plus `test_delete_dictionary_entry`/`_not_found` (the one `require_admin`-gated route in this file, not one of the five unauthenticated endpoints in Security Considerations). Does not cover the four unauthenticated `dictionary`-table read endpoints (`search`/`stats`/`letter-groups`/bare listing) with HTTP-client tests.
 - No dedicated test file was found for `auto_correct_rules_router.py`, or for `books_router.py`'s `/reprocess/spell-check` route specifically (`books_router_test.py` references `spell_check_milestone` only as fixture data, not as a test of the reprocess endpoint itself).
-- `packages/backend-core/tests/app/services/llm_spell_check_service_test.py` — `build_correction_prompt` includes/delimits prev/next context and tolerates missing context; `_validate_correction` rejects empty/whitespace-only output and large length deviations, accepts small ones; `correct_page_text` reads the model id from `SystemConfigsRepository` (not hardcoded) and raises on empty model output.
-- `packages/backend-core/tests/app/services/batch_llm_spell_check_service_test.py` — `submit_batch_llm_spell_check` builds correct `custom_id`→`page_id` JSONL lines and creates the `BatchLlmSpellCheckJob` row; `poll_and_process_batch_llm_spell_check_jobs` applies corrections and commits per page on a `SUCCEEDED` batch, and resets all of a job's pages to `failed` on a `FAILED` batch.
-- `services/worker/tests/jobs/llm_spell_check_job_test.py` — status transitions `succeeded`/`failed`; a failing page doesn't block sibling pages in the same `asyncio.gather` batch; concurrency bounded by `settings.max_parallel_llm_spell_check`.
-- `services/worker/tests/scanners/batch_llm_spell_check_poller_scanner_test.py` — no-op when `llm_spell_check_batch_enabled` is off; delegates to `poll_and_process_batch_llm_spell_check_jobs` otherwise.
-- `services/backend/tests/api/endpoints/books_router_test.py` — `test_reprocess_llm_spell_check_live_path_enqueues_job`, `test_reprocess_llm_spell_check_batch_path_submits_batch`, `test_reprocess_llm_spell_check_book_not_found`, the `test_preview_llm_spell_check_*` tests (returns corrected text with no DB writes, neighbor-page context, 400/404/422/502, `require_editor` dependency), and `test_update_page_text_marks_llm_checked_when_flag_true` / `test_update_page_text_leaves_llm_status_without_flag`.
-- `packages/backend-core/tests/app/db/books_repository_test.py` — `test_get_with_page_stats_ready_book_does_not_assume_llm_spell_check_done` / `test_get_batch_stats_llm_spell_check_never_assumed_done_for_ready_books`: confirm the `llm_spell_check` `{done, failed, active}` stats are always computed by scanning `pages` and are **not** short-circuited to 100% for `status='ready'` books, unlike every other step's stats.
-- Frontend: `apps/frontend/src/tests/components/reader/PageItem.test.tsx`, `.../admin/AdminView.test.tsx`, `.../hooks/useBookActions.test.tsx`, `.../services/persistenceService.test.ts` cover the edit-mode AI check button (text replacement, changed-word highlights, no-changes/error messages, `onSave(llmSpellChecked)`), the three-state book-row icon, and the `PersistenceService`/`useBookActions` wiring; `.../hooks/useLlmSpellCheckPreview.test.tsx` covers the preview hook (snapshot, error, abort-on-reset) and `.../utils/wordDiff.test.ts` the word-level diff.
+- `packages/backend-core/tests/app/services/uyghur_morphology_test.py` and `ocr_auto_heal_service_test.py` — cover recursive Uyghur morphological analysis/lemmatization, 32-letter 1-edit lexicon uniqueness vetoes, honorific proper-name protection, and `auto_heal_book_pages` downstream chunking/embedding resets.
+- `services/worker/tests/jobs/book_auto_correct_job_test.py` — covers `book_auto_correct_job` execution and milestone updates.
 
-## LLM Spell Correction (On-Demand Layer)
+## Per-Book OCR Auto-Healing (On-Demand Layer)
 
-Added in migrations `090`/`091` (2026-09-08; design spec: `docs/superpowers/specs/2026-09-05-llm-spell-correction-design.md`, implementation plan: `docs/superpowers/plans/2026-09-08-llm-spell-correction-implementation.md`). This is **not a pipeline stage** — it writes no `PipelineEvent` rows, is absent from `PIPELINE_ORDER`/`PAGE_MILESTONE_ATTR_BY_STEP` in `app/core/pipeline.py`, never touches `retry_count`, and is invoked only by an explicit user action (admin per-book trigger, or editor per-page preview in edit mode), never by a scanner. Its schema (`pages.llm_spell_check_status`/`llm_spell_check_at`, `batch_llm_spell_check_jobs`) is documented above under Schema; its files are listed above under Architecture.
+Triggered via `POST /api/books/{book_id}/auto-correct` (`require_editor`), `book_auto_correct_job` invokes `auto_heal_book_pages` (`packages/backend-core/app/services/ocr_auto_heal_service.py`) to deterministically heal high-confidence OCR typos across an entire book without generative LLM hallucination risk:
 
-**Why it exists:** the dictionary-based stage's `find_unknown_words` can only flag a token that isn't a real word at all. It structurally cannot catch a context-dependent real-word error — an OCR or typing mistake that happens to produce a *different, valid* Uyghur word that breaks the sentence's meaning. Judging that requires reading the surrounding sentence, which is exactly what `LLM_SPELL_CHECK_PROMPT` (`app/core/prompts.py`) asks Gemini to do: correct only context-dependent word substitutions, leave everything else (including genuine misspellings — the dictionary stage's job) untouched, and return the full corrected page text with no commentary/wrapper. The prompt is given the target page plus its immediate previous/next page text as read-only context.
+1. **Active Rule Application**: Applies all active `AutoCorrectRule` entries respecting Uyghur character boundaries.
+2. **Conservative 1-Edit Lexicon Uniqueness Veto**: For remaining out-of-vocabulary tokens (rejected by both exact `words` lookup and `uyghur_morphology.py`), generates 1-edit candidates across the 32-letter Uyghur Arabic alphabet and auto-repairs **only** when a single unique verified lexicon candidate exists.
+3. **Proper-Name & Structural Guards**: Skips capitalized/honorific-adjacent proper names (`NamesDictionary` + honorific context cues), numerals, non-Uyghur script spans, and table formatting.
+4. **Auditability & Downstream Propagation**: Emits structured `PipelineEvent` audit entries recording per-page replacement counts and resets `chunking_milestone = 'idle'`, `embedding_milestone = 'idle'`, `is_indexed = False` on every modified page (`ChunkingService`'s `text_hash` carry-over re-embeds only the specific chunks whose text actually changed).
 
-**Live vs. batch — two paths, one shared core.** `build_correction_prompt`/`correct_page_text`/`_validate_correction` (`llm_spell_check_service.py`) are shared by both:
-- **Live path**: `llm_spell_check_job` makes one `correct_page_text` call per page (via `build_text_llm`, so it goes through the shared circuit breaker/rate limiter — not a raw `genai.Client` call), bounded by `asyncio.Semaphore(settings.max_parallel_llm_spell_check)`. The per-page edit-mode preview calls `correct_page_text` directly from the endpoint instead (no job, no status change). The job is used for the per-book trigger when `llm_spell_check_batch_enabled` is `false` (the default).
-- **Batch path**: `submit_batch_llm_spell_check` builds one JSONL request per page (`custom_id` = page id) via the same `build_correction_prompt`, uploads it to GCS (audit copy) and the Gemini Files API, and submits a Gemini Batch API job — mirroring `batch_history_extraction_service.py`. `batch_llm_spell_check_poller_scanner` (cron, same ~1-minute cadence as the other batch pollers, flag-gated) calls `poll_and_process_batch_llm_spell_check_jobs`, which applies each completed result to `pages.text` and **commits per page** (not once at the end), so a mid-loop scanner-tick eviction can't roll back already-applied corrections. Only ever used for the per-book trigger, and only when the flag is `true` — the per-page edit-mode preview ignores the flag.
-
-### Data Flow
-
-```mermaid
-flowchart TD
-    subgraph LLMTrigger ["Admin-triggered (per-book) — no scanner, no automatic dispatch"]
-        ADMIN_BOOK(["Admin: per-book trigger<br/>POST .../reprocess/llm-spell-check"])
-        FLAG_CHECK{"llm_spell_check_batch_enabled?"}
-    end
-
-    subgraph EditPreview ["Editor, page edit mode (per-page) — nothing persisted until Save"]
-        EDIT_PREVIEW(["Editor: AI check<br/>POST .../pages/{n}/llm-spell-check/preview<br/>body = current textarea text"])
-        PREVIEW_RUN["correct_page_text (sync, in the endpoint)<br/>+ _validate_correction"]
-        PREVIEW_UI["textarea = corrected text;<br/>changed words highlighted"]
-        PREVIEW_SAVE["Save: POST .../pages/{n}/update<br/>llm_spell_checked=true →<br/>llm_spell_check_status = succeeded"]
-        PREVIEW_CANCEL(["Cancel: discarded"])
-    end
-
-    subgraph LiveLLM ["Live path"]
-        LIVE_SET["pages.llm_spell_check_status = in_progress"]
-        LIVE_ENQ["enqueue llm_spell_check_job(page_ids)"]
-        LIVE_RUN["llm_spell_check_job:<br/>semaphore(max_parallel_llm_spell_check)<br/>correct_page_text per page (build_text_llm)"]
-        LIVE_VALIDATE{"_validate_correction:<br/>non-empty, length within ~30%?"}
-        LIVE_OK["page.text = corrected<br/>llm_spell_check_status = succeeded<br/>llm_spell_check_at = now"]
-        LIVE_FAIL["llm_spell_check_status = failed<br/>(no retry_count, no auto-retry)"]
-    end
-
-    subgraph BatchLLM ["Batch path (per-book only)"]
-        BATCH_SUBMIT["submit_batch_llm_spell_check:<br/>build JSONL (1 req/page),<br/>upload to GCS + Gemini Files,<br/>batches.create"]
-        BATCH_JOB[("batch_llm_spell_check_jobs<br/>status=submitting")]
-        BATCH_SET["pages.llm_spell_check_status = in_progress"]
-        BATCH_POLL["batch_llm_spell_check_poller_scanner<br/>(cron, flag-gated):<br/>poll_and_process_batch_llm_spell_check_jobs"]
-        BATCH_STATE{"Gemini batch state?"}
-        BATCH_APPLY["Per result line:<br/>_validate_correction, page.text = corrected,<br/>llm_spell_check_status = succeeded<br/>(commit per page)"]
-        BATCH_TERM_FAIL["job.status = failed;<br/>all job.page_ids -> llm_spell_check_status = failed"]
-    end
-
-    EDIT_PREVIEW --> PREVIEW_RUN --> PREVIEW_UI
-    PREVIEW_UI -- Save --> PREVIEW_SAVE
-    PREVIEW_UI -- Cancel --> PREVIEW_CANCEL
-    ADMIN_BOOK --> FLAG_CHECK
-    FLAG_CHECK -- "false (default)" --> LIVE_SET
-    FLAG_CHECK -- "true" --> BATCH_SET
-
-    LIVE_SET --> LIVE_ENQ --> LIVE_RUN --> LIVE_VALIDATE
-    LIVE_VALIDATE -- "pass" --> LIVE_OK
-    LIVE_VALIDATE -- "fail / exception" --> LIVE_FAIL
-
-    BATCH_SET --> BATCH_SUBMIT --> BATCH_JOB
-    BATCH_JOB --> BATCH_POLL --> BATCH_STATE
-    BATCH_STATE -- SUCCEEDED --> BATCH_APPLY
-    BATCH_STATE -- "FAILED / CANCELLED / EXPIRED" --> BATCH_TERM_FAIL
-    BATCH_STATE -- "RUNNING (poll again next tick)" --> BATCH_POLL
-
-    LIVE_OK -.->|"no chunking/embedding reset —<br/>see Known Limitations"| NOPROP(["chunking_milestone/embedding_milestone<br/>UNCHANGED"])
-    BATCH_APPLY -.->|"same — no propagation"| NOPROP
-
-    classDef idle fill:#e9edc9,stroke:#606c38
-    classDef active fill:#fff3cd,stroke:#856404
-    classDef done fill:#d4f1f4,stroke:#189ab4
-    classDef fail fill:#ffcccb,stroke:#d32f2f
-
-    class ADMIN_BOOK,FLAG_CHECK,EDIT_PREVIEW,PREVIEW_CANCEL idle
-    class PREVIEW_RUN,PREVIEW_UI active
-    class PREVIEW_SAVE done
-    class LIVE_SET,LIVE_ENQ,LIVE_RUN,LIVE_VALIDATE,BATCH_SUBMIT,BATCH_SET,BATCH_POLL,BATCH_STATE active
-    class LIVE_OK,BATCH_JOB,BATCH_APPLY,NOPROP done
-    class LIVE_FAIL,BATCH_TERM_FAIL fail
-```
-
-### State Machine — `pages.llm_spell_check_status`
-
-```mermaid
-flowchart TD
-    L_IDLE["llm_spell_check_status / idle"]
-    L_IP["llm_spell_check_status / in_progress"]
-    L_OK["llm_spell_check_status / succeeded"]
-    L_FAIL["llm_spell_check_status / failed"]
-
-    L_IDLE -->|"Admin per-book trigger<br/>(where status != in_progress)"| L_IP
-    L_IDLE -->|"Editor saves after edit-mode<br/>preview (llm_spell_checked=true)"| L_OK
-    L_IP -->|"live: correct_page_text succeeds,<br/>or batch: result line validates"| L_OK
-    L_IP -->|"live: exception/guardrail rejection,<br/>or batch: terminal FAILED/CANCELLED/EXPIRED,<br/>or batch: result line fails to parse/validate"| L_FAIL
-    L_OK -->|"Admin re-triggers (no automatic re-check)"| L_IP
-    L_FAIL -->|"Admin re-triggers manually<br/>(no PipelineDriver reset — not pipeline-tracked)"| L_IP
-
-    classDef idle fill:#e9edc9,stroke:#606c38
-    classDef active fill:#fff3cd,stroke:#856404
-    classDef done fill:#d4f1f4,stroke:#189ab4
-    classDef fail fill:#ffcccb,stroke:#d32f2f
-
-    class L_IDLE idle
-    class L_IP active
-    class L_OK done
-    class L_FAIL fail
-```
-
-Unlike `spell_check_milestone`, there is no `retry_count` participation and no `PipelineDriver`/`StaleWatchdog` involvement at all — a page stuck `in_progress` (e.g. a crashed worker mid-run) stays `in_progress` indefinitely until an admin re-triggers it; nothing resets it automatically.
-
-### Known Limitations
-
-- **No downstream propagation.** Correcting `pages.text` does not reset `chunking_milestone`/`embedding_milestone`/`is_indexed` — unlike `apply_auto_corrections_to_page`. A book that's already been chunked/embedded keeps stale chunks/embeddings until an admin separately triggers "Reprocess Chunking". Intentional v1 scope, not an oversight.
-- **No coordination with the dictionary-based stage** (or with itself across live/batch): see Overview's "uncoordinated and can race" bullet.
-- **No dictionary validation of the model's output** — `_validate_correction` is a length/emptiness guardrail only, not a per-word check against `words`. Deferred to a future enhancement.
-- **Batch completion time is unpredictable** — Gemini's Batch API gives no turnaround guarantee; a page can sit `in_progress` far longer under the batch path than the live path would take, in exchange for the Batch API's cost discount (same accepted trade-off already made for OCR/embedding batch paths).
-
-### Frontend (brief — this doc is backend/pipeline-focused)
-
-The admin book-management table (`AdminView.tsx`) shows a third-state icon (done/partial/not-started, driven by `pipeline_stats.llm_spell_check` `{done, failed, active}` against `total_pages` — computed by `BooksRepository.get_with_page_stats`/`get_batch_stats`) alongside the existing OCR/chunking/embedding/dictionary-spellcheck/graph icons. The reader view (`PageItem.tsx`) exposes an admin-gated per-page trigger button (disabled while `llmSpellCheckStatus === 'in_progress'`), and the admin `ActionMenu.tsx` exposes the equivalent per-book action, both wired through `useBookActions.ts`'s `handleLlmSpellCheckPage`/`handleReprocessStep` and `persistenceService.ts`'s `reprocessLlmSpellCheck`/`triggerLlmSpellCheckPage`. Unlike the OCR reprocess flow, triggering LLM spell correction does **not** blank the page's text while running — the pre-correction text stays visible with a spinner, since it remains valid content during the check.
+> **Note on Optical & Real-Word Disambiguation:** An earlier migration-090/091 full-page generative LLM spell-check layer was removed in migration `102_drop_llm_spell_check_and_history_staging.sql`. Real-word visual-family disambiguation (such as `ب`/`پ`/`ت`/`ن`/`ي` dot confusion between two valid Uyghur words) is now performed directly against physical page crops in the standalone `clients/kitabim-ocr` tool (`python main.py heal`) using Pütük ONNX character confidences (`putukcnn48.onnx`) + constrained zero-output-token Gemini Decisions API (`gemini-decision-2`) tie-breaking.
 
 ## Related Docs
 
 - [OCR_DESIGN.md](OCR_DESIGN.md) — provides `page.text` and `ocr_milestone='succeeded'`, spellcheck's only dependency; also the second, independent consumer of `auto_correct_rules` via the OCR prompt's `{frequent_corrections}` placeholder (see Overview).
-- [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) — documents the same `spell_check_enabled`-gated dependency from the other direction (chunking waiting on spellcheck), and the `ready`-book re-chunking trigger that auto-correct's milestone reset feeds.
+- [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) — documents the `spell_check_enabled`-gated dependency (structure/chunking waiting on spellcheck), `text_hash` embedding carry-over, and the `ready`-book re-chunking trigger that auto-correct's milestone reset feeds.
 - [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md) — the analogous `ready`-book re-embedding trigger; terminal stage of the mandatory pipeline that spellcheck/auto-correct run alongside without gating.
 - [WORKER_DESIGN.md](WORKER_DESIGN.md) — full pipeline, `PipelineDriver`, `MultiPageLock`, `StaleWatchdog`, `BookMilestoneService`, and the shared milestone/state-machine conventions.
 - [BOOK_PROCESSING_DIAGRAM.md](BOOK_PROCESSING_DIAGRAM.md) — cross-stage diagram; this doc's Data Flow is the spellcheck/auto-correct slice of its "Full Pipeline" diagram's `SpellCheck`/`AutoCorrect` subgraphs.
-- [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) covers `summary_job`, which `PipelineDriver` enqueues once a book's mandatory pipeline is fully terminal — independent of, and not gated by, this stage.
-- [OCR_DESIGN.md](OCR_DESIGN.md#batch_ocr_jobs-table-batch-mode-only) also documents the `batch_ocr_jobs`/poller-scanner pattern that `batch_llm_spell_check_jobs`/`batch_llm_spell_check_poller_scanner` mirror for the LLM spell correction layer's batch path.
-- `docs/superpowers/specs/2026-09-05-llm-spell-correction-design.md` and `docs/superpowers/plans/2026-09-08-llm-spell-correction-implementation.md` — the original design spec and implementation plan for [LLM Spell Correction](#llm-spell-correction-on-demand-layer); the shipped code follows both closely, with the one documented deviation that the live path uses `build_text_llm`/`ProtectedLLM` instead of a raw `genai.Client` call, per the project's circuit-breaker convention for single-shot LLM calls.
+- [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) — covers `summary_job` / `batch_summary_service`, which `PipelineDriver` triggers once a book's mandatory pipeline is fully terminal.

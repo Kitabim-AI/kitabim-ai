@@ -323,3 +323,33 @@ def test_cmd_push_waits_for_reauth_instead_of_stopping_on_token_expiry(tmp_path:
     mock_wait.assert_called_once()
     assert mock_corr.call_count == 3  # page 1, page 2 (expired), page 2 (resumed)
     assert main.OcrWorkDir.load(workdir_path).uploaded is True
+
+
+def test_cmd_heal_defaults_tiebreak_model_to_decision2_and_respects_env_and_cli(
+    monkeypatch, tmp_path: Path
+):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(main, "DOTENV_PATH", tmp_path / ".env")
+    monkeypatch.setenv("KITABIM_BASE_URL", "http://localhost:8000")
+    monkeypatch.setenv("KITABIM_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.delenv("KITABIM_OCR_PUTUK_TIEBREAK_MODEL", raising=False)
+    monkeypatch.delenv("OCR_PUTUK_TIEBREAK_MODEL", raising=False)
+
+    parser = main.build_parser()
+    args = parser.parse_args(["heal"])
+    assert args.tiebreak_model is None
+
+    with patch("main.run_heal", new_callable=AsyncMock, return_value=[]) as mock_heal:
+        main.cmd_heal(tiebreak_model=args.tiebreak_model)
+    assert mock_heal.call_args.kwargs["tiebreak_model"] == "gemini-decision-2"
+
+    monkeypatch.setenv("KITABIM_OCR_PUTUK_TIEBREAK_MODEL", "gemini-4-hydrogen")
+    with patch("main.run_heal", new_callable=AsyncMock, return_value=[]) as mock_heal:
+        main.cmd_heal(tiebreak_model=None)
+    assert mock_heal.call_args.kwargs["tiebreak_model"] == "gemini-4-hydrogen"
+
+    override_args = parser.parse_args(["heal", "--tiebreak-model", "gemini-decision-2"])
+    with patch("main.run_heal", new_callable=AsyncMock, return_value=[]) as mock_heal:
+        main.cmd_heal(tiebreak_model=override_args.tiebreak_model)
+    assert mock_heal.call_args.kwargs["tiebreak_model"] == "gemini-decision-2"

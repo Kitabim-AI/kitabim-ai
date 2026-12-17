@@ -477,7 +477,7 @@ def test_select_answer_model_routes_simple_intents_to_fast_model():
 
 
 @pytest.mark.asyncio
-async def test_followup_turn_respects_judge_followup_sample_rate_zero():
+async def test_followup_turn_mandatorily_enqueues_rag_eval_job():
     db_session = AsyncMock()
     existing_conv = Conversation(
         id="conv-existing", user_id="u1", book_id=None, is_global=True, title="Chat"
@@ -491,7 +491,7 @@ async def test_followup_turn_respects_judge_followup_sample_rate_zero():
     conv_repo.save_turn.return_value = (MagicMock(), MagicMock(id="m2"))
 
     eval_repo = AsyncMock()
-    eval_repo.create_evaluation.return_value = MagicMock(id=700, eval_status="skipped")
+    eval_repo.create_evaluation.return_value = MagicMock(id=700, eval_status="queued")
 
     def _cfg(key, default=None):
         overrides = {
@@ -509,6 +509,8 @@ async def test_followup_turn_respects_judge_followup_sample_rate_zero():
     answer_runner = MagicMock()
     answer_runner.run_async = MagicMock(return_value=_empty_async_gen())
     mock_pool = AsyncMock()
+    mock_pool.enqueue_job = AsyncMock()
+    mock_pool.aclose = AsyncMock()
 
     with (
         patch(
@@ -547,7 +549,7 @@ async def test_followup_turn_respects_judge_followup_sample_rate_zero():
             "app.services.chat.orchestrator.build_answer_agent",
             return_value=MagicMock(),
         ),
-        patch("arq.create_pool", mock_pool),
+        patch("arq.create_pool", AsyncMock(return_value=mock_pool)),
     ):
         orch = ChatOrchestrator(conversation_repo=conv_repo)
         dto = ChatRequestDTO(
@@ -559,5 +561,8 @@ async def test_followup_turn_respects_judge_followup_sample_rate_zero():
         )
         [ev async for ev in orch.stream_response(dto, db_session)]
 
-    assert eval_repo.create_evaluation.await_args.kwargs["eval_status"] == "skipped"
-    mock_pool.assert_not_called()
+    assert eval_repo.create_evaluation.await_args.kwargs["eval_status"] == "queued"
+    mock_pool.enqueue_job.assert_awaited_once_with(
+        "rag_eval_job", eval_id=700, _job_id="rag_eval:700"
+    )
+    mock_pool.aclose.assert_awaited_once()

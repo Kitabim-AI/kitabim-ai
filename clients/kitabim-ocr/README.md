@@ -17,7 +17,7 @@ Set the required environment variables in shell or `.env`:
 ```bash
 export KITABIM_BASE_URL=https://kitabim.ai/api    # Kitabim backend endpoint
 export KITABIM_WORK_DIR=~/kitabim-ocr-work        # Directory where local OCR sessions are stored
-export SECURITY_APP_ID=<your-app-id>              # App-ID header required by /api/books/* endpoints
+export KITABIM_CLI_KEY=<your-cli-key>             # Optional named CLI worker key (or authenticate via Admin/Editor OAuth login)
 export KITABIM_OCR_CONCURRENCY=4                  # Parallel pages (default: 4, max: 4 for Surya)
 ```
 
@@ -30,8 +30,8 @@ This starts a local server on `http://127.0.0.1:8765` and launches the default b
 ### CLI Commands
 - `python main.py app [--concurrency N]`: Open the interactive book-picker and OCR queue landing page.
 - `python main.py login [--base-url <url>]`: Run interactive loopback OAuth once to persist `{access_token, refresh_token}` in `~/.config/kitabim-ocr-client/token.json` (`0600`) before starting headless `backfill`.
-- `python main.py backfill [--dry-run] [--book-id <id>] [--limit N] [--max-server-backlog N] [--skip-book <id>] [--unskip-book <id>] [--list-skipped] [--audit-log <path>]`: Run sequential headless Surya 2.5 + inline Pütük ONNX v2.1 + Gemini tie-breaker OCR backfill across legacy PDFs (`ocr_version=surya-2.5-v2+putuk-2.1`) with `$KITABIM_WORK_DIR/.surya_gpu.lock` coordination, local `$KITABIM_WORK_DIR/skipped_books.json` filtering, and server backlog throttling.
-- `python main.py heal [--dry-run] [--book-id <id>] [--limit N] [--page-limit N] [--scope all-pages|oov-only] [--all-versions] [--max-server-backlog N] [--no-llm-tiebreak] [--no-fix-paragraphs] [--target-ocr-version <ver>]`: Run fast (~30-90s/book) Pütük ONNX + Tier-3 Gemini optical word & RTL paragraph healing on already-OCR'd Kitabim books over the HTTP API (`POST /books/{id}/replace-ocr` with `ocr_version=surya-2.5-v2+putuk-2.1`).
+- `python main.py backfill [--dry-run] [--book-id <id>] [--limit N] [--max-server-backlog N] [--skip-book <id>] [--unskip-book <id>] [--list-skipped] [--audit-log <path>]`: Run sequential headless Surya 2.5 + inline Pütük ONNX v2.3 + Gemini tie-breaker OCR backfill across legacy PDFs (`ocr_version=surya-2.5-v2+putuk-2.3`) with `$KITABIM_WORK_DIR/.surya_gpu.lock` coordination, local `$KITABIM_WORK_DIR/skipped_books.json` filtering, and server backlog throttling.
+- `python main.py heal [--dry-run] [--book-id <id>] [--limit N] [--page-limit N] [--scope all-pages|oov-only] [--all-versions] [--max-server-backlog N] [--no-llm-tiebreak] [--no-fix-paragraphs] [--target-ocr-version <ver>]`: Run fast (~30-90s/book) Pütük ONNX + Tier-3 Gemini optical word & RTL paragraph healing on already-OCR'd Kitabim books over the HTTP API (`POST /books/{id}/replace-ocr` with `ocr_version=surya-2.5-v2+putuk-2.3`).
 - `python main.py skip <book_id> [...] [--reason <note>]` / `python main.py unskip <book_id> [...]`: Persistently skip or restore book IDs locally in `$KITABIM_WORK_DIR/skipped_books.json` without modifying server-side data.
 - `python main.py preview <workdir>`: Reopen the review UI for an existing session directory.
 - `python main.py push <workdir> --base-url <url>`: Push OCR results from a work directory to Kitabim headlessly.

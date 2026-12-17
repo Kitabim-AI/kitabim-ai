@@ -19,14 +19,14 @@ Provides shared utility functions, concurrency controls, text processing, struct
 - `[observability.py:configure_logging]` — Configures structured JSON logging with request tracing.
 - `[observability.py:track_request_id]` — Async context manager propagating request trace identifiers.
 - `[observability.py:patch_arq_enqueue_job]` — Monkey-patches ARQ job dispatch to pass distributed trace context to worker queues.
-- `[security.py:hash_ip_address]` — Hashes client IP addresses with SHA-256 for privacy-preserving rate limit tracking.
+- `[security.py:hash_ip_address]` — Hashes client IP addresses with keyed `HMAC-SHA256` for privacy-preserving rate limit tracking.
 - `[markdown.py:normalize_markdown]` / `[markdown.py:strip_markdown]` — Markdown formatting normalization and plain-text stripping.
 - `[categories.py:normalize_category]` / `[categories.py:normalize_categories]` — Canonicalizes category labels across books.
 - `[citation_fixer.py:fix_malformed_citations]` — Fixes bracket formatting anomalies in generated RAG citations.
 - `[errors.py:record_book_error]` — Records book processing pipeline failures to database and error logs.
 
 ## Invariants
-- `[security.py:hash_ip_address]` — Anonymizes IP addresses deterministically using SHA-256 without persisting raw IP strings.
+- `[security.py:hash_ip_address]` — Anonymizes IP addresses deterministically using keyed `HMAC-SHA256` (`IP_SALT`) without persisting raw IP strings.
 - `[circuit_breaker.py:CircuitBreaker]` — Trips to `OPEN` state upon reaching `failure_threshold` within sliding window; rejects calls until `recovery_timeout` elapses.
 - `[text.py:is_degenerate_ocr_output]` — Flags OCR strings when repetitive n-gram frequency exceeds acceptable linguistic variance.
 

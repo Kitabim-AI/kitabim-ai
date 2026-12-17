@@ -8,16 +8,14 @@ The Kitabim.AI processing pipeline is a **decoupled, event-driven architecture**
 
 Key characteristics:
 
-- **Milestone columns** — each pipeline step (`ocr`, `chunking`, `embedding`, `spell_check`) has its own state column on the `pages` table, denormalized onto `books` for fast listing/filtering.
-- **States** — `idle | in_progress | succeeded | failed`, one per step, per page.
-- **Mandatory pipeline** — `ocr → chunking → embedding` is sequential; embedding is the terminal mandatory step.
-- **Spell check** — an independent quality layer. It only depends on OCR being done, runs in parallel with chunking/embedding, and does not block book readiness.
-- **LLM-based spell check is a fully separate, admin-triggered, on-demand feature — not a pipeline stage at all.** `llm_spell_check_job` uses a context-aware Gemini call (vs. the dictionary lookup used by `spell_check_job`/`auto_correct_job`) and is tracked entirely through its own `pages.llm_spell_check_status`/`llm_spell_check_at` columns — it writes no `PipelineEvent`, does not touch `retry_count`, has no book-level rollup column, is not claimed by any scanner, and is not reset by `StaleWatchdog` if it gets stuck `in_progress`. It never gates chunking or anything else. See [LLMSpellCheckJob](#llmspellcheckjob--batchllmspellcheckpollerscanner).
-- **Knowledge graph extraction, spell check, history dictionary extraction, and Gemini Batch API mode for OCR/embedding/history extraction/LLM spell check are all feature-flagged** — see [Feature Flags](#feature-flags).
-- **History dictionary extraction is a fully separate, admin-triggered sub-system.** It does not use the milestone columns/state machine described below at all — see [HistoryExtractionJob](#historyextractionjob--batchhistorypollerscanner).
-- **Transactional Outbox** — the `pipeline_events` table records a row for every milestone transition, written in the same DB transaction as the result. The Event Dispatcher polls this table and immediately enqueues the next job, so most pages move `ocr → chunking → embedding` inside seconds rather than waiting for the next 1-minute scanner tick.
-- **Per-page distributed locking** — `ocr_job`, `chunking_job`, `embedding_job`, and `spell_check_job` each wrap their claimed page IDs in a `MultiPageLock` (Redis `SET NX` per page, 1‑hour expiry, keyed as `lock:{prefix}:{page_id}` with each stage passing its own `prefix` — e.g. `ocr`, `chunking` — so the same page can be locked independently per pipeline stage) before processing, so the same page can never be worked on by two job instances concurrently even if a scanner double-claims it. `llm_spell_check_job` is the exception — it takes no `MultiPageLock`; its only concurrency guard is the `llm_spell_check_status != in_progress` check made by the triggering endpoint before enqueueing.
-- **Optional Gemini Batch API mode** — OCR, embedding, history dictionary extraction, and the on-demand LLM spell check can each independently run through the Gemini Batch API instead of the interactive API (`ocr_batch_enabled`, default `true`; `embed_batch_enabled` / `history_batch_enabled` / `llm_spell_check_batch_enabled`, all default `false`), trading latency (async submit + poll) for lower cost on high-volume ingestion. See [OCR_DESIGN.md](OCR_DESIGN.md#data-flow) and [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md#data-flow) for the full OCR/embedding batch-mode algorithm.
+- **Milestone columns** — each page-level step (`ocr`, `spell_check`, `chunking`, `embedding`) has its own state column on `pages`, denormalized onto `books` alongside book-level `structure_milestone` and `graph_milestone` for fast listing/filtering.
+- **States** — `idle | in_progress | succeeded | failed` per page step (`complete` for book-level `structure_milestone` / `graph_milestone`).
+- **Mandatory pipeline** — `ocr → (spell_check when enabled) → structure → chunking → embedding` is sequential; embedding is the terminal mandatory step.
+- **Spell check & per-book OCR auto-heal** — `spell_check_job` validates OCR text against the `words` lexicon + Uyghur morphological analyzer (`uyghur_morphology.py`) and applies active `auto_correct_rules` inline; when `spell_check_enabled` is `"true"`, `structure_scanner` and `chunking_scanner` wait for `spell_check_milestone` to reach a terminal state (`succeeded` or `failed`), though spell-check failure never marks a book `status='error'`. Separately, `book_auto_correct_job` (`POST /api/books/{book_id}/auto-correct`) runs an on-demand per-book OCR auto-heal pass (`UyghurOcrAutoHealer`) that resets modified pages for re-chunking/re-embedding.
+- **Knowledge graph extraction, spell check, auto-correct, and Gemini Batch API mode for OCR/embedding/summaries are all feature-flagged** — see [Feature Flags](#feature-flags).
+- **Transactional Outbox** — the `pipeline_events` table records a row for every milestone transition, written in the same DB transaction as the result. The Event Dispatcher polls this table and immediately enqueues the next job, so pages progress rapidly without waiting for the next 1-minute scanner tick.
+- **Per-page distributed locking** — `ocr_job`, `chunking_job`, `embedding_job`, and `spell_check_job` each wrap their claimed page IDs in a `MultiPageLock` (Redis `SET NX` per page, 1‑hour expiry, keyed as `lock:{prefix}:{page_id}` with each stage passing its own `prefix` — e.g. `ocr`, `chunking` — so the same page can be locked independently per pipeline stage) before processing, so the same page can never be worked on by two job instances concurrently even if a scanner double-claims it.
+- **Gemini Batch API mode** — OCR (`ocr_batch_enabled`, default `true`), book summary generation (`summary_batch_enabled`, default `true`), and embedding (`embed_batch_enabled`, default `false`) can each run through the Gemini Batch API instead of the interactive API, trading latency (async submit + poll) for 50% lower cost on high-volume ingestion. See [OCR_DESIGN.md](OCR_DESIGN.md#data-flow), [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md#data-flow), and [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md).
 
 ## Goals
 
@@ -33,14 +31,12 @@ Several pipeline stages are gated by boolean flags in `system_configs` (checked 
 
 | Flag | Default | Gates |
 |---|---|---|
-| `spell_check_enabled` | `true` | `spell_check_scanner` — returns immediately if not `"true"` |
+| `spell_check_enabled` | `true` | `spell_check_scanner` — returns immediately if not `"true"`; also gates whether `structure_scanner`, `chunking_scanner`, and `event_dispatcher` wait for `spell_check_milestone` to be terminal |
 | `auto_correct_enabled` | `true` | `auto_correct_scanner` — returns immediately if not `"true"` |
 | `kg_enabled` | `false` | `graph_scanner`, `graph_resolution_scanner`, and `knowledge_graph_job` — all no-op if not `"true"` (`knowledge_graph_job` additionally resets `graph_milestone` back to `idle`); also gates `POST /{book_id}/reprocess/graph`, which returns `400` if the flag isn't `"true"` |
 | `ocr_batch_enabled` | `true` | `ocr_job` — submits a `batch_ocr_jobs` row via the Gemini Batch API instead of OCR'ing inline when `"true"` |
 | `embed_batch_enabled` | `false` | `embedding_scanner` — submits a `batch_embedding_jobs` row via the Gemini Batch API instead of dispatching `embedding_job` when `"true"` |
-| `history_extraction_enabled` | `true` | `history_extraction_job` — returns `{"status": "skipped", ...}` without processing if not `"true"`; also gates `POST /api/admin/books/{book_id}/extract-history`, which returns `400` if the flag isn't `"true"` |
-| `history_batch_enabled` | `false` | `history_extraction_job` — submits a `batch_history_extraction_jobs` row via the Gemini Batch API instead of extracting inline when `"true"` |
-| `llm_spell_check_batch_enabled` | `false` | `POST /{book_id}/reprocess/llm-spell-check` (the book-wide trigger only) — submits a `batch_llm_spell_check_jobs` row via the Gemini Batch API instead of running `llm_spell_check_job` live when `"true"`; also gates whether `batch_llm_spell_check_poller_scanner` finds anything to do. The per-page edit-mode preview (`POST /{book_id}/pages/{page_num}/llm-spell-check/preview`) ignores this flag and never uses the job. |
+| `summary_batch_enabled` | `true` | `summary_scanner` / `summary_job` — submits a `batch_summary_jobs` row via `batch_summary_service` instead of running `summary_job` inline when `"true"`, polled by `batch_summary_poller_scanner` |
 
 > **Knowledge graph extraction is off by default in a fresh environment.** It must be explicitly enabled via `system_configs` before `graph_scanner` or the "Reprocess Graph" admin action will do anything.
 
@@ -54,8 +50,8 @@ Several pipeline stages are gated by boolean flags in `system_configs` (checked 
 | `chunking_milestone` | `varchar` | `idle \| in_progress \| succeeded \| failed` |
 | `embedding_milestone` | `varchar` | `idle \| in_progress \| succeeded \| failed` |
 | `spell_check_milestone` | `varchar` | `idle \| in_progress \| succeeded \| failed` |
-| `llm_spell_check_status` / `llm_spell_check_at` | `varchar` / `timestamptz` | `idle \| in_progress \| succeeded \| failed`, set by the on-demand LLM spell-check feature (see [LLMSpellCheckJob](#llmspellcheckjob--batchllmspellcheckpollerscanner)). Tracked entirely separately from the four milestone columns above — no book-level rollup, not read/written by `retry_count` logic, and **not** reset by `StaleWatchdog` (see [StaleWatchdog](#stalewatchdog)). |
-| `retry_count` | `integer` | Shared failure counter for the page — incremented by whichever step's job fails (OCR, chunking, embedding, or spell check all write to the same counter). `llm_spell_check_job` does not use this counter at all. |
+| `detected_page_number` / `content_page_number` | `integer` | Raw OCR header/footer printed page candidate and deterministically aligned logical book page number (populated by `structure_job`). |
+| `retry_count` | `integer` | Shared failure counter for the page — incremented by whichever step's job fails (OCR, chunking, embedding, or spell check all write to the same counter). |
 | `worker_id` / `claimed_at` | `varchar` / `timestamptz` | Set by the scanner that claimed the page; used by `StaleWatchdog` to detect dead workers. |
 | `pipeline_step` | `varchar` | Legacy/display field showing the step a page is currently associated with (`ocr`, `chunking`, `embedding`, `spell_check`). Not read by scanners to gate work — milestones are the source of truth. |
 
@@ -63,56 +59,53 @@ Several pipeline stages are gated by boolean flags in `system_configs` (checked 
 
 | Column | Type | Description |
 |---|---|---|
-| `pipeline_step` | `varchar` | Coarse progress indicator for the UI: `ocr \| chunking \| embedding \| spell_check \| ready \| failed` |
+| `pipeline_step` | `varchar` | Coarse progress indicator for the UI: `ocr \| spell_check \| structure \| chunking \| embedding \| ready \| failed` |
 | `status` | `varchar` | `pending \| ready \| error` — the field that actually gates search visibility and further scanner eligibility |
 | `ocr_milestone` / `chunking_milestone` / `embedding_milestone` / `spell_check_milestone` | `varchar` | Book-level rollups of the page milestones (`idle \| in_progress \| complete \| partial_failure \| failed`), maintained by `BookMilestoneService` for fast listing without joining `pages`. |
+| `structure_milestone` | `varchar` | `idle \| in_progress \| complete \| failed` — book-level two-tier section extraction (`book_sections`) milestone managed by `structure_scanner` / `structure_job`. |
 | `graph_milestone` | `varchar` | `idle \| in_progress \| complete \| partial \| failed`. `has_graph` in the API is derived as `graph_milestone == 'complete'` — there is no separate Neo4j lookup. |
-
-Note: history dictionary extraction (`history_extraction_job`) does **not** use any of the columns above. It is tracked entirely through its own tables — `batch_history_extraction_jobs` (job/status, mirrors `batch_ocr_jobs`/`batch_embedding_jobs`), `history_dictionary_staging` (candidate terms awaiting admin review), and `history_dictionary` (published terms) — keyed by `book_id` with no page- or book-level milestone column.
-
-Note: the on-demand LLM spell check similarly does not use the `books` table columns above — it has no book-level status at all. When run via the Gemini Batch API (`llm_spell_check_batch_enabled`), its in-flight jobs are tracked in `batch_llm_spell_check_jobs` (mirrors `batch_ocr_jobs`/`batch_embedding_jobs`/`batch_history_extraction_jobs`), keyed by `book_id` and holding the triggering `page_ids`.
+| `summary_retry_count` | `integer` | Per-book failure counter for `batch_summary_jobs` retries before halting automatic batch summary resubmission. |
 
 ## Architecture
 
 ```
 worker/
   scanners/
-    gcs_discovery_scanner.py   ← lists GCS uploads/, registers new books in DB
-    pipeline_driver.py         ← state machine: initializes pages, resets retryable failures, marks book ready/error, enqueues summary_job
-    ocr_scanner.py             ← claims idle ocr pages (grouped by book), dispatches OcrJob per book
-    batch_ocr_poller_scanner.py ← polls in-flight batch_ocr_jobs, ingests results (feature-flagged path)
-    chunking_scanner.py        ← claims idle chunking pages across all books, dispatches one ChunkingJob
-    embedding_scanner.py       ← claims idle embedding pages across all books, dispatches one EmbeddingJob
-                                  (or submits a batch_embedding_job inline if embed_batch_enabled)
-    batch_embedding_poller_scanner.py ← polls in-flight batch_embedding_jobs, writes vectors back (feature-flagged path)
-    spell_check_scanner.py     ← claims idle spell_check pages, dispatches SpellCheckJob (feature-flagged)
-    event_dispatcher.py        ← polls the outbox, immediately dispatches the next job
-    auto_correct_scanner.py    ← finds pages with auto-correctable spell issues, dispatches AutoCorrectJob in batches (feature-flagged)
-    stale_watchdog_scanner.py  ← resets pages/books stuck in_progress using worker-heartbeat detection
-    summary_scanner.py         ← backfills/retries missing book_summaries for ready books
-    graph_scanner.py           ← backfills/retries missing knowledge graphs for ready books (feature-flagged; see note below)
-    graph_resolution_scanner.py ← claims graph_resolution_queue rows every 5 min, dispatches GraphResolutionJob per scope (feature-flagged)
-    batch_history_poller_scanner.py ← polls in-flight batch_history_extraction_jobs, ingests results into history_dictionary_staging (feature-flagged path)
-    batch_llm_spell_check_poller_scanner.py ← polls in-flight batch_llm_spell_check_jobs, applies completed corrections to pages.text (feature-flagged path)
-    maintenance_scanner.py     ← deletes old processed pipeline_events rows
+    gcs_discovery_scanner.py          ← lists GCS uploads/, registers new books in DB
+    pipeline_driver.py                ← state machine: initializes pages, resets retryable failures, marks book ready/error, enqueues summary_job
+    ocr_scanner.py                    ← claims idle ocr pages (grouped by book), dispatches OcrJob per book
+    batch_ocr_poller_scanner.py       ← polls in-flight batch_ocr_jobs, ingests results (`ocr_batch_enabled`, default true)
+    spell_check_scanner.py            ← claims idle spell_check pages, dispatches SpellCheckJob (`spell_check_enabled`)
+    structure_scanner.py              ← claims books whose pages completed OCR (+ spell_check when enabled), dispatches StructureJob
+    chunking_scanner.py               ← claims books/pages ready for section-stream chunking, dispatches ChunkingJob
+    embedding_scanner.py              ← claims chunked pages across books, dispatches EmbeddingJob (or submits batch_embedding_job)
+    batch_embedding_poller_scanner.py ← polls in-flight batch_embedding_jobs, writes vectors back (`embed_batch_enabled`)
+    event_dispatcher.py               ← polls `pipeline_events` outbox, immediately dispatches downstream jobs
+    auto_correct_scanner.py           ← finds pages with auto-correctable spell issues, dispatches AutoCorrectJob in batches
+    stale_watchdog_scanner.py         ← resets pages/books stuck in_progress using worker-heartbeat detection
+    summary_scanner.py                ← backfills/retries missing or legacy-format book_summaries (submits batch_summary_job or dispatches SummaryJob)
+    batch_summary_poller_scanner.py   ← polls in-flight batch_summary_jobs, cleans & embeds completed summaries (`summary_batch_enabled`, default true)
+    graph_scanner.py                  ← backfills/retries missing knowledge graphs for ready books (implemented, NOT scheduled)
+    graph_resolution_scanner.py       ← claims graph_resolution_queue rows every 5 min, dispatches GraphResolutionJob per scope (`kg_enabled`)
+    maintenance_scanner.py            ← deletes old processed pipeline_events rows
   jobs/
-    ocr_job.py                 ← downloads PDF, OCRs pages via Gemini Vision (google-genai)
-    chunking_job.py            ← splits page text into chunks, upserts into the chunks table
-    embedding_job.py           ← generates and stores chunk embeddings (google-genai)
-    spell_check_job.py         ← identifies unknown words and suggests corrections
-    llm_spell_check_job.py     ← on-demand, context-aware Gemini spell correction for a given set of pages (admin-triggered only, not a scanner-driven pipeline stage — see below)
-    auto_correct_job.py        ← applies auto-correction rules to open spell issues
-    summary_job.py             ← generates a semantic book summary + embedding for RAG routing
-    knowledge_graph_job.py     ← extracts entities/relationships and indexes them in Neo4j
-    graph_resolution_job.py    ← resolves/merges duplicate graph entities against Neo4j fuzzy-match candidates
-    history_extraction_job.py  ← extracts/stages Uyghur history-dictionary candidate terms from a book's pages (admin-triggered only, see below)
-    rag_eval_job.py            ← post-turn async judge scoring for rag_evaluations (not a pipeline/cron job)
-  worker.py                    ← ARQ WorkerSettings: registers the 11 jobs and 16 of the 17 scanners as cron jobs
+    ocr_job.py                        ← downloads PDF, OCRs pages via Gemini Vision or submits batch_ocr_job
+    spell_check_job.py                ← applies active rules inline & flags unknown words against `words` + Uyghur morphology
+    structure_job.py                  ← solves printed-page numbers (`content_page_number`) & extracts two-tier `book_sections`
+    chunking_job.py                   ← splits `book_sections` into chunks, carries over embeddings by `text_hash`, populates `chunks_bm25`
+    embedding_job.py                  ← generates and stores missing chunk embeddings (`google-genai`)
+    auto_correct_job.py               ← applies auto-correction rules to open spell issues
+    book_auto_correct_job.py          ← on-demand per-book high-precision OCR auto-heal pass (`POST /api/books/{id}/auto-correct`)
+    summary_job.py                    ← generates + embeds a 3–4 section analytical book summary (or submits batch_summary_job)
+    knowledge_graph_job.py            ← extracts entities/relationships and indexes them in Neo4j
+    graph_resolution_job.py           ← resolves/merges duplicate graph entities against Neo4j fuzzy-match candidates
+    rag_eval_job.py                   ← post-turn async judge scoring for rag_evaluations (not a pipeline/cron job)
+  worker.py                           ← ARQ WorkerSettings: registers the 11 jobs and 16 of the 17 scanners as cron jobs
 ```
 
-**Job and scanner count:** 11 job functions are registered in `WorkerSettings.functions` (`ocr_job`, `chunking_job`, `embedding_job`, `spell_check_job`, `llm_spell_check_job`, `summary_job`, `auto_correct_job`, `knowledge_graph_job`, `graph_resolution_job`, `rag_eval_job`, `extract_book_history_terms_task`). 17 scanner modules exist under `services/worker/scanners/` (including the four batch-API poller scanners and `graph_resolution_scanner.py`), but only **16** are wired into `WorkerSettings.cron_jobs` in `worker.py` — `graph_scanner.py` is fully implemented and tested but is **not currently scheduled** (see [Cron Schedule](#cron-schedule)).
+**Job and scanner count:** 11 job functions are registered in `WorkerSettings.functions` (`ocr_job`, `structure_job`, `chunking_job`, `embedding_job`, `spell_check_job`, `summary_job`, `auto_correct_job`, `book_auto_correct_job`, `knowledge_graph_job`, `graph_resolution_job`, `rag_eval_job`). 17 scanner modules exist under `services/worker/scanners/` (including the three batch-API poller scanners, `structure_scanner.py`, and `graph_resolution_scanner.py`), and **16** are wired into `WorkerSettings.cron_jobs` in `worker.py` — `graph_scanner.py` is implemented and tested but **not currently scheduled** (see [Cron Schedule](#cron-schedule)).
 
-Batch OCR/embedding/history-extraction submission itself is **not** a separate ARQ job — it happens inline inside `ocr_job.py`, `embedding_scanner.py`, and `history_extraction_job.py` respectively, gated by the feature flags above (see [OCR_DESIGN.md](OCR_DESIGN.md#data-flow) and [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md#data-flow)). Batch LLM spell check submission is likewise not a separate job — it happens inline inside the `POST /{book_id}/reprocess/llm-spell-check` endpoint itself (`books_router.py`), not inside a worker job or scanner.
+Batch OCR, batch embedding, and batch summary submissions are **not** separate ARQ jobs — they happen inline inside `ocr_job.py`, `embedding_scanner.py`, and `summary_scanner.py` / `summary_job.py` respectively, gated by `ocr_batch_enabled`, `embed_batch_enabled`, and `summary_batch_enabled`.
 
 ## Component Responsibilities
 
@@ -149,13 +142,11 @@ Each claims idle pages atomically (`SELECT ... FOR UPDATE SKIP LOCKED`, or an at
 ### Jobs
 
 - See [OCR_DESIGN.md](OCR_DESIGN.md) for the full OCR algorithm (`OcrJob`).
-- See [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) for the full chunking algorithm (`ChunkingJob`).
+- See [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) for printed-page alignment, two-tier structure extraction (`StructureJob`), and section-stream chunking (`ChunkingJob`).
 - See [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md) for the full embedding algorithm (`EmbeddingJob`).
-- See [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) for the full spellcheck/auto-correct algorithm (`SpellCheckJob`, `AutoCorrectJob`).
-- `llm_spell_check_job` — see [LLMSpellCheckJob](#llmspellcheckjob--batchllmspellcheckpollerscanner) below; no dedicated design doc yet.
-- See [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) for the full summary algorithm (`SummaryJob`).
+- See [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) for the full spellcheck, auto-correct, and per-book OCR auto-heal algorithm (`SpellCheckJob`, `AutoCorrectJob`, `BookAutoCorrectJob`).
+- See [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) for the full summary algorithm (`SummaryJob` and `batch_summary_poller_scanner`).
 - See [KNOWLEDGE_GRAPH_DESIGN.md](KNOWLEDGE_GRAPH_DESIGN.md) for the full knowledge-graph extraction algorithm (`KnowledgeGraphJob`) and the entity-resolution sub-pipeline (`graph_resolution_scanner` / `GraphResolutionJob`).
-- `history_extraction_job` (function `extract_book_history_terms_task`) — see [HistoryExtractionJob](#historyextractionjob--batchhistorypollerscanner) below; no dedicated design doc yet.
 - See [CHAT_RAG_DESIGN.md](CHAT_RAG_DESIGN.md) for `rag_eval_job` — post-turn async judge scoring, not a pipeline/cron job.
 
 ### StaleWatchdog
@@ -198,34 +189,15 @@ The "claim" step re-checks that the target milestone is still `idle` (`SKIP LOCK
 
 Deletes `pipeline_events` rows where `processed=true` and `created_at` is older than `sys_maintenance_retention_days` (system_configs, default 7).
 
-### AutoCorrectScanner
+### AutoCorrectScanner & BookAutoCorrectJob
 
-See [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) for the full auto-correct algorithm.
+See [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) for both the scheduled `auto_correct_scanner` / `auto_correct_job` sweep over open `page_spell_issues` and the on-demand per-book `book_auto_correct_job` (`POST /api/books/{book_id}/auto-correct`, `UyghurOcrAutoHealer`).
 
-### LLMSpellCheckJob / BatchLlmSpellCheckPollerScanner
+### StructureScanner / StructureJob
 
-A second, independent spell-check mechanism alongside the dictionary-based `spell_check_job`/`auto_correct_job` pair above — context-aware Gemini correction of real-word errors that a dictionary lookup can't catch, run on demand rather than automatically. Like `history_extraction_job`, it has **no scanner that claims idle work for it** and does **not** use the `ocr`/`chunking`/`embedding`/`spell_check` milestone columns, `retry_count`, or `PipelineEvent` rows at all — it is entirely out-of-band from the state machine described in this document and never gates chunking or book readiness.
-
-One admin-only endpoint in `books_router.py` triggers it directly:
-- `POST /{book_id}/reprocess/llm-spell-check` — every page on the book not already `llm_spell_check_status='in_progress'`. Live path by default; if `llm_spell_check_batch_enabled` is `"true"`, submits a `batch_llm_spell_check_jobs` row via the Gemini Batch API instead.
-
-A single page is checked differently: an editor in page edit mode calls `POST /{book_id}/pages/{page_num}/llm-spell-check/preview`, which runs `correct_page_text()` synchronously inside the request and returns the corrected text **without persisting anything** — no job is enqueued and no status changes. The editor reviews highlighted changes and saves via `POST .../update` (with `llm_spell_checked: true`, which sets `llm_spell_check_status='succeeded'`) or cancels.
-
-The live job (`llm_spell_check_job`) processes its given `page_ids` concurrently (`MAX_PARALLEL_LLM_SPELL_CHECK`, default 6) via `correct_page_text()`, which sends one page's text plus its neighboring pages' text as context through `build_text_llm`/`ProtectedLLM` (the shared circuit-breaker/rate-limiter path, not a raw `genai.Client` call) using the `gemini_llm_spell_check_model` system_config (default `gemini-3.1-flash-lite`). A cheap guardrail (`_validate_correction`) rejects empty output or output whose length deviates more than 30% from the original, shared by both the live and batch paths. Unlike every other pipeline job, it takes no `MultiPageLock` — its only concurrency guard is the endpoint's `in_progress` pre-check.
-
-`batch_llm_spell_check_poller_scanner` (every 1 min, no-op unless a batch job is in flight) polls `batch_llm_spell_check_jobs` and applies completed corrections to `pages.text` the same way `batch_ocr_poller_scanner`/`batch_embedding_poller_scanner`/`batch_history_poller_scanner` do for their stages — there is likewise no dedicated `*_timeout_hours`/`*_max_retry_count` config for a stuck batch LLM-spell-check job.
-
-Because `llm_spell_check_status` is not covered by `StaleWatchdog`, a page can be left stuck at `in_progress` indefinitely if the job crashes or the worker dies mid-run: the single-page endpoint then returns `409` on every retry for that page, and the book-wide endpoint silently excludes it from every future run (it only selects pages where the status is *not* `in_progress`) — a genuinely stuck page needs a manual DB fix, there is no dedicated unstick action for it.
-
-### HistoryExtractionJob / BatchHistoryPollerScanner
-
-Unlike every other job described above, `history_extraction_job` has **no scanner that claims idle work for it** — it is admin-triggered only. `POST /api/admin/books/{book_id}/extract-history` (admin-only, `admin_history_dictionary_router.py`) enqueues the job directly with a `min_significance` threshold; it 400s if `history_extraction_enabled` isn't `"true"`.
-
-The job either:
-- runs Gemini extraction inline over the book's pages in sliding windows of `history_batch_size` pages (default 15, `history_gemini_model` default `gemini-3.5-flash-lite`) and stages candidate terms + facts into `history_dictionary_staging`, or
-- when `history_batch_enabled` is `"true"`, submits a row to `batch_history_extraction_jobs` via the Gemini Batch API instead (mirrors the OCR/embedding batch-mode pattern).
-
-`batch_history_poller_scanner` (every 1 min) polls in-flight `batch_history_extraction_jobs` and ingests completed results the same way `batch_ocr_poller_scanner`/`batch_embedding_poller_scanner` do for their stages — but note there is currently no timeout config analogous to `ocr_batch_timeout_hours`/`embed_batch_timeout_hours` for stuck batch history jobs. Staged candidates are reviewed and approved/rejected by an admin via the `/history-dictionary/staging` endpoints before publishing to the live `history_dictionary` table.
+Once all pages of a book have reached `ocr_milestone = 'succeeded'` (and `spell_check_milestone IN ('succeeded', 'failed')` when `spell_check_enabled == 'true'`), `structure_scanner` claims books with `structure_milestone = 'idle'` (`FOR UPDATE SKIP LOCKED`), transitions `structure_milestone = 'in_progress'`, and dispatches `structure_job(book_id)`. `structure_job` invokes `BookStructureService` (`book_structure_service.py`) to:
+1. Deterministically solve printed-page offsets (`solve_content_page_numbers`) from `pages.detected_page_number` and manual `start_content_page` anchors, persisting `pages.content_page_number`.
+2. Extract a two-tier `book_sections` hierarchy (`chapter` → `work`, or synthetic fallback section when no ToC/headings exist) and mark `books.structure_milestone = 'complete'`, unblocking `chunking_scanner`.
 
 ## Cron Schedule
 
@@ -237,15 +209,15 @@ Authoritative source: `WorkerSettings.cron_jobs` in `services/worker/worker.py`.
 | `pipeline_driver` | Every 1 min (+ at startup) | Initialize, reset retryable failures, mark ready/error, enqueue summary jobs |
 | `ocr_scanner` | Every 1 min | Groups claimed pages by book |
 | `batch_ocr_poller_scanner` | Every 1 min | Polls in-flight `batch_ocr_jobs` (active whenever `ocr_batch_enabled` is `"true"`, which is the default) |
-| `chunking_scanner` | Every 1 min | Cross-book |
-| `embedding_scanner` | Every 1 min | Cross-book |
-| `batch_embedding_poller_scanner` | Every 1 min | Polls in-flight `batch_embedding_jobs` (no-op unless `embed_batch_enabled` has been used) |
 | `spell_check_scanner` | Every 1 min | Cross-book; no-op unless `spell_check_enabled` |
-| `batch_history_poller_scanner` | Every 1 min | Polls in-flight `batch_history_extraction_jobs` (no-op unless `history_batch_enabled` has been used) |
-| `batch_llm_spell_check_poller_scanner` | Every 1 min | Polls in-flight `batch_llm_spell_check_jobs` (no-op unless `llm_spell_check_batch_enabled` has been used) |
+| `structure_scanner` | Every 1 min | Claims OCR/spell-check-complete books for `structure_job` |
+| `chunking_scanner` | Every 1 min | Claims structure-complete books/pages for section-stream `chunking_job` |
+| `embedding_scanner` | Every 1 min | Cross-book (dispatches `embedding_job` or submits `batch_embedding_jobs`) |
+| `batch_embedding_poller_scanner` | Every 1 min | Polls in-flight `batch_embedding_jobs` (`embed_batch_enabled`) |
 | `event_dispatcher` | Every 1 min (+ at startup) | Reactive low-latency progression via the outbox |
 | `stale_watchdog` | Minute 0 and 30 (i.e. every 30 min) | Worker-heartbeat-aware reset |
-| `summary_scanner` | Every 5 min | Backfill/retry missing book summaries |
+| `summary_scanner` | Every 5 min | Backfills/retries missing or legacy-format book summaries (Batch or online) |
+| `batch_summary_poller_scanner` | Every 1 min | Polls in-flight `batch_summary_jobs` (`summary_batch_enabled`, default `"true"`) |
 | `graph_resolution_scanner` | Every 5 min | Claims `graph_resolution_queue` rows, dispatches one `graph_resolution_job` per scope; no-op unless `kg_enabled` |
 | `auto_correct_scanner` | Daily at 3:00 AM | Loops through all eligible pages in batches |
 | `maintenance_scanner` | Daily at 3:00 AM | Deletes old processed outbox events |
@@ -273,8 +245,7 @@ flowchart TD
     SPELL_OK["spell_check / succeeded"]
     SPELL_FAIL["spell_check / failed"]
     EXHAUSTED["ocr/chunking/embedding failed<br/>retry_count >= max<br/>(book-wide status=error;<br/>OCR only lands here via repeated<br/>PDF download failures — a per-page<br/>Gemini OCR error always soft-skips<br/>to OCR_OK at exhaustion instead)"]
-    HISTORY_NOTE["history_extraction_job<br/>(admin-triggered only — POST /api/admin/books/{id}/extract-history)<br/>Uses batch_history_extraction_jobs /<br/>history_dictionary_staging / history_dictionary.<br/>NOT part of this milestone state machine —<br/>no page/book milestone column involved.<br/>See HistoryExtractionJob section above."]
-    LLM_SPELL_NOTE["llm_spell_check_job<br/>(admin-triggered only — POST /{id}/reprocess/llm-spell-check;<br/>per-page edit-mode preview bypasses this job)<br/>Own pages.llm_spell_check_status column, not one of the<br/>four milestones above. No PipelineEvent, no retry_count,<br/>no scanner claim, not reset by StaleWatchdog.<br/>See LLMSpellCheckJob section above."]
+    BOOK_AC_NOTE["book_auto_correct_job<br/>(on-demand — POST /api/books/{id}/auto-correct)<br/>Runs UyghurOcrAutoHealer across all book pages,<br/>logs line-level edits in pipeline_events, and resets<br/>changed pages' chunking/embedding milestones to idle."]
 
     OCR_IDLE -->|OcrScanner: claim| OCR_IP
     OCR_IP -->|"Gemini call succeeds, or retries exhausted (soft-skip)"| OCR_OK
@@ -324,7 +295,7 @@ flowchart TD
     class EXHAUSTED,SPELL_TERMINAL terminal
     class BookReady book
     class BookError bookErr
-    class HISTORY_NOTE,LLM_SPELL_NOTE note
+    class BOOK_AC_NOTE note
 ```
 
 ## Retry Logic
@@ -363,15 +334,10 @@ All batch sizes, concurrency limits, and model names below are `system_configs` 
 | `ocr_batch_size_per_job` | `50` | `ocr_job` — pages per submitted batch-OCR sub-job |
 | `embed_batch_enabled` | `false` | `embedding_scanner` — routes embedding through the Gemini Batch API instead of `embedding_job` |
 | `embed_batch_max_chunks_per_job` | `100` | `batch_embedding_service` — chunks per submitted batch-embedding sub-job |
-| `ocr_batch_timeout_hours` / `embed_batch_timeout_hours` | `24` | Poller scanners — wall-clock timeout before marking a stuck batch job's pages failed |
-| `embed_batch_max_retry_count` | `3` | `batch_embedding_service` (poller scanner) — per-chunk retry budget before giving up. Batch OCR has no equivalent dedicated key — `batch_ocr_service` reuses `ocr_max_retry_count` (default `10`) as its per-page retry budget instead |
-| `history_extraction_enabled` | `true` | `history_extraction_job` — pipeline-level feature flag; also gates `POST /api/admin/books/{book_id}/extract-history` |
-| `history_gemini_model` | `gemini-3.5-flash-lite` | `history_extraction_job` / `batch_history_extraction_service` — Gemini model used for term extraction and factual synthesis |
-| `history_batch_size` | `15` | `history_extraction_service` / `batch_history_extraction_service` — pages per sliding-window/batch extraction request |
-| `history_batch_enabled` | `false` | `history_extraction_job` — routes extraction through the Gemini Batch API instead of inline; unlike batch OCR/embedding, there is no dedicated `*_timeout_hours` or `*_max_retry_count` key for stuck batch history jobs |
-| `llm_spell_check_batch_enabled` | `false` | The book-wide `POST /{book_id}/reprocess/llm-spell-check` endpoint — routes it through the Gemini Batch API instead of live calls; also gates whether `batch_llm_spell_check_poller_scanner` finds anything to poll. Like batch history, there is no dedicated `*_timeout_hours`/`*_max_retry_count` key for a stuck batch LLM-spell-check job. Does not affect the single-page endpoint, which always uses the live path |
-| `gemini_llm_spell_check_model` | `gemini-3.1-flash-lite` | `llm_spell_check_service` / `batch_llm_spell_check_service` — Gemini model used for LLM-based spell correction, both live and batch paths |
-| `MAX_PARALLEL_LLM_SPELL_CHECK` (env) | `6` | `llm_spell_check_job` — pages spell-checked concurrently via Gemini |
+| `ocr_batch_timeout_hours` / `embed_batch_timeout_hours` / `summary_batch_timeout_hours` | `24` | Poller scanners — wall-clock timeout before marking a stuck batch job failed |
+| `embed_batch_max_retry_count` / `summary_batch_max_retry_count` | `3` | `batch_embedding_service` / `batch_summary_service` — retry budget before halting automatic batch resubmission (`batch_ocr_service` reuses `ocr_max_retry_count`, default `10`) |
+| `summary_batch_enabled` | `true` | `summary_scanner` / `summary_job` — routes book summary generation through `batch_summary_service` (`batch_summary_jobs`) instead of live `summary_job` execution |
+| `summary_gemini_model` | `gemini-3.7-flash` | `summary_job` / `batch_summary_service` — Gemini model used for 3–4 section analytical book summaries |
 | `MAX_PARALLEL_SPELL_CHECK` (env) | `6` | `spell_check_job` — pages spell-checked concurrently |
 | `MAX_CONCURRENT_SPELL_CHECK_BOOKS` (env) | `3` | `spell_check_scanner` — books actively spell-checked at once |
 | `MAX_PARALLEL_AUTO_CORRECT` (env) | `10` | `auto_correct_job` — pages corrected concurrently |

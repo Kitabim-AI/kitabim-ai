@@ -741,6 +741,11 @@ test('hero spotlight places category tags inline with author and appends summary
 
     // Author and category tag share the same inline flex metadata row
     const heroSection = summaryBtn.closest('section')!;
+    const heroBookmarkBtn = Array.from(heroSection.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('library.showcase.addBookmark')
+    );
+    expect(heroBookmarkBtn).toBeDefined();
+
     const authorSpan = Array.from(heroSection.querySelectorAll('span')).find(
       (el) => el.textContent === 'Author 1'
     );

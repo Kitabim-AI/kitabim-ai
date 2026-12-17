@@ -316,3 +316,18 @@ def test_is_wave_batching_enabled_and_inference_defaults(monkeypatch):
     monkeypatch.setenv("SURYA_INFERENCE_CTX_PER_SLOT", "12288")
     apply_surya_inference_defaults()
     assert os.environ["SURYA_INFERENCE_CTX_PER_SLOT"] == "12288"
+
+
+def test_get_putuk_tiebreak_model_defaults_to_gemini_decision_2(monkeypatch):
+    from engine.config import DEFAULT_PUTUK_TIEBREAK_MODEL, get_putuk_tiebreak_model
+
+    monkeypatch.delenv("KITABIM_OCR_PUTUK_TIEBREAK_MODEL", raising=False)
+    monkeypatch.delenv("OCR_PUTUK_TIEBREAK_MODEL", raising=False)
+    assert DEFAULT_PUTUK_TIEBREAK_MODEL == "gemini-decision-2"
+    assert get_putuk_tiebreak_model() == "gemini-decision-2"
+
+    monkeypatch.setenv("OCR_PUTUK_TIEBREAK_MODEL", "gemini-4-hydrogen")
+    assert get_putuk_tiebreak_model() == "gemini-4-hydrogen"
+
+    monkeypatch.setenv("KITABIM_OCR_PUTUK_TIEBREAK_MODEL", "gemini-decision-2")
+    assert get_putuk_tiebreak_model() == "gemini-decision-2"

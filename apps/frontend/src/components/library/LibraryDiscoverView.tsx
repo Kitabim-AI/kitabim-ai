@@ -1032,12 +1032,20 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                       </button>
                     )}
 
-                    {/* Hero CTAs — Single balanced row across mobile & desktop */}
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-1">
+                    {/* Hero CTAs — Balanced 2-row layout on mobile when authenticated, inline row on sm+ */}
+                    <div
+                      className={
+                        isAuthenticated
+                          ? 'flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 pt-1'
+                          : 'flex flex-wrap items-center gap-2 sm:gap-3 pt-1'
+                      }
+                    >
                       <button
                         type="button"
                         onClick={() => onOpenBook(heroBook)}
-                        className="shrink-0 justify-center px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-white text-slate-950 font-bold text-xs sm:text-base inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer hover:scale-[1.02] active:scale-95 transition-all shadow-lg"
+                        className={`${
+                          isAuthenticated ? 'w-full sm:w-auto' : 'shrink-0'
+                        } justify-center px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-white text-slate-950 font-bold text-xs sm:text-base inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer hover:scale-[1.02] active:scale-95 transition-all shadow-lg`}
                       >
                         <BookOpen
                           size={16}
@@ -1049,40 +1057,53 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                         </span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => onAskBook(heroBook)}
-                        className="flex-1 sm:flex-initial min-w-0 justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base text-white bg-sky-500/25 hover:bg-sky-500/35 border border-sky-300/35 backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all"
+                      <div
+                        className={
+                          isAuthenticated
+                            ? 'grid grid-cols-2 gap-2 sm:contents'
+                            : 'contents'
+                        }
                       >
-                        <Bot
-                          size={16}
-                          className="sm:w-[18px] sm:h-[18px] shrink-0"
-                        />
-                        <span className="truncate uyghur-text">
-                          {t('library.showcase.askAi')}
-                        </span>
-                      </button>
-
-                      {isAuthenticated && (
                         <button
                           type="button"
-                          onClick={() => onToggleBookmark(heroBook)}
-                          aria-label={t('library.showcase.addBookmark')}
-                          title={t('library.showcase.addBookmark')}
-                          className={`w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-xl sm:rounded-2xl flex items-center justify-center border backdrop-blur-md cursor-pointer transition-all ${
-                            heroBookmarked
-                              ? 'bg-amber-400/25 border-amber-300/50 text-amber-300'
-                              : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                          }`}
+                          onClick={() => onAskBook(heroBook)}
+                          className={`${
+                            isAuthenticated ? '' : 'flex-1 sm:flex-initial'
+                          } min-w-0 justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base text-white bg-sky-500/25 hover:bg-sky-500/35 border border-sky-300/35 backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all`}
                         >
-                          <BookmarkIcon
-                            size={17}
-                            className={`sm:w-[18px] sm:h-[18px] ${
-                              heroBookmarked ? 'fill-current' : ''
-                            }`}
+                          <Bot
+                            size={16}
+                            className="sm:w-[18px] sm:h-[18px] shrink-0"
                           />
+                          <span className="truncate uyghur-text">
+                            {t('library.showcase.askAi')}
+                          </span>
                         </button>
-                      )}
+
+                        {isAuthenticated && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleBookmark(heroBook)}
+                            className={`min-w-0 justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base border backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all ${
+                              heroBookmarked
+                                ? 'bg-amber-400/25 border-amber-300/50 text-amber-300'
+                                : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                            }`}
+                          >
+                            <BookmarkIcon
+                              size={16}
+                              className={`sm:w-[18px] sm:h-[18px] shrink-0 ${
+                                heroBookmarked ? 'fill-current' : ''
+                              }`}
+                            />
+                            <span className="truncate uyghur-text">
+                              {heroBookmarked
+                                ? t('library.showcase.bookmarked')
+                                : t('library.showcase.addBookmark')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
