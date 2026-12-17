@@ -36,7 +36,7 @@ async def rag_eval_job(ctx: dict, eval_id: int) -> None:
 
         config_repo = SystemConfigsRepository(session)
         model = await config_repo.get_value(
-            "rag_gemini_judge_model", "gemini-3.1-flash-lite"
+            "rag_gemini_judge_model", "gemini-decision-2"
         )
         pricing_map, fallback_price = await get_model_pricing_from_repo(config_repo)
 

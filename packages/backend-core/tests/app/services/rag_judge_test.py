@@ -86,3 +86,51 @@ async def test_score_answer_raises_on_non_numeric_field():
             await score_answer(
                 question="q", answer="a", context="c", model="gemini-test"
             )
+
+
+@pytest.mark.asyncio
+async def test_score_answer_decision2_normalizes_expected_scores():
+    fake_resp = {
+        "answers": {
+            "faithfulness": {"score": 3.8, "confidence": 0.90},
+            "answer_relevance": {"score": 3.6, "confidence": 0.85},
+            "context_precision": {"score": 2.0, "confidence": 0.72},
+        },
+        "usage": {"total_input_tokens": 920, "total_output_tokens": 0},
+    }
+    mock_decision = AsyncMock(return_value=fake_resp)
+    usage: dict = {}
+    with patch("app.services.rag.judge.create_decision", mock_decision):
+        scores = await score_answer(
+            question="سوئال",
+            answer="جاۋاب",
+            context="مەزمۇن",
+            model="gemini-decision-2",
+            usage_out=usage,
+        )
+
+    assert scores.faithfulness == 0.95
+    assert scores.answer_relevance == 0.9
+    assert scores.context_precision == 0.5
+    mock_decision.assert_awaited_once()
+    assert mock_decision.await_args.kwargs["model_name"] == "gemini-decision-2"
+    assert mock_decision.await_args.kwargs["stage"] == "judge"
+    assert mock_decision.await_args.kwargs["usage_out"] is usage
+
+
+@pytest.mark.asyncio
+async def test_score_answer_decision2_raises_on_missing_dimension():
+    fake_resp = {
+        "answers": {
+            "faithfulness": {"score": 4.0},
+            "answer_relevance": {"score": 4.0},
+        }
+    }
+    with patch(
+        "app.services.rag.judge.create_decision",
+        AsyncMock(return_value=fake_resp),
+    ):
+        with pytest.raises(ValueError, match="missing/invalid score fields"):
+            await score_answer(
+                question="q", answer="a", context="c", model="gemini-decision-2"
+            )

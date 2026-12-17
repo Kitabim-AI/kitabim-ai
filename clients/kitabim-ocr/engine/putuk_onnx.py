@@ -3141,7 +3141,24 @@ class OpticalWitnessAligner:
 
 # ── 7. Tier-3 Constrained Gemini Contextual Tie-Breaker ───────────────────────
 
-DEFAULT_TIEBREAK_MODEL = "gemini-3.5-flash"
+DEFAULT_TIEBREAK_MODEL = "gemini-decision-2"
+DEFAULT_DECISION_MIN_CONFIDENCE = 0.60
+
+DECISION2_TIEBREAKER_RUBRIC = (
+    "You are an expert Uyghur literary proofreader resolving optical character recognition (OCR) "
+    "word disagreements in modern Uyghur book excerpts written in Uyghur Arabic script. Each question "
+    "shows a paragraph excerpt with `<<SLOT>>` marking one disputed token position and candidate options:\n"
+    "- `cand_0`: general VLM OCR reading (strong context awareness and standard compound "
+    "word spacing, though it may echo nearby words, drop or insert medial letters, or confuse dots).\n"
+    "- `cand_1`: dedicated Uyghur optical character CNN reading (accurately reads printed "
+    "glyphs, proper names, and inflections, though aged print specks occasionally confuse "
+    "rounded vowels `و/ۇ/ۆ/ۈ` or insert a spurious space after non-connecting letters `ر/ز/د/ا/ە/و/ۇ/ۆ/ۈ`).\n"
+    "- `cand_2`..`cand_5`: valid Uyghur dictionary words from the same visual character family.\n"
+    "Select the single grammatically, semantically, and orthographically correct modern "
+    "Uyghur option written in Uyghur Arabic script to fill `<<SLOT>>`. When options differ "
+    "only by a spurious space inside a standard compound quantifier or pronoun, prefer the "
+    "joined modern Uyghur form (`cand_0`)."
+)
 
 TIEBREAKER_SYSTEM_INSTRUCTION = (
     "You are an expert Uyghur literary proofreader resolving optical character recognition (OCR) "
@@ -3204,7 +3221,7 @@ def resolve_gemini_api_key() -> str | None:
 
 
 class GeminiSlotTieBreaker:
-    """Batched constrained slot tie-breaker using the Gemini Interactions API (`store=False`)."""
+    """Batched constrained slot tie-breaker using the Gemini Decisions API (`gemini-decision-2`)."""
 
     def __init__(
         self,
@@ -3212,15 +3229,22 @@ class GeminiSlotTieBreaker:
         *,
         api_key: str | None = None,
         batch_size: int = 50,
+        min_confidence: float = DEFAULT_DECISION_MIN_CONFIDENCE,
     ) -> None:
         if model_name.startswith(("gemini-2.", "gemini-1.5")):
             logger.warning(
-                "Deprecated model %s requested; substituting gemini-4-hydrogen",
+                "Deprecated model %s requested; substituting gemini-decision-2",
                 model_name,
             )
-            model_name = "gemini-4-hydrogen"
+            model_name = DEFAULT_TIEBREAK_MODEL
         self.model_name = model_name
-        self.batch_size = max(1, batch_size)
+        self._is_decision_model = self.model_name.startswith("gemini-decision")
+        self.batch_size = (
+            min(max(1, batch_size), 1000)
+            if self._is_decision_model
+            else max(1, batch_size)
+        )
+        self.min_confidence = min(max(0.0, float(min_confidence)), 1.0)
         resolved_key = api_key or resolve_gemini_api_key()
         if not resolved_key:
             raise RuntimeError("GEMINI_API_KEY not found in environment or .env")
@@ -3228,9 +3252,14 @@ class GeminiSlotTieBreaker:
         from google import genai
         from google.genai import types as genai_types
 
+        http_opts = (
+            genai_types.HttpOptions(api_version="v1beta", timeout=90_000)
+            if self._is_decision_model
+            else genai_types.HttpOptions(timeout=90_000)
+        )
         self.client = genai.Client(
             api_key=resolved_key,
-            http_options=genai_types.HttpOptions(timeout=90_000),
+            http_options=http_opts,
         )
         self.total_input_tokens = 0
         self.total_output_tokens = 0
@@ -3239,9 +3268,124 @@ class GeminiSlotTieBreaker:
     def resolve_slots(self, slots: Sequence[DisputedSlot]) -> dict[int, str]:
         if not slots:
             return {}
+        if self._is_decision_model:
+            return self._resolve_slots_decisions(slots)
+        return self._resolve_slots_interactions(slots)
 
+    def _resolve_slots_decisions(self, slots: Sequence[DisputedSlot]) -> dict[int, str]:
+        decisions: dict[int, str] = {}
+
+        for start in range(0, len(slots), self.batch_size):
+            chunk = slots[start : start + self.batch_size]
+            questions: dict[str, Any] = {}
+            key_maps: dict[int, dict[str, str]] = {}
+            active_slots: list[DisputedSlot] = []
+
+            for slot in chunk:
+                unique_cands: list[str] = []
+                for cand in slot.candidates:
+                    if cand and cand not in unique_cands:
+                        unique_cands.append(cand)
+                if len(unique_cands) < 2:
+                    decisions[slot.slot_id] = (
+                        unique_cands[0] if unique_cands else slot.base_norm
+                    )
+                    continue
+
+                qk = f"s_{slot.slot_id}"
+                criteria: dict[str, str] = {}
+                kmap: dict[str, str] = {}
+                for idx, cand in enumerate(unique_cands):
+                    okey = f"cand_{idx}"
+                    kmap[okey] = cand
+                    if idx == 0:
+                        criteria[okey] = f"'{cand}' (VLM OCR reading)"
+                    elif idx == 1:
+                        criteria[okey] = (
+                            f"'{cand}' (Uyghur optical CNN reading, glyph confidence {slot.putuk_diff_conf:.2f})"
+                        )
+                    else:
+                        criteria[okey] = f"'{cand}' (visual-family dictionary variant)"
+
+                key_maps[slot.slot_id] = kmap
+                questions[qk] = {
+                    "type": "choice",
+                    "instructions": (
+                        f"Excerpt:\n{slot.sentence_with_slot}\n"
+                        "Which candidate fills `<<SLOT>>` accurately in modern Uyghur?"
+                    ),
+                    "criteria": criteria,
+                }
+                active_slots.append(slot)
+
+            if not questions:
+                continue
+
+            resp = None
+            for attempt in range(3):
+                try:
+                    resp = self.client.decisions.create(
+                        model=self.model_name,
+                        input=DECISION2_TIEBREAKER_RUBRIC,
+                        questions=questions,
+                    )
+                    break
+                except Exception as batch_exc:
+                    if attempt == 2:
+                        logger.warning(
+                            "Gemini decision tie-breaker batch at offset=%d (%d slots) failed after 3 attempts; keeping Tier-1 text for this batch: %s",
+                            start,
+                            len(active_slots),
+                            batch_exc,
+                        )
+                    else:
+                        import time as _t
+
+                        _t.sleep(2.0 * (attempt + 1))
+
+            if resp is None:
+                continue
+
+            self.total_calls += 1
+            usage = getattr(resp, "usage", None)
+            if usage is not None:
+                self.total_input_tokens += int(
+                    getattr(usage, "total_input_tokens", None)
+                    or getattr(usage, "input_tokens", 0)
+                    or 0
+                )
+                self.total_output_tokens += int(
+                    getattr(usage, "total_output_tokens", None)
+                    or getattr(usage, "output_tokens", 0)
+                    or 0
+                )
+
+            answers = getattr(resp, "answers", None) or {}
+            for slot in active_slots:
+                ans = answers.get(f"s_{slot.slot_id}")
+                if ans is None:
+                    decisions[slot.slot_id] = slot.base_norm
+                    continue
+                kmap = key_maps[slot.slot_id]
+                chosen = normalize_uyghur_chars(
+                    str(
+                        kmap.get(str(getattr(ans, "choice", "") or ""), slot.base_norm)
+                    ).strip()
+                )
+                conf = float(getattr(ans, "confidence", 0.0) or 0.0)
+                if chosen in slot.candidates and conf >= self.min_confidence:
+                    decisions[slot.slot_id] = chosen
+                else:
+                    decisions[slot.slot_id] = slot.base_norm
+
+        return decisions
+
+    def _resolve_slots_interactions(
+        self, slots: Sequence[DisputedSlot]
+    ) -> dict[int, str]:
         decisions: dict[int, str] = {}
         by_id = {s.slot_id: s for s in slots}
+        thinking_level = "low" if self.model_name.startswith("gemini-4") else "minimal"
 
         for start in range(0, len(slots), self.batch_size):
             chunk = slots[start : start + self.batch_size]
@@ -3264,7 +3408,7 @@ class GeminiSlotTieBreaker:
                         system_instruction=TIEBREAKER_SYSTEM_INSTRUCTION,
                         input=payload,
                         store=False,
-                        generation_config={"thinking_level": "minimal"},
+                        generation_config={"thinking_level": thinking_level},
                         response_format={
                             "type": "text",
                             "mime_type": "application/json",

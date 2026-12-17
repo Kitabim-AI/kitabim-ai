@@ -10,8 +10,17 @@ import logging
 
 from google.genai import types
 
-from app.core.prompts import RAG_RERANK_PROMPT
-from app.llm.models import build_text_llm, chat_plumbing_thinking_config
+from app.core.prompts import (
+    RAG_DECISION_RERANK_CRITERIA,
+    RAG_DECISION_RERANK_INPUT_TEMPLATE,
+    RAG_RERANK_PROMPT,
+)
+from app.llm.models import (
+    build_text_llm,
+    chat_plumbing_thinking_config,
+    create_decision,
+    is_decision_model,
+)
 from app.services.rag.agent.config import (
     AGENT_MAX_CONTEXT_CHUNKS,
     CHUNK_RESULT_TOOLS,
@@ -25,6 +34,10 @@ from app.utils.observability import log_json
 logger = logging.getLogger("app.services.rag.agent.reranker")
 
 _NO_DOCS_MESSAGE = "NO RELEVANT DOCUMENTS FOUND IN THE LIBRARY."
+# Expected score threshold on the 3-level [0, 1, 2] rubric: keeps passages with
+# genuine partial/indirect evidence (>= 0.50) and direct answers (~1.5-2.0) while
+# filtering off-topic noise (~0.0-0.3).
+DECISION_RERANK_MIN_SCORE = 0.50
 
 
 def is_better_duplicate(new_meta: dict, old_meta: dict) -> bool:
@@ -169,6 +182,81 @@ def _format_rerank_candidate(doc: Document) -> str:
     return format_document(doc)
 
 
+async def _rerank_documents_decision(
+    safe_q: str,
+    safe_cands: str,
+    capped: list[Document],
+    model: str,
+    limit: int,
+) -> list[Document]:
+    """Score and order `capped` in a single forward pass via `gemini-decision-2`."""
+    input_text = RAG_DECISION_RERANK_INPUT_TEMPLATE.format(
+        question=safe_q, candidates=safe_cands
+    )
+    questions = {
+        f"c_{i}": {
+            "type": "score",
+            "instructions": (
+                f"Rate how relevant candidate passage [{i}] inside <candidates> "
+                "is for answering <question>."
+            ),
+            "criteria": RAG_DECISION_RERANK_CRITERIA,
+        }
+        for i in range(1, len(capped) + 1)
+    }
+    resp = await create_decision(
+        input_text,
+        questions,
+        model_name=model,
+        stage="reranker",
+    )
+    answers = resp.get("answers")
+    if not isinstance(answers, dict):
+        raise ValueError(f"Decision reranker returned no answers dict: {resp!r}")
+
+    scored: list[tuple[float, int, Document]] = []
+    scores_by_id: dict[int, float] = {}
+    for i, doc in enumerate(capped, start=1):
+        ans = answers.get(f"c_{i}")
+        if (
+            not isinstance(ans, dict)
+            or not isinstance(ans.get("score"), (int, float))
+            or isinstance(ans.get("score"), bool)
+        ):
+            raise ValueError(
+                f"Decision reranker missing numeric score for c_{i}: {ans!r}"
+            )
+        val = float(ans["score"])
+        scores_by_id[id(doc)] = val
+        if val >= DECISION_RERANK_MIN_SCORE:
+            scored.append((val, i, doc))
+
+    scored.sort(
+        key=lambda item: (
+            item[0],
+            item[2].metadata.get("rrf_score", 0.0),
+            item[2].metadata.get("score", 0.0),
+            -item[1],
+        ),
+        reverse=True,
+    )
+    ordered_docs = [doc for _, _, doc in scored]
+
+    if not ordered_docs and capped:
+        for d in sorted(
+            capped,
+            key=lambda d: (
+                scores_by_id.get(id(d), 0.0),
+                d.metadata.get("rrf_score", 0.0),
+                d.metadata.get("score", 0.0),
+            ),
+            reverse=True,
+        )[:MIN_CHUNKS_AFTER_GRADING]:
+            ordered_docs.append(d)
+
+    return ordered_docs[:limit]
+
+
 async def rerank_documents(
     question: str,
     candidates: list[Document],
@@ -186,6 +274,13 @@ async def rerank_documents(
     )
     safe_q = (question or "").replace("</question>", "&lt;/question&gt;")
     safe_cands = numbered.replace("</candidates>", "&lt;/candidates&gt;")
+    limit = max_chunks if max_chunks is not None else AGENT_MAX_CONTEXT_CHUNKS
+
+    if is_decision_model(model):
+        return await _rerank_documents_decision(
+            safe_q, safe_cands, capped, model, limit
+        )
+
     prompt = RAG_RERANK_PROMPT.format(question=safe_q, candidates=safe_cands)
 
     llm = build_text_llm(model)

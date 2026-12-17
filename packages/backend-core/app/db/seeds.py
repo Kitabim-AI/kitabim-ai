@@ -222,18 +222,18 @@ async def seed_system_configs(session: AsyncSession):
         },
         {
             "key": "rag_gemini_judge_model",
-            "value": "gemini-3.1-flash-lite",
-            "description": "Gemini model used for the RAG answer-quality judge (faithfulness/answer_relevance/context_precision scoring).",
+            "value": "gemini-decision-2",
+            "description": "Gemini model used for the RAG answer-quality judge (faithfulness/answer_relevance/context_precision scoring via Gemini Decisions API).",
         },
         {
             "key": "rag_reranker_enabled",
             "value": "true",
-            "description": "Globally enable/disable LLM-based reranking of retrieved chunks. Adds one Gemini call to the live chat request path. Set to 'false' to fall back to the relative-score grading heuristic (_grade_context) with zero behavior change.",
+            "description": "Globally enable/disable LLM-based reranking of retrieved chunks. Adds one Gemini Decisions API call to the live chat request path. Set to 'false' to fall back to the relative-score grading heuristic (_grade_context) with zero behavior change.",
         },
         {
             "key": "rag_gemini_reranker_model",
-            "value": "gemini-3.1-flash-lite",
-            "description": "Gemini model used for LLM-based reranking of retrieved chunks.",
+            "value": "gemini-decision-2",
+            "description": "Gemini model used for LLM-based reranking of retrieved chunks (default: gemini-decision-2).",
         },
         {
             "key": "rag_vector_top_k",
@@ -284,11 +284,6 @@ async def seed_system_configs(session: AsyncSession):
             "key": "rag_verified_cache_enabled",
             "value": "true",
             "description": "When true, reuses verified first-turn rag_evaluations answers (all judge scores >= 0.85, no negative feedback, matching scope/categories) at $0 LLM cost.",
-        },
-        {
-            "key": "rag_judge_followup_sample_rate",
-            "value": "0.15",
-            "description": "Fraction (0.0 to 1.0) of follow-up chat turns scored asynchronously by rag_eval_job when rag_judge_scoring_enabled=true. First-turn answers are always scored so they can qualify for verified caching and showcase.",
         },
         {
             "key": "rag_tiered_answer_model_enabled",

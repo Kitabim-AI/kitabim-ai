@@ -66,6 +66,8 @@ Provides sequential SQL migration scripts and rollbacks for the Kitabim AI Postg
 - `[131_import_tilkandict_ug_en_part5.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 5/7, 20,770 entries).
 - `[132_import_tilkandict_ug_en_part6.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 6/7, 20,886 entries).
 - `[133_import_tilkandict_ug_en_part7.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 7/7, 19,810 entries).
+- `[134_create_chunk_bm25_sidecar.sql:chunks]` — Adds morphology-aware BM25 sidecar column/index on `chunks`.
+- `[135_switch_reranker_and_judge_to_decision2.sql:system_configs]` — Switches `rag_gemini_reranker_model` and `rag_gemini_judge_model` to `gemini-decision-2`, removes `rag_judge_followup_sample_rate` selective sampling, and adds `gemini-decision-1` / `gemini-decision-2` rates to `sys_llm_model_pricing`.
 
 ## Invariants
 - `[001_initial_baseline.sql:books]` — Migrations `002`-`033` are squashed into `001_initial_baseline.sql`; active sequential numbering begins at `034`.

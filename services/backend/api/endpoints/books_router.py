@@ -1980,7 +1980,7 @@ async def get_book_chunks_inspector(
         if configs_repo is None:
             configs_repo = SystemConfigsRepository(session)
         reranker_model = await configs_repo.get_value(
-            "rag_gemini_reranker_model", "gemini-3.1-flash-lite"
+            "rag_gemini_reranker_model", "gemini-decision-2"
         )
         pool_chunks = [
             c
