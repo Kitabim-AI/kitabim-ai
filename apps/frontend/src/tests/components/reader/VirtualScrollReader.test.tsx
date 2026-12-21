@@ -448,5 +448,192 @@ test('proactively loads page 21 when a guest reading at page 20 logs in', async 
   expect(PersistenceService.getBookPages).toHaveBeenCalledWith('book-test-20', 20, 1); // skip 20 = page 21
 });
 
+test('renders ambient blurred book cover above visible page 1 without affecting data-page-number elements', () => {
+  vi.mocked(AuthModule.useAuth).mockReturnValue({
+    isAuthenticated: true,
+    user: { id: 'user-1', role: 'reader' },
+  } as any);
+
+  const { container, rerender } = render(
+    <I18nContext.Provider value={i18nValue}>
+      <VirtualScrollReader
+        bookId="book-cover"
+        totalPages={3}
+        fontSize={16}
+        bookTitle="Cover Book"
+        coverUrl="/api/covers/book-cover.jpg"
+        scrollParentRef={{ current: document.createElement('div') }}
+      />
+    </I18nContext.Provider>
+  );
+
+  // Re-render with loaded page data to verify both page 1 and page 2 are visible below the cover
+  rerender(
+    <I18nContext.Provider value={i18nValue}>
+      <VirtualScrollReader
+        bookId="book-cover"
+        totalPages={3}
+        fontSize={16}
+        bookTitle="Cover Book"
+        coverUrl="/api/covers/book-cover.jpg"
+        selectedBookPages={[
+          { pageNumber: 1, text: 'Visible page 1 text', status: 'ready' },
+          { pageNumber: 2, text: 'Visible page 2 text', status: 'ready' },
+        ]}
+        scrollParentRef={{ current: document.createElement('div') }}
+      />
+    </I18nContext.Provider>
+  );
+
+  const coverEl = screen.getByTestId('book-cover-page');
+  expect(coverEl).toBeInTheDocument();
+  expect(coverEl).not.toHaveAttribute('data-page-number');
+
+  // Ambient blurred backdrop + crisp foreground cover image
+  const imgs = coverEl.querySelectorAll('img');
+  expect(imgs.length).toBe(2);
+  expect(imgs[0]).toHaveAttribute('aria-hidden', 'true');
+  expect(imgs[1]).toHaveAttribute('src', '/api/covers/book-cover.jpg');
+  expect(imgs[1]).toHaveAttribute('alt', 'Cover Book');
+  expect(imgs[1]).toHaveAttribute('loading', 'eager');
+
+  const numberedPages = container.querySelectorAll('[data-page-number]');
+  expect(numberedPages.length).toBe(3);
+  expect(coverEl.compareDocumentPosition(numberedPages[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  // Both page 1 and page 2 render PageItem below the cover
+  expect(screen.getAllByTestId('page-item').length).toBe(2);
+});
+
+test('does not render book cover when coverUrl is absent or while editing a page', () => {
+  vi.mocked(AuthModule.useAuth).mockReturnValue({
+    isAuthenticated: true,
+    user: { id: 'user-1', role: 'reader' },
+  } as any);
+
+  const { rerender } = render(
+    <I18nContext.Provider value={i18nValue}>
+      <VirtualScrollReader
+        bookId="book-no-cover"
+        totalPages={3}
+        fontSize={16}
+        scrollParentRef={{ current: document.createElement('div') }}
+      />
+    </I18nContext.Provider>
+  );
+  expect(screen.queryByTestId('book-cover-page')).not.toBeInTheDocument();
+
+  rerender(
+    <I18nContext.Provider value={i18nValue}>
+      <VirtualScrollReader
+        bookId="book-editing"
+        totalPages={3}
+        fontSize={16}
+        coverUrl="/api/covers/book-editing.jpg"
+        editingPageNum={1}
+        scrollParentRef={{ current: document.createElement('div') }}
+      />
+    </I18nContext.Provider>
+  );
+  expect(screen.queryByTestId('book-cover-page')).not.toBeInTheDocument();
+});
+
+test('hides book cover cleanly if the cover image fails to load', () => {
+  vi.mocked(AuthModule.useAuth).mockReturnValue({
+    isAuthenticated: true,
+    user: { id: 'user-1', role: 'reader' },
+  } as any);
+
+  render(
+    <I18nContext.Provider value={i18nValue}>
+      <VirtualScrollReader
+        bookId="book-broken-cover"
+        totalPages={3}
+        fontSize={16}
+        coverUrl="/api/covers/missing.jpg"
+        scrollParentRef={{ current: document.createElement('div') }}
+      />
+    </I18nContext.Provider>
+  );
+
+  const coverEl = screen.getByTestId('book-cover-page');
+  fireEvent.error(coverEl.querySelectorAll('img')[1]);
+  expect(screen.queryByTestId('book-cover-page')).not.toBeInTheDocument();
+});
+
+test('keeps initial scroll on cover when opening at page 1, and scrolls to page when resuming or highlighting a quote', () => {
+  vi.mocked(AuthModule.useAuth).mockReturnValue({
+    isAuthenticated: true,
+    user: { id: 'user-1', role: 'reader' },
+  } as any);
+
+  const originalGetBCR = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (this.getAttribute('data-testid') === 'book-cover-page') {
+      return { top: 24, bottom: 524, left: 0, right: 400, width: 400, height: 500, x: 0, y: 24, toJSON() {} } as DOMRect;
+    }
+    if (this.getAttribute('data-page-number') === '1') {
+      return { top: 540, bottom: 940, left: 0, right: 400, width: 400, height: 400, x: 0, y: 540, toJSON() {} } as DOMRect;
+    }
+    if (this.getAttribute('data-page-number') === '3') {
+      return { top: 1340, bottom: 1740, left: 0, right: 400, width: 400, height: 400, x: 0, y: 1340, toJSON() {} } as DOMRect;
+    }
+    return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+  };
+
+  try {
+    const container1 = document.createElement('div');
+    container1.scrollTo = vi.fn();
+    render(
+      <I18nContext.Provider value={i18nValue}>
+        <VirtualScrollReader
+          bookId="book-start-cover"
+          totalPages={4}
+          initialPage={1}
+          fontSize={16}
+          coverUrl="/api/covers/book-start-cover.jpg"
+          scrollParentRef={{ current: container1 }}
+        />
+      </I18nContext.Provider>
+    );
+    expect(container1.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+
+    const container2 = document.createElement('div');
+    container2.scrollTo = vi.fn();
+    render(
+      <I18nContext.Provider value={i18nValue}>
+        <VirtualScrollReader
+          bookId="book-quote-p1"
+          totalPages={4}
+          initialPage={1}
+          pendingQuoteHighlight="highlighted quote"
+          fontSize={16}
+          coverUrl="/api/covers/book-quote-p1.jpg"
+          scrollParentRef={{ current: container2 }}
+        />
+      </I18nContext.Provider>
+    );
+    expect(container2.scrollTo).toHaveBeenCalledWith({ top: 516, behavior: 'instant' });
+
+    const container3 = document.createElement('div');
+    container3.scrollTo = vi.fn();
+    render(
+      <I18nContext.Provider value={i18nValue}>
+        <VirtualScrollReader
+          bookId="book-resume-p3"
+          totalPages={4}
+          initialPage={3}
+          fontSize={16}
+          coverUrl="/api/covers/book-resume-p3.jpg"
+          scrollParentRef={{ current: container3 }}
+        />
+      </I18nContext.Provider>
+    );
+    expect(container3.scrollTo).toHaveBeenCalledWith({ top: 1316, behavior: 'instant' });
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = originalGetBCR;
+  }
+});
+
 
 

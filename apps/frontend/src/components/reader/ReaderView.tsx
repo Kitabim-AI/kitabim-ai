@@ -26,6 +26,7 @@ import { BookmarksDrawer } from './BookmarksDrawer';
 import { ChatInterface } from '../chat/ChatInterface';
 import { ShareModal } from '../share/ShareModal';
 import { GlassPanel } from '../ui/GlassPanel';
+import { BookCoverPage } from './BookCoverPage';
 import { PageItem } from './PageItem';
 import VirtualScrollReader from './VirtualScrollReader';
 
@@ -104,6 +105,7 @@ export const ReaderView: React.FC = () => {
   const [mobileTab, setMobileTab] = useState<'reader' | 'chat'>(readerInitialMobileTab);
   const [showBookmarksDrawer, setShowBookmarksDrawer] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [fullDocCoverFailed, setFullDocCoverFailed] = useState(false);
   const [showFontSlider, setShowFontSlider] = useState(false);
   const [sliderPos, setSliderPos] = useState({ top: 0, left: 0 });
   const fontButtonRef = useRef<HTMLButtonElement>(null);
@@ -462,6 +464,11 @@ export const ReaderView: React.FC = () => {
 
   const contentPageOffset = selectedBook.contentPageOffset ?? (selectedBook as any).content_page_offset ?? 0;
   const contentPageMap = selectedBook.contentPageMap ?? (selectedBook as any).content_page_map ?? null;
+  const selectedBookCoverUrl = selectedBook.coverUrl ?? (selectedBook as any).cover_url ?? null;
+
+  useEffect(() => {
+    setFullDocCoverFailed(false);
+  }, [selectedBook.id, selectedBookCoverUrl]);
 
   const handleTocPageClick = useCallback((targetPage: number) => {
     if (isGuest && targetPage > 20) {
@@ -714,6 +721,7 @@ export const ReaderView: React.FC = () => {
                 tempPageText={tempPageText}
                 bookTitle={selectedBook.title}
                 bookAuthor={selectedBook.author}
+                coverUrl={selectedBookCoverUrl}
                 pendingQuoteHighlight={pendingQuoteHighlight}
                 onQuoteHighlightApplied={() => setPendingQuoteHighlight(null)}
                 onEdit={(pageNum, text) => {
@@ -742,6 +750,14 @@ export const ReaderView: React.FC = () => {
               />
             ) : (
               <div className={`w-full mx-auto transition-all duration-300 ${isSidebarCollapsed ? 'max-w-6xl' : 'max-w-4xl'} ${editingPageNum !== null ? 'h-full flex flex-col' : 'space-y-4 pb-40'}`}>
+                {editingPageNum === null && selectedBookCoverUrl && !fullDocCoverFailed && (
+                  <BookCoverPage
+                    coverUrl={selectedBookCoverUrl}
+                    bookTitle={selectedBook.title}
+                    priority={(currentPage || 1) === 1}
+                    onImageError={() => setFullDocCoverFailed(true)}
+                  />
+                )}
                 {[...loadedPages]
                   .sort((a, b) => a.pageNumber - b.pageNumber)
                   .filter(page => (editingPageNum === null || Number(page.pageNumber) === Number(editingPageNum)))

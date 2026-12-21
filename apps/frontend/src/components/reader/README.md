@@ -4,6 +4,7 @@
 Provides the full book reading and text editing experience, featuring virtualized page-by-page scrolling, inline OCR text editing, text selection sharing, bookmark creation, and integrated side-by-side RAG chat.
 
 ## Interface
+- `[BookCoverPage.tsx:BookCoverPage]` — Reader cover page card using a blurred ambient cover backdrop and RTL spine crease, displayed above page 1 without affecting OCR page numbering.
 - `[BookmarkPrompt.tsx:BookmarkPrompt]` — Modal and popover dialog for creating, naming, and updating a book bookmark.
 - `[BookmarksDrawer.tsx:BookmarksDrawer]` — Slide-out side drawer displaying book bookmarks with jump-to-page and delete controls.
 - `[GuestAuthWall.tsx:GuestAuthWall]` — Authentication prompt card shown to unauthenticated users attempting to access bookmarks or reading history.
