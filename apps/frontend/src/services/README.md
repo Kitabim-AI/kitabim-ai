@@ -67,7 +67,7 @@ Provides API client services communicating with backend REST endpoints, handling
 ## Side Effects
 - `[authService.ts:recoverSessionToken]`: Mutates `sessionStorage` by deleting `'kitabim_access_token_session'`.
 - `[authService.ts:consumeRedirectAuthError]`: Strips `?auth_error=` from the browser URL bar via `window.history.replaceState` and caches the validated `AuthErrorCode` in module state.
-- `[pdfService.ts:loadPdfJs]`: Appends `<script>` tags with SHA-384 Subresource Integrity (`integrity`) to `document.head` to fetch PDF.js from external CDN.
+- `[pdfService.ts:loadPdfJs]`: Appends a `<script>` tag with SHA-384 Subresource Integrity (`integrity`) to `document.head` to load self-hosted PDF.js and its worker from `/vendor/pdfjs/`.
 - `[pdfService.ts:convertPageToBase64Image]`: Instantiates off-screen `<canvas>` elements and invokes 2D rendering contexts.
 - All service modules: Dispatch HTTP network requests across `/api/*` endpoints.
 

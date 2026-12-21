@@ -200,7 +200,7 @@ New backend dependencies in `services/backend` / `packages/backend-core`: `cbor2
 #### Apple `attestationObject` Verification Checklist (`/ios/register`)
 1. Atomically consume `attest_nonce:{challenge}` from Redis (`GETDEL`); reject `400` if missing/expired.
 2. Decode CBOR `attestationObject`: assert `fmt == "apple-appattest"`.
-3. Validate `attStmt.x5c` certificate chain (`credCert` → intermediate → pinned **Apple App Attest Root CA**), verifying validity dates and X.509 signatures via centralized algorithm-agile `_verify_asymmetric_signature` (`SUPPORTED_ATTEST_CREDENTIAL_CURVES`: `SECP256R1`, `SECP384R1`, `Ed25519`).
+3. Validate `attStmt.x5c` certificate chain (`credCert` → intermediate → pinned **Apple App Attest Root CA**), verifying validity dates and X.509 signatures via centralized algorithm-agile `_verify_asymmetric_signature` (ECDSA and Ed25519 signature verification; credential certificates are restricted to `SUPPORTED_ATTEST_CREDENTIAL_CURVES = (SECP256R1,)`).
 4. Compute `nonce = SHA256(authData || SHA256(challenge_bytes))` and verify it matches ASN.1 extension OID `1.2.840.113635.100.8.2` inside `credCert`.
 5. Extract uncompressed EC P-256 public key from `credCert` and verify `SHA256(uncompressed_pubkey_bytes) == base64_decode(keyId)`.
 6. Parse `authData`:
@@ -314,10 +314,11 @@ Because iOS `ASWebAuthenticationSession` does not share `HttpOnly` cookies (`kit
 | `TURNSTILE_SITE_KEY` | `""` | Public Cloudflare Turnstile widget site key served via `/api/config` |
 | `TURNSTILE_SECRET_KEY` | `""` | Server-side Cloudflare Turnstile secret for `/siteverify` |
 | `JWT_ALGORITHM` | `"HS384"` | Symmetric HMAC signing algorithm (`HS256` / `HS384` / `HS512` rotation agility via `ALLOWED_HMAC_JWT_ALGORITHMS`) for `access`, `refresh`, `download`, `client_attest`, and `web_clearance` JWTs |
-| `OIDC_ALLOWED_ALGORITHMS` | `"RS256,ES256"` | Configurable asymmetric JWS algorithm allowlist (`settings.oidc_algorithms`) for Google and Apple native mobile OIDC JWKS verification (`mobile_id_tokens.py`) |
+| `JWT_ALLOWED_ALGORITHMS` | `"HS256,HS384,HS512"` | Subset of `ALLOWED_HMAC_JWT_ALGORITHMS` accepted during JWT verification (tighten to `"HS384"` after legacy token expiry) |
+| `OIDC_ALLOWED_ALGORITHMS` | `"RS256,ES256"` | Configurable asymmetric JWS algorithm allowlist (`settings.oidc_algorithms`, validated against `ALLOWED_OIDC_ALGORITHMS` at startup) for Google and Apple native mobile OIDC JWKS verification (`mobile_id_tokens.py`) |
 
 > [!NOTE]
-> **Post-Quantum & Cryptographic Agility Addendum (2026-12):** All internal HMAC JWTs (`access`, `refresh`, `download`, `client_attest`, `web_clearance`, and `oauth_state`) default to `HS384` (512-bit SHA-384, >=256-bit Grover secret entropy enforced at startup, >=64 chars if hex-encoded) and accept `ALLOWED_HMAC_JWT_ALGORITHMS = ("HS256", "HS384", "HS512")` during `kid` rotation. Apple `DCAppAttestService` X.509 and assertion signature checks in `services/backend/auth/app_attest.py` route through `_verify_asymmetric_signature` / `SUPPORTED_ATTEST_CREDENTIAL_CURVES` (`secp256r1`, `secp384r1`, `Ed25519`), and external OIDC verification in `mobile_id_tokens.py` reads `settings.oidc_algorithms` rather than hardcoding `RS256`.
+> **Post-Quantum & Cryptographic Agility Addendum (2026-12):** All internal HMAC JWTs (`access`, `refresh`, `download`, `client_attest`, `web_clearance`, and `oauth_state`) default to `HS384` (512-bit SHA-384, >=256-bit Grover secret entropy enforced at startup, >=64 chars if hex-encoded) and accept `JWT_ALLOWED_ALGORITHMS` (a validated subset of `ALLOWED_HMAC_JWT_ALGORITHMS = ("HS256", "HS384", "HS512")`) during `kid` rotation. Apple `DCAppAttestService` X.509 and assertion signature checks in `services/backend/auth/app_attest.py` route through `_verify_asymmetric_signature` (ECDSA / Ed25519 dispatch) while restricting credential certificates to `SUPPORTED_ATTEST_CREDENTIAL_CURVES = (ec.SECP256R1,)`, and external OIDC verification in `mobile_id_tokens.py` validates `settings.oidc_algorithms` against `ALLOWED_OIDC_ALGORITHMS` rather than hardcoding `RS256`.
 
 ### Runtime `system_configs` Keys (Seeded in `packages/backend-core/app/db/seeds.py`)
 

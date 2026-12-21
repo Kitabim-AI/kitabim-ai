@@ -16,6 +16,24 @@ logger = logging.getLogger("app.auth.mobile")
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
+ALLOWED_OIDC_ALGORITHMS: frozenset[str] = frozenset(
+    {"RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "EdDSA"}
+)
+
+
+def validate_oidc_algorithms() -> tuple[str, ...]:
+    """Ensure configured OIDC_ALLOWED_ALGORITHMS only permits asymmetric JWS algorithms."""
+    algs = tuple(settings.oidc_algorithms)
+    if not algs:
+        raise ValueError("OIDC_ALLOWED_ALGORITHMS must not be empty")
+    disallowed = [alg for alg in algs if alg not in ALLOWED_OIDC_ALGORITHMS]
+    if disallowed:
+        raise ValueError(
+            f"Unsupported OIDC_ALLOWED_ALGORITHMS entry: {disallowed}; "
+            f"allowed asymmetric algorithms are {sorted(ALLOWED_OIDC_ALGORITHMS)}"
+        )
+    return algs
+
 
 _google_jwk_client: Optional[PyJWKClient] = None
 _apple_jwk_client: Optional[PyJWKClient] = None
@@ -52,22 +70,24 @@ def _get_apple_jwk_client() -> PyJWKClient:
 
 
 def _verify_google_sync(id_token: str, allowed_audiences: list[str]) -> dict:
+    allowed_algs = list(validate_oidc_algorithms())
     signing_key = _get_google_jwk_client().get_signing_key_from_jwt(id_token)
     return jwt.decode(
         id_token,
         signing_key.key,
-        algorithms=list(settings.oidc_algorithms),
+        algorithms=allowed_algs,
         audience=allowed_audiences,
         issuer=["https://accounts.google.com", "accounts.google.com"],
     )
 
 
 def _verify_apple_sync(identity_token: str, bundle_id: str) -> dict:
+    allowed_algs = list(validate_oidc_algorithms())
     signing_key = _get_apple_jwk_client().get_signing_key_from_jwt(identity_token)
     return jwt.decode(
         identity_token,
         signing_key.key,
-        algorithms=list(settings.oidc_algorithms),
+        algorithms=allowed_algs,
         audience=bundle_id,
         issuer="https://appleid.apple.com",
     )

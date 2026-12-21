@@ -206,6 +206,14 @@ def create_web_clearance_token(
     return token, expires_in
 
 
+def get_allowed_jwt_algorithms() -> list[str]:
+    """Return validated symmetric HMAC algorithms allowed when decoding JWTs."""
+    configured = settings.allowed_jwt_algorithms or (settings.jwt_algorithm,)
+    return [alg for alg in configured if alg in ALLOWED_HMAC_JWT_ALGORITHMS] or [
+        settings.jwt_algorithm
+    ]
+
+
 def decode_jwt(token: str, expected_type: str = "access") -> Dict[str, Any]:
     """
     Decode and validate a JWT token.
@@ -233,11 +241,7 @@ def decode_jwt(token: str, expected_type: str = "access") -> Dict[str, Any]:
             f"JWT signature verification failed: unknown kid '{kid}'"
         )
 
-    allowed_algs = (
-        list(ALLOWED_HMAC_JWT_ALGORITHMS)
-        if settings.jwt_algorithm in ALLOWED_HMAC_JWT_ALGORITHMS
-        else [settings.jwt_algorithm]
-    )
+    allowed_algs = get_allowed_jwt_algorithms()
 
     try:
         payload = jwt.decode(
@@ -273,6 +277,21 @@ def validate_jwt_secret() -> None:
         raise ValueError(
             f"Unsupported JWT_ALGORITHM '{settings.jwt_algorithm}'; "
             f"must be one of {ALLOWED_HMAC_JWT_ALGORITHMS}"
+        )
+
+    configured_allowed = settings.allowed_jwt_algorithms or ()
+    invalid_allowed = [
+        alg for alg in configured_allowed if alg not in ALLOWED_HMAC_JWT_ALGORITHMS
+    ]
+    if not configured_allowed or invalid_allowed:
+        raise ValueError(
+            f"Unsupported JWT_ALLOWED_ALGORITHMS {configured_allowed}; "
+            f"must be a non-empty subset of {ALLOWED_HMAC_JWT_ALGORITHMS}"
+        )
+    if settings.jwt_algorithm not in configured_allowed:
+        raise ValueError(
+            f"JWT_ALGORITHM '{settings.jwt_algorithm}' must be included in "
+            f"JWT_ALLOWED_ALGORITHMS {configured_allowed}"
         )
 
     secrets_map = settings.jwt_secrets

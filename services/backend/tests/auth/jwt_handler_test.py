@@ -146,3 +146,40 @@ def test_validate_jwt_secrets_config(monkeypatch):
         headers={"kid": "v1"},
     )
     assert decode_jwt(legacy_hs256, expected_type="access")["sub"] == "u-legacy"
+
+    # Tightening JWT_ALLOWED_ALGORITHMS to HS384 rejects legacy HS256 tokens
+    strict_hs384 = Settings(
+        jwt_secret_key="a" * 64,
+        jwt_algorithm="HS384",
+        jwt_allowed_algorithms="HS384",
+        jwt_active_kid="v1",
+        jwt_rotation_secrets="",
+    )
+    monkeypatch.setattr(auth.jwt_handler, "settings", strict_hs384)
+    validate_jwt_secret()
+    with pytest.raises(TokenInvalidError):
+        decode_jwt(legacy_hs256, expected_type="access")
+
+    # Misconfigured JWT_ALLOWED_ALGORITHMS fails validation
+    bad_allowed = Settings(
+        jwt_secret_key="a" * 64,
+        jwt_algorithm="HS384",
+        jwt_allowed_algorithms="HS384,RS256",
+        jwt_rotation_secrets="",
+    )
+    monkeypatch.setattr(auth.jwt_handler, "settings", bad_allowed)
+    with pytest.raises(ValueError, match="Unsupported JWT_ALLOWED_ALGORITHMS"):
+        validate_jwt_secret()
+
+    # OIDC_ALLOWED_ALGORITHMS validation rejects symmetric or none algorithms
+    import auth.mobile_id_tokens as mobile_id_tokens
+
+    good_oidc = Settings(oidc_allowed_algorithms="RS256,ES256")
+    monkeypatch.setattr(mobile_id_tokens, "settings", good_oidc)
+    assert mobile_id_tokens.validate_oidc_algorithms() == ("RS256", "ES256")
+
+    for bad_oidc_val in ("HS256", "RS256,none"):
+        bad_oidc = Settings(oidc_allowed_algorithms=bad_oidc_val)
+        monkeypatch.setattr(mobile_id_tokens, "settings", bad_oidc)
+        with pytest.raises(ValueError, match="Unsupported OIDC_ALLOWED_ALGORITHMS"):
+            mobile_id_tokens.validate_oidc_algorithms()

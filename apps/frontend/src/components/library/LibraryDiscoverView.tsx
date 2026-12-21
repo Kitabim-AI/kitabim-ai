@@ -913,7 +913,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                           })
                     }
                     aria-hidden={isClone ? 'true' : undefined}
-                    {...(isClone ? ({ inert: '' } as any) : {})}
+                    inert={isClone || undefined}
                     className={`w-full min-w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 px-4 pt-4 sm:px-8 sm:pt-8 lg:px-11 lg:pt-11 items-center ${
                       isClone ? 'pointer-events-none select-none ' : ''
                     }${

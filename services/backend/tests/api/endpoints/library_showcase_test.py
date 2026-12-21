@@ -597,6 +597,88 @@ async def test_get_library_showcase_uses_cache_and_personalizes_from_pools():
     assert "s1" not in user_picked_ids
     assert {"s2", "s3", "s4", "s5"}.issubset(user_picked_ids)
 
+    # 3. Cache hit with empty pools must NOT leak stale cached featured items
+    empty_pools_cached = {
+        **cached_payload,
+        "showcase": {
+            **cached_payload["showcase"],
+            "featured": [spotlight_items["s1"]],
+        },
+        "spotlight_items": {},
+        "category_pool_ids": {},
+        "fallback_pool_ids": [],
+    }
+    with patch("api.endpoints.books_router.cache_service") as mock_cache:
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=empty_pools_cached)
+        res_empty = await get_library_showcase(
+            response=Response(), current_user=None, session=AsyncMock()
+        )
+    assert res_empty.featured == []
+
+    # 4. Reading-context failure rolls back session so subsequent queries stay healthy
+    failing_session = AsyncMock()
+    with (
+        patch("api.endpoints.books_router.cache_service") as mock_cache,
+        patch(
+            "app.services.library_showcase_service.get_user_recent_reading_context",
+            new=AsyncMock(side_effect=RuntimeError("db blip")),
+        ),
+    ):
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=cached_payload)
+        res_after_err = await get_library_showcase(
+            response=Response(), current_user=user, session=failing_session
+        )
+    failing_session.rollback.assert_awaited_once()
+    assert len(res_after_err.featured) == 2
+
+    # 5. Cache miss triggered by logged-in user caches neutral showcase (featured=[])
+    #    while still returning personalized featured items to the caller
+    from app.models.schemas import FeaturedBookSpotlight, LibraryShowcaseResponse
+
+    neutral_showcase = LibraryShowcaseResponse(total_books=15, total_ready=15)
+    science_item = FeaturedBookSpotlight.model_validate(spotlight_items["s2"])
+    history_item = FeaturedBookSpotlight.model_validate(spotlight_items["h1"])
+    captured_cache_write: dict = {}
+
+    async def _fake_set(key, value, ttl=None):
+        captured_cache_write["value"] = value
+
+    with (
+        patch("api.endpoints.books_router.cache_service") as mock_cache,
+        patch(
+            "app.db.repositories.system_configs_repository.SystemConfigsRepository"
+        ) as mock_cfg_cls,
+        patch(
+            "app.services.library_showcase_service.get_user_recent_reading_context",
+            new=AsyncMock(return_value=(["پەن"], {"s1"})),
+        ),
+        patch(
+            "app.services.library_showcase_service.build_library_showcase_with_pools",
+            new=AsyncMock(
+                return_value=(
+                    neutral_showcase,
+                    {"پەن": [science_item], "تارىخ": [history_item]},
+                    ["تارىخ"],
+                    [],
+                )
+            ),
+        ) as mock_build,
+    ):
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=None)
+        mock_cache.set = AsyncMock(side_effect=_fake_set)
+        mock_cfg_cls.return_value.get_value = AsyncMock(return_value="[]")
+        res_miss = await get_library_showcase(
+            response=Response(), current_user=user, session=AsyncMock()
+        )
+
+    assert mock_build.call_args.kwargs["user_categories"] is None
+    assert mock_build.call_args.kwargs["exclude_book_ids"] is None
+    assert captured_cache_write["value"]["showcase"]["featured"] == []
+    assert {f.book.id for f in res_miss.featured} == {"s2", "h1"}
+
 
 @pytest.mark.asyncio
 async def test_get_book_stored_answer_returns_formatted_qa():

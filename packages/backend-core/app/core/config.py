@@ -129,7 +129,10 @@ class Settings:
 
     # Authentication / JWT
     jwt_secret_key: str = os.getenv("JWT_SECRET_KEY", "")
-    jwt_algorithm: str = os.getenv("JWT_ALGORITHM", "HS256")
+    jwt_algorithm: str = os.getenv("JWT_ALGORITHM", "HS384")
+    jwt_allowed_algorithms: str = os.getenv(
+        "JWT_ALLOWED_ALGORITHMS", "HS256,HS384,HS512"
+    )
     jwt_access_token_expire_minutes: int = int(
         os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60")
     )
@@ -302,6 +305,13 @@ class Settings:
                     cli_pairs.append((w_name, w_secret))
         object.__setattr__(self, "_cli_api_key_pairs", tuple(cli_pairs))
 
+        jwt_algs = tuple(
+            alg.strip()
+            for alg in (self.jwt_allowed_algorithms or "").split(",")
+            if alg.strip()
+        ) or (self.jwt_algorithm,)
+        object.__setattr__(self, "_jwt_algorithms", jwt_algs)
+
         oidc_algs = tuple(
             alg.strip()
             for alg in (self.oidc_allowed_algorithms or "").split(",")
@@ -316,6 +326,10 @@ class Settings:
     @property
     def cli_api_key_pairs(self) -> tuple[tuple[str, str], ...]:
         return self._cli_api_key_pairs
+
+    @property
+    def allowed_jwt_algorithms(self) -> tuple[str, ...]:
+        return self._jwt_algorithms
 
     @property
     def oidc_algorithms(self) -> tuple[str, ...]:

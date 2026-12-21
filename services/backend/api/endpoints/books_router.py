@@ -1540,6 +1540,13 @@ async def get_library_showcase(
             )
         except Exception as e:
             logger.warning("Failed to load user reading context for showcase: %s", e)
+            try:
+                await session.rollback()
+            except Exception as rollback_err:
+                logger.warning(
+                    "Failed to rollback session after showcase reading context error: %s",
+                    rollback_err,
+                )
 
     version = await cache_service.get_namespace_version("books:list")
     cache_key = cache_config.KEY_BOOKS_LIST.format(
@@ -1566,14 +1573,17 @@ async def get_library_showcase(
                     for bid in cached.get("fallback_pool_ids", [])
                     if bid in items_by_id
                 ]
-                if category_pools or fallback:
-                    showcase.featured = sample_personalized_featured(
+                showcase.featured = (
+                    sample_personalized_featured(
                         category_pools,
                         user_categories=user_categories,
                         exclude_book_ids=read_book_ids,
                         default_categories=default_categories,
                         fallback_pool=fallback,
                     )
+                    if (category_pools or fallback)
+                    else []
+                )
                 return showcase
             return LibraryShowcaseResponse.model_validate(cached)
 
@@ -1583,6 +1593,7 @@ async def get_library_showcase(
     )
     spotlight_categories = parse_spotlight_categories(raw_spotlight_cats)
 
+    # Build the shared showcase neutrally so user-specific featured items never enter shared Redis cache.
     (
         showcase,
         category_pools,
@@ -1592,8 +1603,8 @@ async def get_library_showcase(
         session,
         is_staff=is_staff,
         spotlight_categories=spotlight_categories,
-        user_categories=user_categories,
-        exclude_book_ids=read_book_ids,
+        user_categories=None,
+        exclude_book_ids=None,
     )
 
     if not skip_cache:
@@ -1619,17 +1630,28 @@ async def get_library_showcase(
                     mode="json", by_alias=True
                 )
 
+        cached_showcase = showcase.model_dump(mode="json", by_alias=True)
+        cached_showcase["featured"] = []
         cache_ttl = 900 if not is_staff else 300
         await cache_service.set(
             cache_key,
             {
-                "showcase": showcase.model_dump(mode="json", by_alias=True),
+                "showcase": cached_showcase,
                 "spotlight_items": spotlight_items_serialized,
                 "category_pool_ids": category_pool_ids,
                 "default_categories": default_categories,
                 "fallback_pool_ids": fallback_pool_ids,
             },
             ttl=cache_ttl,
+        )
+
+    if current_user is not None and (category_pools or fallback_pool):
+        showcase.featured = sample_personalized_featured(
+            category_pools,
+            user_categories=user_categories,
+            exclude_book_ids=read_book_ids,
+            default_categories=default_categories,
+            fallback_pool=fallback_pool,
         )
 
     return showcase
@@ -2012,7 +2034,20 @@ async def get_book_chunks_inspector(
                 )
                 for c in pool_chunks
             ]
-            graded_docs = await rerank_documents(cleaned_q, cand_docs, reranker_model)
+            try:
+                graded_docs = await rerank_documents(
+                    cleaned_q, cand_docs, reranker_model
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Reranker failed during chunks inspection for book %s: %s",
+                    book.id,
+                    exc,
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Reranker service unavailable",
+                ) from exc
             rerank_pool_ids = {int(c["id"]) for c in pool_chunks}
             rerank_rank_by_id = {
                 int(d.metadata["chunk_id"]): rank_pos

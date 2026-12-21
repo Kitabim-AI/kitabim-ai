@@ -323,9 +323,11 @@ def decode_oauth_state_token(token: str) -> Optional[OAuthState]:
     if not secret:
         return None
 
-    allowed_algs = (
-        ["HS256", "HS384", "HS512"]
-        if settings.jwt_algorithm in ("HS256", "HS384", "HS512")
+    configured_algs = getattr(settings, "allowed_jwt_algorithms", ())
+    valid_hmac = ("HS256", "HS384", "HS512")
+    allowed_algs = [alg for alg in configured_algs if alg in valid_hmac] or (
+        list(valid_hmac)
+        if settings.jwt_algorithm in valid_hmac
         else [settings.jwt_algorithm]
     )
 

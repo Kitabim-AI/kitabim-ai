@@ -582,3 +582,28 @@ async def test_rerank_context_decision2_raises_on_missing_score():
     ):
         with pytest.raises(ValueError, match="missing numeric score"):
             await rerank_context("q", observations, model="gemini-decision-2")
+
+
+@pytest.mark.asyncio
+async def test_rerank_context_decision2_raises_on_non_finite_score():
+    observations = [
+        _search_obs(
+            [
+                _chunk(book_id="b1", page=1, text="first"),
+                _chunk(book_id="b1", page=2, text="second"),
+            ]
+        )
+    ]
+    with patch(
+        "app.services.rag.agent.reranker.create_decision",
+        AsyncMock(
+            return_value={
+                "answers": {
+                    "c_1": {"score": float("nan")},
+                    "c_2": {"score": 1.2},
+                }
+            }
+        ),
+    ):
+        with pytest.raises(ValueError, match="non-finite score"):
+            await rerank_context("q", observations, model="gemini-decision-2")

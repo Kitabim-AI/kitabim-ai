@@ -39,6 +39,19 @@ _TEXT_BREAKER = CircuitBreaker(
         cooling_period=float(settings.llm_cb_cooling_period),
     ),
 )
+_DECISION_BREAKER = CircuitBreaker(
+    "llm_decision",
+    CircuitBreakerConfig(
+        failure_threshold=settings.llm_cb_failure_threshold,
+        recovery_timeout=float(settings.llm_cb_recovery_seconds),
+        half_open_max_calls=settings.llm_cb_half_open_max_calls,
+        cooling_period=float(settings.llm_cb_cooling_period),
+    ),
+)
+
+
+class _DecisionClientError(RuntimeError):
+    """Non-retryable client/schema error from the Gemini Decisions API (4xx/malformed payload)."""
 
 
 _OCR_BREAKER = CircuitBreaker(
@@ -279,7 +292,12 @@ def is_transient_error(exc: Exception) -> bool:
 
 
 async def _call_with_breaker(
-    breaker: CircuitBreaker, fn, *args, timeout: float | None = None, **kwargs
+    breaker: CircuitBreaker,
+    fn,
+    *args,
+    timeout: float | None = None,
+    ignore_on_failure=None,
+    **kwargs,
 ):
     # Apply rate limiting based on the breaker before attempting the call
     if breaker.name == "llm_ocr":
@@ -309,7 +327,8 @@ async def _call_with_breaker(
 
     try:
         return await breaker.call(
-            _fn_with_timeout, ignore_on_failure=is_transient_error
+            _fn_with_timeout,
+            ignore_on_failure=ignore_on_failure or is_transient_error,
         )
     except CircuitBreakerOpen as exc:
         log_json(_logger, logging.ERROR, "LLM circuit open", error=str(exc))
@@ -768,9 +787,9 @@ async def create_decision(
     """Evaluate 1..1000 typed questions against `input_content` via the Gemini Decisions API
     (`POST /v1beta/decisions`) with zero output tokens.
 
-    Protected by `_TEXT_BREAKER` and attributes token usage automatically to the active
-    `QueryContext.cost_tracker` (if inside a live chat turn) and/or `usage_out` (e.g.
-    `rag_eval_job`).
+    Protected by `_DECISION_BREAKER` (isolated from `_TEXT_BREAKER` so 4xx/malformed
+    Decisions responses cannot open the live chat circuit) and attributes token usage
+    automatically to the active `QueryContext.cost_tracker` and/or `usage_out`.
     """
     import aiohttp
     from app.core.config import settings
@@ -811,15 +830,24 @@ async def create_decision(
         ) as resp:
             if resp.status >= 400:
                 err_body = (await resp.text())[:500]
-                raise RuntimeError(
-                    f"Gemini Decisions API HTTP {resp.status} for model={model}: {err_body}"
-                )
+                msg = f"Gemini Decisions API HTTP {resp.status} for model={model}: {err_body}"
+                if resp.status in (400, 404, 422):
+                    raise _DecisionClientError(msg)
+                raise RuntimeError(msg)
             data = await resp.json()
             if not isinstance(data, dict) or not isinstance(data.get("answers"), dict):
-                raise ValueError(f"Malformed Gemini Decisions API response: {data!r}")
+                raise _DecisionClientError(
+                    f"Malformed Gemini Decisions API response: {data!r}"
+                )
             return data
 
-    data = await _call_with_breaker(_TEXT_BREAKER, _call, timeout=effective_timeout)
+    data = await _call_with_breaker(
+        _DECISION_BREAKER,
+        _call,
+        timeout=effective_timeout,
+        ignore_on_failure=lambda e: is_transient_error(e)
+        or isinstance(e, _DecisionClientError),
+    )
     inp, out = _extract_interaction_usage(data.get("usage"))
     if inp > 0 or out > 0:
         from app.services.rag.context import get_current_query_context

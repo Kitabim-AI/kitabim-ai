@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 
 from google.genai import types
 
@@ -34,6 +36,17 @@ from app.utils.observability import log_json
 logger = logging.getLogger("app.services.rag.agent.reranker")
 
 _NO_DOCS_MESSAGE = "NO RELEVANT DOCUMENTS FOUND IN THE LIBRARY."
+_XML_DELIMITER_TAG_RE = re.compile(
+    r"<(/?)(question|candidates|context|answer)\b",
+    re.IGNORECASE,
+)
+
+
+def _escape_xml_delimiters(text: str) -> str:
+    """Neutralize XML prompt delimiter tags case-insensitively inside untrusted text."""
+    return _XML_DELIMITER_TAG_RE.sub(lambda m: f"&lt;{m.group(1)}{m.group(2)}", text)
+
+
 # Expected score threshold on the 3-level [0, 1, 2] rubric: keeps passages with
 # genuine partial/indirect evidence (>= 0.50) and direct answers (~1.5-2.0) while
 # filtering off-topic noise (~0.0-0.3).
@@ -227,6 +240,10 @@ async def _rerank_documents_decision(
                 f"Decision reranker missing numeric score for c_{i}: {ans!r}"
             )
         val = float(ans["score"])
+        if not math.isfinite(val):
+            raise ValueError(
+                f"Decision reranker returned non-finite score for c_{i}: {ans!r}"
+            )
         scores_by_id[id(doc)] = val
         if val >= DECISION_RERANK_MIN_SCORE:
             scored.append((val, i, doc))
@@ -272,8 +289,8 @@ async def rerank_documents(
     numbered = "\n\n".join(
         f"[{i}] {_format_rerank_candidate(d)}" for i, d in enumerate(capped, start=1)
     )
-    safe_q = (question or "").replace("</question>", "&lt;/question&gt;")
-    safe_cands = numbered.replace("</candidates>", "&lt;/candidates&gt;")
+    safe_q = _escape_xml_delimiters(question or "")
+    safe_cands = _escape_xml_delimiters(numbered)
     limit = max_chunks if max_chunks is not None else AGENT_MAX_CONTEXT_CHUNKS
 
     if is_decision_model(model):

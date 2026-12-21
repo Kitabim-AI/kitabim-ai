@@ -76,7 +76,8 @@ def build_db_ssl_context() -> ssl.SSLContext | None:
         ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=cafile)
         # Python 3.13 enables VERIFY_X509_STRICT by default, which rejects Google Cloud SQL
         # GOOGLE_MANAGED_INTERNAL_CA certificates that omit the RFC 5280 Authority Key Identifier extension.
-        if hasattr(ssl, "VERIFY_X509_STRICT"):
+        # Restrict this relaxation to verify-ca so verify-full keeps strict RFC 5280 verification enabled.
+        if mode == "verify-ca" and hasattr(ssl, "VERIFY_X509_STRICT"):
             ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
         if mode in ("require", "verify-ca"):
             ctx.check_hostname = False

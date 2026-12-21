@@ -134,3 +134,73 @@ async def test_score_answer_decision2_raises_on_missing_dimension():
             await score_answer(
                 question="q", answer="a", context="c", model="gemini-decision-2"
             )
+
+
+@pytest.mark.asyncio
+async def test_score_answer_decision2_raises_on_nan_score():
+    fake_resp = {
+        "answers": {
+            "faithfulness": {"score": float("nan")},
+            "answer_relevance": {"score": 4.0},
+            "context_precision": {"score": 4.0},
+        }
+    }
+    with patch(
+        "app.services.rag.judge.create_decision",
+        AsyncMock(return_value=fake_resp),
+    ):
+        with pytest.raises(ValueError, match="non-finite score"):
+            await score_answer(
+                question="q", answer="a", context="c", model="gemini-decision-2"
+            )
+
+
+@pytest.mark.asyncio
+async def test_create_decision_uses_isolated_breaker_and_ignores_4xx():
+    from app.llm import models as llm_models
+
+    class _FakeResp:
+        status = 400
+
+        async def text(self):
+            return '{"error": "bad request"}'
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    class _FakeSession:
+        def post(self, *args, **kwargs):
+            return _FakeResp()
+
+    mock_decision_breaker = MagicMock()
+    mock_decision_breaker.name = "llm_decision"
+    mock_decision_breaker._on_failure = AsyncMock()
+    mock_decision_breaker._allow_call = AsyncMock(return_value=(True, "closed"))
+
+    async def _call_passthrough(fn, ignore_on_failure=None):
+        try:
+            return await fn()
+        except Exception as e:
+            if not (ignore_on_failure and ignore_on_failure(e)):
+                await mock_decision_breaker._on_failure()
+            raise
+
+    mock_decision_breaker.call = AsyncMock(side_effect=_call_passthrough)
+
+    with (
+        patch.object(llm_models, "_DECISION_BREAKER", mock_decision_breaker),
+        patch.object(
+            llm_models, "_get_embed_http_session", return_value=_FakeSession()
+        ),
+        patch.object(llm_models._TEXT_LIMITER, "wait", AsyncMock()),
+    ):
+        with pytest.raises(RuntimeError, match="HTTP 400"):
+            await llm_models.create_decision(
+                "input", {"q": {"type": "score", "criteria": ["a", "b"]}}
+            )
+
+    mock_decision_breaker.call.assert_awaited_once()
+    mock_decision_breaker._on_failure.assert_not_awaited()
