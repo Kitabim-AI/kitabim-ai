@@ -200,7 +200,7 @@ New backend dependencies in `services/backend` / `packages/backend-core`: `cbor2
 #### Apple `attestationObject` Verification Checklist (`/ios/register`)
 1. Atomically consume `attest_nonce:{challenge}` from Redis (`GETDEL`); reject `400` if missing/expired.
 2. Decode CBOR `attestationObject`: assert `fmt == "apple-appattest"`.
-3. Validate `attStmt.x5c` certificate chain (`credCert` → intermediate → pinned **Apple App Attest Root CA**), verifying validity dates and X.509 signatures.
+3. Validate `attStmt.x5c` certificate chain (`credCert` → intermediate → pinned **Apple App Attest Root CA**), verifying validity dates and X.509 signatures via centralized algorithm-agile `_verify_asymmetric_signature` (ECDSA and Ed25519 signature verification; credential certificates are restricted to `SUPPORTED_ATTEST_CREDENTIAL_CURVES = (SECP256R1,)`).
 4. Compute `nonce = SHA256(authData || SHA256(challenge_bytes))` and verify it matches ASN.1 extension OID `1.2.840.113635.100.8.2` inside `credCert`.
 5. Extract uncompressed EC P-256 public key from `credCert` and verify `SHA256(uncompressed_pubkey_bytes) == base64_decode(keyId)`.
 6. Parse `authData`:
@@ -215,8 +215,8 @@ New backend dependencies in `services/backend` / `packages/backend-core`: `cbor2
 3. Decode CBOR `assertion` (`authenticatorData` + `signature`).
 4. Verify `rpIdHash == SHA256(f"{settings.apple_team_id}.{settings.ios_bundle_id}".encode())`.
 5. Verify `new_sign_count > stored_sign_count` (strict monotonic counter prevents replay).
-6. Compute `nonce = SHA256(authenticatorData || SHA256(clientData))` where `clientData = json.dumps({"challenge": challenge}, separators=(",", ":")).encode()`, and verify `signature` over `nonce` using stored `public_key_pem` (`ECDSA(SHA256)`).
-7. Update `sign_count = new_sign_count`, `last_asserted_at = NOW()`, and return a fresh 30-minute `client_attest` JWT.
+6. Compute `nonce = SHA256(authenticatorData || SHA256(clientData))` where `clientData = json.dumps({"challenge": challenge}, separators=(",", ":")).encode()`, and verify `signature` over `nonce` using stored `public_key_pem` via `_verify_asymmetric_signature` (`ECDSA` / `Ed25519`).
+7. Update `sign_count = new_sign_count`, `last_asserted_at = NOW()`, and return a fresh 30-minute `client_attest` JWT signed with symmetric HMAC (`HS384` default; `ALLOWED_HMAC_JWT_ALGORITHMS = ("HS256", "HS384", "HS512")` supported during zero-downtime key/algorithm rotation).
 
 ---
 
@@ -291,8 +291,8 @@ Because `list_backfill_candidates` in [`books_repository.py`](../../../packages/
 Because iOS `ASWebAuthenticationSession` does not share `HttpOnly` cookies (`kitabim_refresh_token`) with `URLSession`, and Apple App Store Guideline 4.8 requires **Sign in with Apple** alongside third-party OAuth:
 
 1. **Add Native Mobile Token Exchange Endpoints:**
-   - `POST /api/auth/google/token`: Verifies Google native iOS SDK `id_token` against Google's JWKS and `IOS_GOOGLE_CLIENT_ID`, runs existing `evaluate_signup_email_domain` checks for new users, stores refresh token in DB, and returns `{ "access_token": "...", "refresh_token": "...", "token_type": "bearer" }` JSON for iOS Keychain storage.
-   - `POST /api/auth/apple/token`: Verifies Apple `identityToken` JWT against `https://appleid.apple.com/auth/keys` (`aud == settings.ios_bundle_id`), links or creates the user (handling Apple private-relay `@privaterelay.appleid.com` verified emails), and returns `{ "access_token": "...", "refresh_token": "...", "token_type": "bearer" }`.
+   - `POST /api/auth/google/token`: Verifies Google native iOS SDK `id_token` against Google's JWKS (`settings.oidc_algorithms`, configurable via `OIDC_ALLOWED_ALGORITHMS`, default `"RS256,ES256"`) and `IOS_GOOGLE_CLIENT_ID`, runs existing `evaluate_signup_email_domain` checks for new users, stores refresh token in DB, and returns `{ "access_token": "...", "refresh_token": "...", "token_type": "bearer" }` JSON for iOS Keychain storage.
+   - `POST /api/auth/apple/token`: Verifies Apple `identityToken` JWT against `https://appleid.apple.com/auth/keys` (`aud == settings.ios_bundle_id`, `algorithms=list(settings.oidc_algorithms)`), links or creates the user (handling Apple private-relay `@privaterelay.appleid.com` verified emails), and returns `{ "access_token": "...", "refresh_token": "...", "token_type": "bearer" }`.
 2. **Support Refresh Token Revocation on Mobile Logout:**
    - Update `POST /api/auth/logout` in [`auth_router.py`](../../../services/backend/api/endpoints/auth_router.py) to accept an optional JSON body `RefreshTokenRequest` (just like `POST /api/auth/refresh` already does on line 441) in addition to the `kitabim_refresh_token` cookie, so iOS and `kitabim-ocr` can cleanly revoke refresh tokens on sign-out.
 
@@ -313,6 +313,12 @@ Because iOS `ASWebAuthenticationSession` does not share `HttpOnly` cookies (`kit
 | `OCR_LEASE_TTL_SECONDS` | `"1800"` | Redis TTL (seconds) for per-book `ocr_lease:{book_id}` claims across parallel CLI workers |
 | `TURNSTILE_SITE_KEY` | `""` | Public Cloudflare Turnstile widget site key served via `/api/config` |
 | `TURNSTILE_SECRET_KEY` | `""` | Server-side Cloudflare Turnstile secret for `/siteverify` |
+| `JWT_ALGORITHM` | `"HS384"` | Symmetric HMAC signing algorithm (`HS256` / `HS384` / `HS512` rotation agility via `ALLOWED_HMAC_JWT_ALGORITHMS`) for `access`, `refresh`, `download`, `client_attest`, and `web_clearance` JWTs |
+| `JWT_ALLOWED_ALGORITHMS` | `"HS256,HS384,HS512"` | Subset of `ALLOWED_HMAC_JWT_ALGORITHMS` accepted during JWT verification (tighten to `"HS384"` after legacy token expiry) |
+| `OIDC_ALLOWED_ALGORITHMS` | `"RS256,ES256"` | Configurable asymmetric JWS algorithm allowlist (`settings.oidc_algorithms`, validated against `ALLOWED_OIDC_ALGORITHMS` at startup) for Google and Apple native mobile OIDC JWKS verification (`mobile_id_tokens.py`) |
+
+> [!NOTE]
+> **Post-Quantum & Cryptographic Agility Addendum (2026-12):** All internal HMAC JWTs (`access`, `refresh`, `download`, `client_attest`, `web_clearance`, and `oauth_state`) default to `HS384` (512-bit SHA-384, >=256-bit Grover secret entropy enforced at startup, >=64 chars if hex-encoded) and accept `JWT_ALLOWED_ALGORITHMS` (a validated subset of `ALLOWED_HMAC_JWT_ALGORITHMS = ("HS256", "HS384", "HS512")`) during `kid` rotation. Apple `DCAppAttestService` X.509 and assertion signature checks in `services/backend/auth/app_attest.py` route through `_verify_asymmetric_signature` (ECDSA / Ed25519 dispatch) while restricting credential certificates to `SUPPORTED_ATTEST_CREDENTIAL_CURVES = (ec.SECP256R1,)`, and external OIDC verification in `mobile_id_tokens.py` validates `settings.oidc_algorithms` against `ALLOWED_OIDC_ALGORITHMS` rather than hardcoding `RS256`.
 
 ### Runtime `system_configs` Keys (Seeded in `packages/backend-core/app/db/seeds.py`)
 

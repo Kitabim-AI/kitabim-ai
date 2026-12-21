@@ -4,7 +4,7 @@
 Houses system-wide configuration, environment settings, pipeline lifecycle definitions, cache keys and TTLs, internationalization, character personas, system prompts, and abstract service protocols.
 
 ## Interface
-- `[config.py:Settings]` — `@dataclass(frozen=True) class Settings`: Application configuration loaded from environment variables (PostgreSQL, Redis, GCS, Gemini, JWT auth, OAuth providers, UserCheck signup domain gate).
+- `[config.py:Settings]` — `@dataclass(frozen=True) class Settings`: Application configuration loaded from environment variables (PostgreSQL + Direct TLS `db_ssl_mode` / CA bundle settings, Redis, GCS, Gemini, symmetric HMAC JWT auth `HS384`/`HS256`/`HS512`, OAuth providers & configurable `oidc_allowed_algorithms`, multi-client attestation `apple_team_id` / `ios_bundle_id` / `cli_api_keys` / Turnstile, and UserCheck signup domain gate).
 - `[config.py:settings]` — Global singleton instance of `Settings`.
 - `[cache_config.py:TTL_BOOKS]` — Time-to-live constants for caching (`TTL_BOOKS`, `TTL_SYSTEM_CONFIG`, `TTL_CATEGORIES`, `TTL_RAG_QUERY`, `TTL_USER_PROFILE`, `TTL_STATS`, `TTL_SUMMARY_SEARCH`, `TTL_OCR_FREQUENT_CORRECTIONS`, `TTL_USERCHECK_DOMAIN`, `TTL_USERCHECK_NEGATIVE_MX`).
 - `[cache_config.py:KEY_BOOK]` — Redis cache key prefix constants (`KEY_BOOK`, `KEY_BOOKS_LIST`, `KEY_CATEGORY`, `KEY_USER`, `KEY_RAG_EMBEDDING`, `KEY_RAG_SEARCH_SINGLE`, `KEY_RAG_SEARCH_MULTI`, `KEY_RAG_SUMMARY_SEARCH`, `KEY_RAG_WORD_BOOK_COUNT`, `KEY_RAG_BOOKS_WITH_TEXT`, `KEY_PROVERB`, `KEY_STATS`, `KEY_CONFIG`, `KEY_CHAT_USAGE`, `KEY_RAG_REWRITE`, `KEY_OCR_FREQUENT_CORRECTIONS`, `KEY_GRAPH_ALIAS_LOOKUP`, `KEY_USERCHECK_DOMAIN`, `KEY_USERCHECK_COOLDOWN`, `KEY_USERCHECK_PACE`).

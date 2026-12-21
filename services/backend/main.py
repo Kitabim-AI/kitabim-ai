@@ -58,6 +58,7 @@ from auth.jwt_handler import (
     decode_jwt,
     validate_jwt_secret,
 )
+from auth.mobile_id_tokens import validate_oidc_algorithms
 
 from app.services.storage_service import storage
 from fastapi.responses import RedirectResponse, FileResponse, JSONResponse
@@ -138,6 +139,39 @@ async def lifespan(app: FastAPI):
                 logging.WARNING,
                 "Authentication features will not work properly",
             )
+
+    # Validate OIDC asymmetric algorithm allowlist at startup
+    try:
+        validate_oidc_algorithms()
+    except ValueError as e:
+        log_json(
+            logger,
+            logging.ERROR,
+            "OIDC algorithm allowlist validation failed",
+            error=str(e),
+        )
+        if settings.environment == "production":
+            raise RuntimeError(
+                f"Cannot start in production with invalid OIDC_ALLOWED_ALGORITHMS: {e}"
+            )
+
+    # Validate IP_SALT length in production for HMAC-SHA256 IP hashing
+    if len(settings.ip_salt or "") < 32:
+        if settings.environment == "production":
+            log_json(
+                logger,
+                logging.ERROR,
+                "IP_SALT validation failed",
+                error="IP_SALT must be at least 32 characters in production",
+            )
+            raise RuntimeError(
+                "Cannot start in production without a >=32-character IP_SALT"
+            )
+        log_json(
+            logger,
+            logging.WARNING,
+            "IP_SALT is unset or shorter than 32 characters (acceptable only outside production)",
+        )
 
     # Validate UserCheck signup domain gate config & API key (fail fast in production)
     monthly_credits_remaining = None

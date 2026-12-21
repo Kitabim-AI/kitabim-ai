@@ -16,6 +16,7 @@ from backfill import (
     skip_book_locally,
     unskip_book_locally,
 )
+from engine.config import get_putuk_tiebreak_model
 from engine.workdir import OcrWorkDir
 from heal import run_heal
 from kitabim_client.api import KitabimClient, is_auth_failure
@@ -169,7 +170,7 @@ def cmd_heal(
     workers: int = 4,
     line_detector: str = "rfdetr",
     llm_tiebreak: bool | None = None,
-    tiebreak_model: str = "gemini-3.5-flash",
+    tiebreak_model: str | None = None,
     fix_paragraphs: bool = True,
     target_ocr_version: str | None = None,
     audit_log: str | None = None,
@@ -192,6 +193,7 @@ def cmd_heal(
         headless=True,
     )
     audit_path = Path(audit_log).expanduser() if audit_log else None
+    effective_tiebreak_model = tiebreak_model or get_putuk_tiebreak_model()
     extra_heal_kwargs: dict = {}
     if target_ocr_version:
         extra_heal_kwargs["target_ocr_version"] = target_ocr_version
@@ -209,7 +211,7 @@ def cmd_heal(
             workers=workers,
             line_detector=line_detector,
             llm_tiebreak=llm_tiebreak,
-            tiebreak_model=tiebreak_model,
+            tiebreak_model=effective_tiebreak_model,
             fix_paragraphs=fix_paragraphs,
             audit_log_path=audit_path,
             skip_book_ids=skip_books,
@@ -508,7 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional target ocr_version stamp override (e.g. to re-heal already-stamped books)",
     )
-    heal_parser.add_argument("--tiebreak-model", default="gemini-3.5-flash")
+    heal_parser.add_argument("--tiebreak-model", default=None)
     heal_parser.add_argument("--audit-log", default=None)
     heal_parser.add_argument("--base-url", default=None)
     heal_parser.add_argument("--skip-book", action="append", default=None)

@@ -65,7 +65,7 @@ from engine.text_cleanup import (
 logger = logging.getLogger("kitabim_ocr_client.engine.recognize")
 
 OCR_ENGINE_VERSION = "surya-2.5-v2"
-PUTUK_FUSION_OCR_VERSION = f"{OCR_ENGINE_VERSION}+putuk-2.1"
+PUTUK_FUSION_OCR_VERSION = f"{OCR_ENGINE_VERSION}+putuk-2.3"
 
 
 def get_effective_ocr_version() -> str:

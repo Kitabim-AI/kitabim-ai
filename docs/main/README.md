@@ -21,10 +21,10 @@ Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and 
 |----------|----------|
 | [DOCUMENT_DISCOVERY_DESIGN.md](DOCUMENT_DISCOVERY_DESIGN.md) | Manual upload + GCS bucket discovery, duplicate detection, DOCX vs. PDF entry paths |
 | [OCR_DESIGN.md](OCR_DESIGN.md) | Gemini Vision OCR, soft-skip retries, table-of-contents detection, batch OCR mode |
-| [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) | Recursive character splitting, chunk upsert strategy, TOC page handling |
-| [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md) | Gemini embedding generation, pgvector storage, batch embedding mode |
-| [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) | Spellcheck + auto-correct + admin-triggered LLM spell correction — three independent quality layers |
-| [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) | Book-level summary generation + embedding for RAG book routing |
+| [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) | Two-tier book structure extraction (`book_sections`), section-stream chunking, morphology-aware BM25 sidecar, TOC page handling |
+| [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md) | Gemini embedding generation, pgvector storage, `text_hash` vector carry-over, batch embedding mode |
+| [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) | Lexicon + Uyghur morphological spellcheck, active auto-correct rules, and per-book OCR auto-healing |
+| [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) | Book-level 4-section analytical summary generation + embedding (online & Gemini Batch API modes) |
 | [CHAT_RAG_DESIGN.md](CHAT_RAG_DESIGN.md) | `ChatOrchestrator` — retrieval, Google ADK agent tools, reranking, judge scoring, tool reference |
 | [KNOWLEDGE_GRAPH_DESIGN.md](KNOWLEDGE_GRAPH_DESIGN.md) | Entity/relationship extraction and entity resolution into Neo4j (GraphRAG) |
 
@@ -34,7 +34,6 @@ Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and 
 
 | Document | Contents |
 |----------|----------|
-| [NEO4J_CONNECTION.md](NEO4J_CONNECTION.md) | Neo4j graph schema, connection settings, local/production access |
 | [UI_CSS_STANDARD.md](UI_CSS_STANDARD.md) | Frontend Tailwind conventions, dark mode, RTL handling |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Product requirements, user roles/permissions, feature specifications |
 | [openapi.json](openapi.json) | Generated OpenAPI specification for the REST API |
@@ -62,14 +61,14 @@ Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and 
 
 ## Technology Stack
 
-- **Database:** PostgreSQL with pgvector (HNSW index on `chunks`, IVFFlat on `book_summaries`) + Neo4j graph database
-- **Cache/Queue:** Redis
-- **Backend:** Python 3.13, FastAPI, SQLAlchemy 2.0 (async) + asyncpg
+- **Database:** PostgreSQL 17 with `pgvector` (HNSW index on `chunks`, IVFFlat on `book_summaries`) and `pg_textsearch` morphology-aware Uyghur BM25 (`chunk_bm25`) + Neo4j 5.26 graph database
+- **Cache/Queue:** Redis 7
+- **Backend:** Python 3.13 (`python:3.13-slim-trixie`, OpenSSL 3.5+), FastAPI, SQLAlchemy 2.0 (async) + `asyncpg` (Direct TLS `verify-ca` in production), `PyJWT` (`HS384`/`HS256`/`HS512`)
 - **Worker:** ARQ (async Redis queue)
-- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS
-- **AI:** Google Gemini — models are read from `system_configs` at request time, never hardcoded (see [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#7-gemini-integration-strategy) for current defaults). Built on `google-genai` (direct generation/embeddings) and `google-adk` (`ChatOrchestrator`'s retrieval + answer agent tool execution).
-- **Storage:** Google Cloud Storage
-- **Deployment:** Docker Compose on GCP
+- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS (served behind `nginx:1.28-alpine` with OpenSSL 3.5+)
+- **AI:** Google Gemini — models are read from `system_configs` at request time, never hardcoded (see [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#7-gemini-integration-strategy) for current defaults). Built on `google-genai` (direct generation, embeddings, Gemini Decisions API `gemini-decision-2` reranker/judge, Gemini TTS audio, and Batch API) and `google-adk` (`ChatOrchestrator`'s retrieval + answer agent tool execution).
+- **Storage:** Google Cloud Storage (`GCS_DATA_BUCKET` + `GCS_MEDIA_BUCKET` via keyless GCE Metadata Server ADC) + local `./data/` volume
+- **Deployment:** Docker Compose on GCP Compute Engine with hybrid Post-Quantum TLS 1.3 (`X25519MLKEM768`), Cloud SQL `ENCRYPTED_ONLY` Direct TLS, and IAP-only SSH (`--tunnel-through-iap`)
 
 ---
 

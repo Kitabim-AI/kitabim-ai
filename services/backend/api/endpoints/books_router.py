@@ -1507,16 +1507,20 @@ async def get_library_showcase(
 ):
     """Return aggregated Netflix-style shelves for the Library Discover view.
 
-    Caches the heavy shelves + per-category spotlight pools in Redis, then
-    randomly samples one spotlight book per selected category on every request
-    so each page load shows fresh featured books with zero extra DB load.
+    Caches the heavy shelves + per-category spotlight pools in Redis, then on
+    every request samples 5 spotlight books:
+    - Logged-in user with reading history: round-robin unread books from their
+      recently read categories.
+    - Guest or empty reading history: one random book per admin-selected (or
+      top 5) category.
     """
     from app.db.repositories.system_configs_repository import SystemConfigsRepository
     from app.models.schemas import FeaturedBookSpotlight
     from app.services.library_showcase_service import (
         build_library_showcase_with_pools,
+        get_user_recent_reading_context,
         parse_spotlight_categories,
-        sample_featured_from_pools,
+        sample_personalized_featured,
     )
 
     response.headers["Cache-Control"] = "no-store"
@@ -1527,9 +1531,26 @@ async def get_library_showcase(
         settings.cache_skip_for_admins and current_user and current_user.role == "admin"
     )
 
+    user_categories: List[str] = []
+    read_book_ids: set[str] = set()
+    if current_user is not None:
+        try:
+            user_categories, read_book_ids = await get_user_recent_reading_context(
+                session, str(current_user.id)
+            )
+        except Exception as e:
+            logger.warning("Failed to load user reading context for showcase: %s", e)
+            try:
+                await session.rollback()
+            except Exception as rollback_err:
+                logger.warning(
+                    "Failed to rollback session after showcase reading context error: %s",
+                    rollback_err,
+                )
+
     version = await cache_service.get_namespace_version("books:list")
     cache_key = cache_config.KEY_BOOKS_LIST.format(
-        hash=f"{version}:showcase_v2:{scope}"
+        hash=f"{version}:showcase_v5:{scope}"
     )
 
     if not skip_cache:
@@ -1537,18 +1558,32 @@ async def get_library_showcase(
         if cached:
             if isinstance(cached, dict) and "showcase" in cached:
                 showcase = LibraryShowcaseResponse.model_validate(cached["showcase"])
-                pools = [
-                    [FeaturedBookSpotlight.model_validate(item) for item in pool]
-                    for pool in cached.get("featured_pools", [])
-                ]
+                raw_items = cached.get("spotlight_items", {})
+                items_by_id = {
+                    bid: FeaturedBookSpotlight.model_validate(item)
+                    for bid, item in raw_items.items()
+                }
+                category_pools = {
+                    cat: [items_by_id[bid] for bid in bids if bid in items_by_id]
+                    for cat, bids in cached.get("category_pool_ids", {}).items()
+                }
+                default_categories = cached.get("default_categories", [])
                 fallback = [
-                    FeaturedBookSpotlight.model_validate(item)
-                    for item in cached.get("fallback_pool", [])
+                    items_by_id[bid]
+                    for bid in cached.get("fallback_pool_ids", [])
+                    if bid in items_by_id
                 ]
-                if pools or fallback:
-                    showcase.featured = sample_featured_from_pools(
-                        pools, fallback_pool=fallback
+                showcase.featured = (
+                    sample_personalized_featured(
+                        category_pools,
+                        user_categories=user_categories,
+                        exclude_book_ids=read_book_ids,
+                        default_categories=default_categories,
+                        fallback_pool=fallback,
                     )
+                    if (category_pools or fallback)
+                    else []
+                )
                 return showcase
             return LibraryShowcaseResponse.model_validate(cached)
 
@@ -1558,28 +1593,65 @@ async def get_library_showcase(
     )
     spotlight_categories = parse_spotlight_categories(raw_spotlight_cats)
 
-    showcase, featured_pools, fallback_pool = await build_library_showcase_with_pools(
+    # Build the shared showcase neutrally so user-specific featured items never enter shared Redis cache.
+    (
+        showcase,
+        category_pools,
+        default_categories,
+        fallback_pool,
+    ) = await build_library_showcase_with_pools(
         session,
         is_staff=is_staff,
         spotlight_categories=spotlight_categories,
+        user_categories=None,
+        exclude_book_ids=None,
     )
 
     if not skip_cache:
+        spotlight_items_serialized: dict = {}
+        category_pool_ids: dict = {}
+        for cat, pool in category_pools.items():
+            ids_for_cat = []
+            for item in pool:
+                bid = item.book.id
+                ids_for_cat.append(bid)
+                if bid not in spotlight_items_serialized:
+                    spotlight_items_serialized[bid] = item.model_dump(
+                        mode="json", by_alias=True
+                    )
+            category_pool_ids[cat] = ids_for_cat
+
+        fallback_pool_ids = []
+        for item in fallback_pool:
+            bid = item.book.id
+            fallback_pool_ids.append(bid)
+            if bid not in spotlight_items_serialized:
+                spotlight_items_serialized[bid] = item.model_dump(
+                    mode="json", by_alias=True
+                )
+
+        cached_showcase = showcase.model_dump(mode="json", by_alias=True)
+        cached_showcase["featured"] = []
         cache_ttl = 900 if not is_staff else 300
         await cache_service.set(
             cache_key,
             {
-                "showcase": showcase.model_dump(mode="json", by_alias=True),
-                "featured_pools": [
-                    [item.model_dump(mode="json", by_alias=True) for item in pool]
-                    for pool in featured_pools
-                ],
-                "fallback_pool": [
-                    item.model_dump(mode="json", by_alias=True)
-                    for item in fallback_pool
-                ],
+                "showcase": cached_showcase,
+                "spotlight_items": spotlight_items_serialized,
+                "category_pool_ids": category_pool_ids,
+                "default_categories": default_categories,
+                "fallback_pool_ids": fallback_pool_ids,
             },
             ttl=cache_ttl,
+        )
+
+    if current_user is not None and (category_pools or fallback_pool):
+        showcase.featured = sample_personalized_featured(
+            category_pools,
+            user_categories=user_categories,
+            exclude_book_ids=read_book_ids,
+            default_categories=default_categories,
+            fallback_pool=fallback_pool,
         )
 
     return showcase
@@ -1930,7 +2002,7 @@ async def get_book_chunks_inspector(
         if configs_repo is None:
             configs_repo = SystemConfigsRepository(session)
         reranker_model = await configs_repo.get_value(
-            "rag_gemini_reranker_model", "gemini-3.1-flash-lite"
+            "rag_gemini_reranker_model", "gemini-decision-2"
         )
         pool_chunks = [
             c
@@ -1962,7 +2034,20 @@ async def get_book_chunks_inspector(
                 )
                 for c in pool_chunks
             ]
-            graded_docs = await rerank_documents(cleaned_q, cand_docs, reranker_model)
+            try:
+                graded_docs = await rerank_documents(
+                    cleaned_q, cand_docs, reranker_model
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Reranker failed during chunks inspection for book %s: %s",
+                    book.id,
+                    exc,
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Reranker service unavailable",
+                ) from exc
             rerank_pool_ids = {int(c["id"]) for c in pool_chunks}
             rerank_rank_by_id = {
                 int(d.metadata["chunk_id"]): rank_pos

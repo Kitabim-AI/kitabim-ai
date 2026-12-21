@@ -102,6 +102,16 @@ DEFAULT_MODEL_PRICING: dict[str, ModelPrice] = {
     ),
     "gemini-embedding-001": ModelPrice(input_per_million=0.15, output_per_million=0.0),
     "gemini-embedding-2": ModelPrice(input_per_million=0.20, output_per_million=0.0),
+    "gemini-decision-1": ModelPrice(
+        input_per_million=0.10,
+        output_per_million=0.0,
+        cached_input_per_million=0.01,
+    ),
+    "gemini-decision-2": ModelPrice(
+        input_per_million=0.10,
+        output_per_million=0.0,
+        cached_input_per_million=0.01,
+    ),
 }
 
 # Used when a model name isn't recognized.

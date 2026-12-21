@@ -4,7 +4,7 @@
 
 Kitabim.AI is a monorepo platform for OCR digitization, editorial curation, and RAG-powered conversational reading of Uyghur-language books. It combines a FastAPI backend, an asynchronous ARQ worker pipeline, a React/Vite frontend, PostgreSQL (with pgvector) for metadata and embeddings, and Neo4j for a GraphRAG knowledge graph of entities extracted from book text.
 
-All AI calls — OCR, chat, embeddings, summarization, knowledge-graph extraction — go through **Google Gemini** models. Model names are never hardcoded: they are read from the `system_configs` table at request time (`ocr_gemini_model`, `rag_gemini_chat_model`, `embed_gemini_model`, `kg_gemini_extraction_model`, optionally `gemini_agent_loop_model`), so operators can change models without a deploy. If a required key is missing, the call fails loudly (`RuntimeError`) rather than silently falling back.
+All AI calls — OCR, chat, embeddings, summarization, knowledge-graph extraction, reranking/judge scoring, and Q&A Text-to-Speech — go through **Google Gemini** models. Model names are never hardcoded: they are read from the `system_configs` table at request time (`ocr_gemini_model`, `rag_gemini_chat_model`, `summary_gemini_model`, `embed_gemini_model`, `kg_gemini_extraction_model`, `rag_gemini_reranker_model`, `rag_gemini_judge_model`, `tts_gemini_model`, optionally `gemini_agent_loop_model`), so operators can change models without a deploy. If a required key is missing, the call fails loudly (`RuntimeError`) rather than silently falling back.
 
 The AI layer is built on two Google first-party stacks:
 - **`google-genai`** — direct generation, structured (Pydantic-schema) extraction, and embedding calls used throughout OCR, summarization, knowledge-graph extraction, and ChatOrchestrator's signal-extraction call.
@@ -30,16 +30,16 @@ The backend API and worker are two separate deployable services that share one P
 
 - **Backend API (`services/backend`)**
   - FastAPI application (Python 3.13) built on `packages/backend-core`.
-  - Handles auth (JWT + OAuth), book/page CRUD, uploads, RAG chat (sync + SSE streaming), persisted chat conversation history, dictionary/proverb/Quran lookups, and admin/stats endpoints.
+  - Handles auth (symmetric HMAC JWT + web OAuth + native mobile OIDC + multi-client attestation), book/page CRUD, uploads, backfill leases, Library Showcase shelves, RAG chat (sync + SSE streaming), Q&A Text-to-Speech (streaming PCM + cached MP3), persisted chat conversation history, dictionary/proverb/Quran lookups, and admin/stats endpoints.
   - Enqueues pipeline jobs to Redis/ARQ; does not run any pipeline processing itself.
-  - Uses PostgreSQL (via SQLAlchemy 2.0 async + asyncpg) for metadata, pgvector for embeddings.
+  - Uses PostgreSQL (via SQLAlchemy 2.0 async + asyncpg, over Direct TLS `verify-ca` in production) for metadata, `pgvector` for embeddings, and `pg_textsearch` for morphology-aware Uyghur BM25 retrieval.
   - Talks to Neo4j (Bolt protocol) for knowledge-graph reads.
   - Redis-backed response caching (books, categories, system configs, RAG query/embedding/rewrite results, stats) with per-key TTLs.
   - Circuit breakers around the Redis cache and each class of Gemini call (text, OCR, embedding) so LLM/cache outages degrade gracefully instead of cascading.
 
 - **Worker (`services/worker`)**
   - ARQ worker process; runs the same `packages/backend-core` code as the backend.
-  - **Scanners** (`services/worker/scanners/`): periodic pollers that atomically lease `idle`-milestone pages/books and enqueue the matching job — OCR, chunking, embedding, spell-check, summary, knowledge-graph, auto-correct, plus GCS discovery, a staleness watchdog, and maintenance cleanup.
+  - **Scanners** (`services/worker/scanners/`): periodic pollers that atomically lease `idle`-milestone pages/books and enqueue the matching job — OCR, spell-check, structure, chunking, embedding, summary, knowledge-graph, entity-resolution, auto-correct, plus Batch API pollers, GCS discovery, a staleness watchdog, and maintenance cleanup.
   - **Event dispatcher**: reacts to `pipeline_events` (a transactional-outbox table) to trigger the next pipeline step immediately after a milestone succeeds, instead of waiting for the next scanner poll.
   - **Jobs** (`services/worker/jobs/`): the actual per-page/per-book AI or data-processing executors.
 
@@ -49,8 +49,8 @@ The backend API and worker are two separate deployable services that share one P
   - Home page search is a paginated tab bar (`SearchTabBar`, 11 tabs per page with a More/Back toggle) covering chat, catalog browse, full-text content search, and independent reference lookups — see §6D.
 
 - **Gemini Infrastructure**
-  - Interactive (real-time) API for embeddings, chat, summarization, and entity extraction — the default path for these.
-  - Gemini **Batch API**, feature-flagged per pipeline stage, for lower-cost high-volume processing at the expense of latency (async submit + poll instead of an immediate response): OCR (`ocr_batch_enabled`, default `true` — Batch is now the out-of-the-box OCR path), embedding (`embed_batch_enabled`, default `false`), history-term extraction (`history_batch_enabled`, default `false`), and on-demand LLM spell-check (`llm_spell_check_batch_enabled`, default `false`).
+  - Interactive (real-time) API for embeddings, chat, Q&A TTS synthesis, reranking/judge scoring (`gemini-decision-2`), and entity extraction.
+  - Gemini **Batch API**, feature-flagged per pipeline stage, for lower-cost high-volume processing at the expense of latency (async submit + poll instead of an immediate response): OCR (`ocr_batch_enabled`, default `true`), book summary generation (`summary_batch_enabled`, default `true`), and embedding (`embed_batch_enabled`, default `false`).
   - File API for transient image uploads during interactive OCR, and for uploading batch-job JSONL input files.
 
 - **Google Cloud Storage (GCS)**
@@ -94,55 +94,59 @@ PostgreSQL itself is **not** containerized in local dev — it runs standalone o
 
 ## 5) Data Model
 
-### PostgreSQL (31 tables)
+### PostgreSQL (37 tables)
 
 **`books`**
 - `status`: `pending`, `ocr_processing`, `ocr_done`, `indexing`, `ready`, `error`.
-- `pipeline_step`: current active stage (`ocr`, `chunking`, `embedding`, `spell_check`).
-- Book-level milestones, denormalized from pages for fast status reads: `ocr_milestone`, `chunking_milestone`, `embedding_milestone`, `spell_check_milestone`, `graph_milestone` — each one of `idle`, `in_progress`, `succeeded`/`complete`, `failed`, `error`/`partial_failure`.
+- `pipeline_step`: current active stage (`ocr`, `spell_check`, `structure`, `chunking`, `embedding`, `ready`, `failed`).
+- Book-level milestones, denormalized from pages/stages for fast status reads: `ocr_milestone`, `spell_check_milestone`, `structure_milestone`, `chunking_milestone`, `embedding_milestone`, `graph_milestone` — each one of `idle`, `in_progress`, `succeeded`/`complete`, `failed`, `error`/`partial_failure`.
+- `ocr_version`, `ocr_backfill_at`, `ocr_backup_uri`, `summary_retry_count`: track standalone `clients/kitabim-ocr` backfill provenance, pre-backfill `.jsonl.gz` snapshots, and batch summary retry budgets.
 - `has_graph` (surfaced to the frontend) is derived purely from `graph_milestone == "complete"` — there is no live Neo4j existence check.
 - `visibility`: `public` / `private` — books are only public after editorial sign-off.
 
 **`pages`**
 - `status`: `pending`, `ocr_processing`, `ocr_done`, `chunked`, `indexing`, `indexed`, `error`.
-- Per-page milestones mirroring the book-level ones: `ocr_milestone`, `chunking_milestone`, `embedding_milestone`, `spell_check_milestone`.
-- `llm_spell_check_status` (`idle`/`in_progress`/`succeeded`/`failed`) and `llm_spell_check_at`: track the separate, admin-triggered on-demand Gemini spell-correction pass (see §6F) — independent of the automatic `spell_check_milestone` above.
+- Per-page milestones: `ocr_milestone`, `spell_check_milestone`, `chunking_milestone`, `embedding_milestone`.
+- `detected_page_number` and `content_page_number`: raw OCR header/footer printed page candidates and deterministically solved logical book page numbers.
 - `text`, `is_indexed`, `is_toc`, `retry_count`, `worker_id`/`claimed_at` (atomic page-leasing for parallel workers).
 
-**`pipeline_events`**
-- Transactional outbox: `page_id`, `event_type`, `processed`. Polled by the worker's event dispatcher to trigger the next pipeline step immediately after a milestone succeeds.
+**`book_sections`**
+- Two-tier structural hierarchy (`chapter` → `work`) extracted per book by `BookStructureService` (`structure_job`), recording titles, normalized search titles, printed/PDF page spans, and block index boundaries.
 
-**`chunks`**
-- Semantic passages with `pgvector(3072)` embeddings, unique per `(book_id, page_number, chunk_index)`.
+**`pipeline_events`**
+- Transactional outbox: `page_id`, `event_type`, `processed`, plus structured JSON telemetry. Polled by the worker's event dispatcher to trigger the next pipeline step immediately after a milestone succeeds.
+
+**`chunks` & `chunk_bm25`**
+- `chunks`: Section-scoped semantic passages with `pgvector(3072)` embeddings, cross-page spans (`page_start`..`page_end`), optional `section_id` FK, and `text_hash` (allowing existing embeddings to carry over unchanged during OCR/text re-chunking).
+- `chunk_bm25`: Sidecar table (`ChunkBM25`) storing morphology-aware lemmatized Uyghur text (`uyghur_bm25.py`) indexed by PostgreSQL `pg_textsearch` for hybrid lexical + vector retrieval.
 
 **`book_summaries`**
-- One LLM-generated summary + `pgvector(3072)` embedding per ready book, used for hierarchical/topic-level book discovery ahead of chunk-level search.
+- One 3–4 section analytical Uyghur summary + `pgvector(3072)` embedding per ready book, used for Library Showcase synopses, `get_book_summary`, and hierarchical book discovery.
 
-**`batch_ocr_jobs` / `batch_embedding_jobs` / `batch_history_extraction_jobs` / `batch_llm_spell_check_jobs`**
-- One row per Gemini Batch API submission (`gemini_batch_id`, `status` — `submitting | submitted | running | succeeded | failed | cancelled`, GCS input/output URIs, page/book/chunk ID arrays; `batch_llm_spell_check_jobs` uses a simpler shape — serial `id`, single `book_id` FK, `page_ids[]`, `total_batches`). Written by `batch_ocr_service.py`/`batch_embedding_service.py`/`batch_history_extraction_service.py`/`batch_llm_spell_check_service.py` when the corresponding `ocr_batch_enabled` / `embed_batch_enabled` / `history_batch_enabled` / `llm_spell_check_batch_enabled` system config is on, and updated by the four dedicated poller scanners as Gemini's batch job progresses. `ocr_batch_enabled` defaults to `true`; the other three default to `false` and their tables only exist once batch mode has been used at least once.
+**`batch_ocr_jobs` / `batch_embedding_jobs` / `batch_summary_jobs`**
+- One row per Gemini Batch API submission (`gemini_batch_id`, `status` — `submitting | submitted | running | succeeded | failed | cancelled`, GCS input/output URIs, page/book/chunk ID arrays). Written by `batch_ocr_service.py`, `batch_embedding_service.py`, and `batch_summary_service.py` when `ocr_batch_enabled` (default `true`), `embed_batch_enabled` (default `false`), or `summary_batch_enabled` (default `true`) is active, and polled every minute by `batch_ocr_poller_scanner`, `batch_embedding_poller_scanner`, and `batch_summary_poller_scanner`.
 
 **`conversations` / `conversation_messages`**
-- Persisted, resumable chat history: one `conversations` row per chat thread (`user_id`, optional `book_id`, `is_global`, `title` auto-derived from the book or first question, soft-deleted via `deleted_at`), and one `conversation_messages` row per turn (`role` — `user`/`model`, `content`, `agent_steps`/`used_book_ids` JSONB, optional `eval_id` linking to `rag_evaluations`). Backed by `ConversationRepository`; only populated for requests served by `ChatOrchestrator` (see §6B).
+- Persisted, resumable chat history: one `conversations` row per chat thread (`user_id`, optional `book_id`, `is_global`, `title` auto-derived from the book or first question, soft-deleted via `deleted_at`), and one `conversation_messages` row per turn (`role` — `user`/`model`, `content`, `agent_steps`/`used_book_ids` JSONB, optional `eval_id` linking to `rag_evaluations`). Backed by `ConversationRepository`.
 
-**Dictionary & reference tables**: `dictionary`, `words`, `synonyms`, `history_dictionary`, `names_dictionary`, `english_uyghur_dictionary`, `proverbs`, `quran` — power the retrieval agent's dedicated dictionary/Quran lookup tools independent of book content.
-
-**`history_dictionary_staging`**
-- Holds AI-extracted historical terms/facts pending admin review before publication into `history_dictionary`. Populated by `extract_book_history_terms_task` (admin-triggered per book, `history_extraction_service.py`), reviewed via the `/api/admin/history-dictionary/staging/*` endpoints (list, approve, bulk-approve, reject, resolve individual facts, synthesize a definition from collected facts). Gated by the `history_extraction_enabled` system config (default `true`); an optional Gemini Batch API mode (`history_batch_enabled`, default `false`) submits extraction as an async batch job instead, polled by `batch_history_poller_scanner`.
+**Dictionary & reference tables (9 tables)**: `dictionary`, `words`, `synonyms`, `history_dictionary`, `names_dictionary`, `english_uyghur_dictionary`, `uyghur_english_dictionary`, `proverbs`, `quran` — power reference search tabs, morphological spell-check validation, and the retrieval agent's dedicated dictionary/Quran lookup tools.
 
 **Curation tables**: `page_spell_issues`, `auto_correct_rules` — per-page spell-check findings and reusable OCR auto-correction rules.
+
+**Reader, TTS & Attestation tables**: `reading_progress` (last active page & completion percentage per user/book), `bookmarks` (saved reader page bookmarks), `tts_audio_cache` (SHA-256 content-addressed Q&A TTS MP3 metadata, duration, tokens & USD cost), `user_tts_usage` (daily uncached TTS synthesis quota counters), and `ios_app_attest_keys` (registered Apple `DCAppAttestService` Secure Enclave device public keys and monotonic assertion counters).
 
 **Platform tables**: `users` (role: `admin` | `editor` | `reader`), `refresh_tokens`, `user_chat_usage` (daily chat-quota tracking), `rag_evaluations` (per-request RAG telemetry, optionally linked to a `conversation_id` — including per-turn `input_tokens`/`output_tokens`/`cost_usd` and a nullable `judge_cost_usd` backfilled after async LLM-judge scoring completes), `system_configs` (runtime-tunable settings, see below), `contact_submissions`.
 
 **Graph resolution tables**: `graph_resolution_queue` (one row per extracted entity awaiting dedup, claimed by `graph_resolution_scanner`), `graph_resolution_reviews` (ambiguous merge decisions parked for a human admin), `graph_merge_log` (pre-delete snapshot of every merged node + its edges, enabling `unmerge`) — see [KNOWLEDGE_GRAPH_DESIGN.md](KNOWLEDGE_GRAPH_DESIGN.md) for the full resolution pipeline.
 
 ### `system_configs` — runtime configuration
-A key/value table (seeded with defaults, editable via the admin dashboard) that drives model selection and pipeline tuning without a redeploy — including `rag_gemini_chat_model`, `ocr_gemini_model`, `embed_gemini_model`, `kg_gemini_extraction_model`, `gemini_agent_loop_model` (optional override, otherwise falls back to `rag_gemini_chat_model`), `history_gemini_model`, `gemini_llm_spell_check_model` (default `gemini-3.1-flash-lite`), `rag_reranker_enabled`, `rag_judge_scoring_enabled`, `rag_chat_cost_enabled` (show/hide per-turn token/cost info in the chat UI, default `true`), `kg_enabled`, `history_extraction_enabled`, `ocr_batch_enabled` (default `true`) / `embed_batch_enabled` / `history_batch_enabled` / `llm_spell_check_batch_enabled` (the latter three default `false`), and various batch-size/timeout/retention knobs.
+A key/value table (seeded with defaults, editable via the admin dashboard) that drives model selection and pipeline tuning without a redeploy — including `rag_gemini_chat_model`, `ocr_gemini_model`, `summary_gemini_model` (default `gemini-3.7-flash`), `embed_gemini_model` (`gemini-embedding-2`), `kg_gemini_extraction_model`, `rag_gemini_reranker_model` and `rag_gemini_judge_model` (default `gemini-decision-2`), `tts_gemini_model` and `tts_enabled`, `gemini_agent_loop_model` (optional override), `rag_reranker_enabled`, `rag_judge_scoring_enabled`, `rag_chat_cost_enabled` (default `true`), `kg_enabled` (default `false`), `ocr_batch_enabled` (default `true`), `summary_batch_enabled` (default `true`), `embed_batch_enabled` (default `false`), `auth_usercheck_enabled` / `auth_blocked_email_domains`, `security_enforce_get_attestation`, and batch-size/timeout/retention/pricing (`sys_llm_model_pricing`) knobs.
 
 ### Neo4j (Knowledge Graph)
 Stores only entities and their relationships extracted from book chunks — no `Book`, `Author`, or `Chunk` nodes live in the graph; those stay in PostgreSQL.
 
 **Nodes**
-- `Entity` — keyed by a stable `id` (uuid, unique constraint `entity_id_unique`), never by name. `canonical_name` (NFC-normalized display name, not unique) and `type` (Person, Location, Event, Organization, HistoricalEra, Concept, Other), optional `subtype`. See [NEO4J_CONNECTION.md](NEO4J_CONNECTION.md) for the full property schema.
+- `Entity` — keyed by a stable `id` (uuid, unique constraint `entity_id_unique`), never by name. `canonical_name` (NFC-normalized display name, not unique) and `type` (Person, Location, Event, Organization, HistoricalEra, Concept, Other), optional `subtype`. See [KNOWLEDGE_GRAPH_DESIGN.md](KNOWLEDGE_GRAPH_DESIGN.md) for the full property schema.
 
 **Relationships**
 - `RELATED_TO` (directed, `Entity` → `Entity`) — `book_id` (the PostgreSQL book UUID the relationship was extracted from) and `rel_type` (the semantic relation, e.g. `LIVED_IN`, `BORN_IN`, `FRIEND_OF`). Multiple books can contribute independent `RELATED_TO` edges between the same two entities; edges are deleted per-`book_id` when a book is reprocessed or removed, and orphaned `Entity` nodes are cleaned up afterward.
@@ -152,14 +156,14 @@ Knowledge-graph extraction and ingestion are gated by the `kg_enabled` system co
 ## 6) Key Flows
 
 ### A) PDF Processing Workflow (event-driven pipeline)
-1. **Upload**: user uploads a PDF via the backend, which stores it in the private GCS bucket and creates `book`/`page` rows.
-2. **OCR**: the OCR scanner leases `idle` pages. Since `ocr_batch_enabled` defaults to `true`, the OCR job normally submits the claimed pages as a Gemini Batch API job (`batch_ocr_jobs` row) and returns immediately, with a dedicated poller scanner picking up the result asynchronously (see [WORKER_DESIGN.md](WORKER_DESIGN.md)). When `ocr_batch_enabled` is turned off, the job instead renders each page to an image and calls Gemini Vision directly (via `google-genai`) using the `ocr_gemini_model` config, writing to `pages.text` and setting `ocr_milestone` to `succeeded` in the same call.
-3. **Chunking**: triggered by the pipeline-event dispatcher immediately after OCR succeeds. The chunking job cleans OCR text and writes overlapping `chunks` rows; `chunking_milestone` → `succeeded`.
-4. **Embedding**: the embedding job vectorizes each chunk with `embed_gemini_model` and stores it in `chunks.embedding`; `embedding_milestone` → `succeeded`. If `embed_batch_enabled` is on, the embedding scanner instead submits chunks as a Gemini Batch API job (`batch_embedding_jobs` row); a dedicated poller scanner writes vectors back once the batch completes.
-5. **Spell-check**: an independent milestone — the spell-check job flags likely OCR errors per page against the dictionary and auto-correct rules; `spell_check_milestone` → `succeeded`.
-6. **Finalization**: once every page has reached its terminal milestones for the pipeline steps, the book's `status` becomes `ready`.
-7. **Summary ingestion**: once `ready`, the summary scanner enqueues `summary_job`, generating the book's summary embedding. Knowledge-graph extraction (`knowledge_graph_job`, entity/relationship upsert into Neo4j via `google-genai` structured extraction) is feature-flagged off by default (`kg_enabled=false`) and, even when enabled, its scanner (`graph_scanner`) is not currently wired into the worker's cron schedule — see [WORKER_DESIGN.md](WORKER_DESIGN.md#cron-schedule). Today it only runs via the manual admin "Reprocess Graph" action.
-8. A staleness watchdog scanner and a maintenance scanner run continuously to recover stuck pages and clean up processed pipeline events.
+1. **Upload / Backfill**: user uploads a PDF/DOCX via the backend (storing the file in the private GCS data bucket and creating `book`/`page` rows), or an authorized `clients/kitabim-ocr` worker leases a legacy PDF (`POST /api/books/{id}/lease`) and uploads local Surya 2.5 + Pütük ONNX OCR pages (`POST /api/books/{id}/replace-ocr`), archiving a `.jsonl.gz` snapshot first.
+2. **OCR**: for un-OCR'd PDF pages, `ocr_scanner` leases `idle` pages. Since `ocr_batch_enabled` defaults to `true`, `ocr_job` submits claimed pages as a Gemini Batch API job (`batch_ocr_jobs` row) polled by `batch_ocr_poller_scanner` (see [WORKER_DESIGN.md](WORKER_DESIGN.md)); when `ocr_batch_enabled` is off, it calls Gemini Vision directly via `google-genai` (`ocr_gemini_model`).
+3. **Spell-Check**: `spell_check_scanner` / `spell_check_job` applies active `auto_correct_rules` inline and validates tokens against the `words` lexicon + dynamic Uyghur morphological analyzer (`uyghur_morphology.py`), recording unknown words with valid OCR confusion candidates in `page_spell_issues`. When `spell_check_enabled` is `"true"`, downstream structure/chunking waits for `spell_check_milestone` to reach a terminal state.
+4. **Structure Extraction**: once a book's pages finish OCR (and spell-check when enabled), `structure_scanner` claims the book (`structure_milestone = 'in_progress'`) and `structure_job` runs `BookStructureService` to solve printed-page alignment (`pages.content_page_number`) and extract two-tier `book_sections` (`chapter` → `work`).
+5. **Section-Stream Chunking & BM25 Sidecar**: once `structure_milestone == 'complete'`, `chunking_scanner` / `chunking_job` splits leaf `book_sections` into overlapping semantic chunks (stitching cross-page prose while keeping footnotes page-local), carries over existing embeddings whenever `chunks.text_hash` is unchanged, and populates morphology-aware lemmatized Uyghur BM25 rows in `chunk_bm25` (`pg_textsearch`).
+6. **Embedding**: `embedding_job` vectorizes any chunks with `embedding IS NULL` using `embed_gemini_model` (`chunks.embedding`, `pgvector(3072)`). When `embed_batch_enabled` is `"true"`, `embedding_scanner` submits `batch_embedding_jobs` polled by `batch_embedding_poller_scanner`.
+7. **Finalization & Summary Ingestion**: once every page reaches its terminal mandatory milestones, `pipeline_driver` marks the book `status = 'ready'` and enqueues `summary_job` (which routes through `batch_summary_service` / `batch_summary_poller_scanner` when `summary_batch_enabled == 'true'`, or generates + embeds the 3–4 section summary inline). Knowledge-graph extraction (`knowledge_graph_job`) is gated by `kg_enabled` (default `false`) and triggered manually via "Reprocess Graph".
+8. **Watchdog & Maintenance**: `stale_watchdog_scanner` (heartbeat-aware) and `maintenance_scanner` continuously recover stuck claims and prune processed `pipeline_events`.
 
 ### B) RAG Chat — `ChatOrchestrator`
 
@@ -183,37 +187,49 @@ The REST endpoints `POST/GET /api/chat/conversations`, `GET /api/chat/conversati
 
 The home page's search box drives a single tab bar (`SearchTabBar`) covering 11 modes, paginated 11-per-page with a More/Back toggle (currently a dormant no-op, since all 11 tabs already fit on the one page): `ask` (routes to RAG chat, §6B), `books` (title/author/category catalog browse), `content` (full-text search over `pages.text_search` across the whole library), and eight reference-lookup tabs — dictionary, names, history terms, proverbs, synonyms, English↔Uyghur, Quran, and single-word spell-check. Only the active tab's hook performs a live, debounced fetch against its own existing lookup endpoint (dictionary/proverb/Quran/etc. — no LLM involved); the rest are cheap no-ops. The `content` tab is the one exception requiring pagination: `GET /api/books/content-search` (backed by `PagesRepository.search_content_pages`, an exact-phrase Postgres full-text match) returns snippet hits paginated for infinite scroll, page size 40 by default (matching, but not read from, the `sys_collection_page_size` system config).
 
-### E) History Dictionary AI Extraction (admin-triggered)
+### E) Per-Book OCR Auto-Healing (`book_auto_correct_job` & `kitabim-ocr heal`)
 
-An administrator can trigger AI-based extraction of historical terms/entities from a specific book's pages (`POST /api/admin/history-dictionary/books/{book_id}/extract-history`). `extract_book_history_terms_task` (`history_extraction_job.py`) reads the book's page text, runs a structured Gemini extraction + fact-classification pass (`history_extraction_service.py`), and stages the results in `history_dictionary_staging` rather than writing directly into the public `history_dictionary` table. An admin then reviews staged candidates — approve, bulk-approve, reject, resolve individual extracted facts, or trigger LLM synthesis of a definition from the collected facts — via `dictionary_staging_service.py` and the `/api/admin/history-dictionary/staging/*` endpoints. The whole feature is gated by `history_extraction_enabled` (default `true`); if `history_batch_enabled` is on (default `false`), extraction is instead submitted as a Gemini Batch API job (`batch_history_extraction_jobs` row via `batch_history_extraction_service.py`) and picked up asynchronously by `batch_history_poller_scanner`.
+In addition to periodic `auto_correct_scanner` sweeps over `page_spell_issues`, editors/admins can trigger a high-precision per-book auto-heal pass (`POST /api/books/{book_id}/auto-correct`, enqueueing `book_auto_correct_job`). `UyghurOcrAutoHealer` (`ocr_auto_heal_service.py`) combines active `AutoCorrectRule`s with a conservative 32-letter 1-edit lexicon uniqueness veto and honorific proper-name protection, records line-level audit telemetry in `pipeline_events`, and resets affected pages for re-chunking/re-embedding. For deeper optical dot/character ambiguities on scanned PDFs, the standalone `clients/kitabim-ocr` tool provides `python main.py heal`, aligning physical line crops via Pütük ONNX (`putukcnn48.onnx` + `rfdetr_text_line.onnx`) and resolving real-word visual-family disputes through the Gemini Decisions API (`gemini-decision-2`).
 
-### F) LLM Spell Check (admin-triggered)
+### F) Q&A Text-to-Speech (`tts_router` / `tts_service`)
 
-A second, independent spell-check layer: an on-demand Gemini-based correction pass, distinct from the automatic dictionary/auto-correct-rule pipeline (`spell_check_milestone`, §6A step 5) — this one is never scanner-driven and runs only when a user asks for it. `POST /api/books/{book_id}/reprocess/llm-spell-check` (`require_admin`, since one trigger costs a real Gemini call per page) queues every eligible page in a book and auto-applies the corrections. For a single page, an editor in page edit mode calls `POST /api/books/{book_id}/pages/{page_num}/llm-spell-check/preview` (`require_editor`), which runs `correct_page_text` synchronously on the editor's current text and returns it **without persisting anything**; the frontend highlights the changed words and the editor saves (via `.../update` with `llm_spell_checked: true`, marking the page `succeeded`) or cancels. The live path enqueues `llm_spell_check_job` (`services/worker/jobs/llm_spell_check_job.py`, concurrency-bounded by `settings.max_parallel_llm_spell_check`, default 6 — an app setting, not a `system_configs` row); it is not a pipeline stage — no `pipeline_events` rows, no `retry_count` bookkeeping, no scanner-driven page claiming. `llm_spell_check_service.correct_page_text` sends each page's text plus its neighboring pages as context to `gemini_llm_spell_check_model` (default `gemini-3.1-flash-lite`), validates the correction isn't empty or implausibly different in length from the original, and overwrites `pages.text` on success; `pages.llm_spell_check_status`/`llm_spell_check_at` track per-page progress. If `llm_spell_check_batch_enabled` is on (default `false`), the book-level trigger instead submits pages as a Gemini Batch API job (`batch_llm_spell_check_jobs` row via `batch_llm_spell_check_service.py`), picked up asynchronously by `batch_llm_spell_check_poller_scanner`.
+Authenticated readers can listen to any Global or Reader Q&A answer via `POST /api/tts/answer` (supplying `messageId` or `evalId`). On a content-hash cache hit (`tts_audio_cache` + private storage MP3), the backend serves `audio/mpeg` (`64 kbps`) immediately at zero API cost and zero quota charge. On a cache miss, `TtsLimitService` checks the user's role-based daily uncached synthesis quota (`user_tts_usage` + Redis Lua atomic counter), and `TtsService` streams live `24 kHz` 16-bit signed LE mono `audio/pcm` chunks from `tts_gemini_model` while transcoding to MP3 in the background and persisting token/USD cost metadata for future listeners.
 
 ## 7) Gemini Integration Strategy
-- **`google-genai` SDK** — used for every direct (non-agentic) AI call: the File API for OCR image uploads, OCR text extraction, book summarization, structured knowledge-graph entity/relation extraction (Pydantic schemas), history-term extraction and definition synthesis, on-demand LLM spell correction, embedding generation, and ChatOrchestrator's signal-extraction and query-rewrite calls.
+- **`google-genai` SDK** — used for every direct (non-agentic) AI call: the File API for OCR image uploads, OCR text extraction, book summarization (`summary_gemini_model` + `batch_summary_service`), structured knowledge-graph entity/relation extraction (Pydantic schemas), Gemini Decisions API (`gemini-decision-2`) reranking and judge evaluation, Gemini TTS PCM streaming (`stream_tts_pcm`), embedding generation (`gemini-embedding-2`), and `ChatOrchestrator`'s signal-extraction and query-rewrite calls.
 - **Google ADK (`google-adk`)** — used for `ChatOrchestrator`'s two-agent pipeline: a free-form ReAct retrieval `Agent` over the 20-tool registry, and a tool-less answer `Agent` for synthesis, both run through an ADK `Runner`.
 
 ## 8) Reliability & Observability
-- **Idempotency**: jobs use deterministic keys (e.g. `ocr_{book_id}_{page_number}`) so retries and concurrent workers converge on the same result.
+- **Idempotency**: jobs use deterministic keys (e.g. `ocr_{book_id}_{page_number}`, `summary:{book_id}`) so retries and concurrent workers converge on the same result.
 - **Per-page locking**: `ocr_job`, `chunking_job`, `embedding_job`, and `spell_check_job` each wrap their claimed page IDs in a `MultiPageLock` (Redis `SET NX`, namespaced per pipeline stage) so the same page can't be double-processed even if a scanner double-claims it.
-- **Batch job resilience**: the `batch_ocr_jobs` poller scanner enforces a wall-clock timeout (`ocr_batch_timeout_hours`, default 24h); the `batch_embedding_jobs` poller scanner enforces both a timeout (`embed_batch_timeout_hours`, default 24h) and a retry budget (`embed_batch_max_retry_count`, default 3) per job — both fall back to marking affected pages failed rather than blocking indefinitely. `batch_history_extraction_jobs`/`batch_history_poller_scanner` and `batch_llm_spell_check_jobs`/`batch_llm_spell_check_poller_scanner` reuse the same submit-then-poll shape but do not yet have equivalent timeout/retry-count system configs.
+- **Batch job resilience**: `batch_ocr_poller_scanner`, `batch_embedding_poller_scanner`, and `batch_summary_poller_scanner` enforce wall-clock timeouts (`ocr_batch_timeout_hours`, `embed_batch_timeout_hours`, `summary_batch_timeout_hours`, default 24h) and retry budgets (`ocr_max_retry_count`, `embed_batch_max_retry_count`, `summary_batch_max_retry_count`) so stuck Gemini Batch API jobs fail cleanly rather than blocking indefinitely.
 - **Cleanup**: transient Gemini File API uploads are deleted after each OCR call.
 - **Circuit breakers**: independent breakers protect Redis and each class of Gemini call (text, OCR, embedding) so an outage in one degrades gracefully instead of cascading.
-- **Caching**: Redis caches books, category lists, system configs, RAG query/embedding/rewrite/summary-search results, and stats, each with its own TTL.
+- **Caching**: Redis caches books, library showcase shelves, category lists, system configs, RAG query/embedding/rewrite/summary-search results, UserCheck domain verdicts, and stats, each with its own TTL.
 - **Worker tracking**: the admin dashboard exposes live job state and per-page pipeline progress.
-- **Feedback & telemetry**: `rag_evaluations` captures per-request metrics, per-turn LLM token/cost usage (`input_tokens`/`output_tokens`/`cost_usd`, with an async-backfilled `judge_cost_usd`; surfaced in the chat UI when `rag_chat_cost_enabled` is on), and thumbs-up/down feedback for manual review; `ChatOrchestrator` turns additionally get an async LLM-judge score (`rag_eval_job`) — there is no corpus-wide/batch offline evaluation job.
+- **Feedback & telemetry**: `rag_evaluations` captures per-request metrics, per-turn LLM token/cost usage (`input_tokens`/`output_tokens`/`cost_usd`, with an async-backfilled `judge_cost_usd`; surfaced in the chat UI when `rag_chat_cost_enabled` is on), and thumbs-up/down feedback for manual review; `ChatOrchestrator` turns additionally get an async LLM-judge score (`rag_eval_job`).
 
 ## 9) Scalability
-- **Concurrency**: ARQ workers process pages/books in parallel; pages are leased atomically (`worker_id`/`claimed_at`) to avoid double-processing.
-- **Storage**: GCS handles all binary artifacts (source PDFs, covers).
-- **Vector search**: pgvector in PostgreSQL scales retrieval without a separate vector database — an HNSW index on `chunks.embedding` for passage search, an IVFFlat index on `book_summaries.embedding` for book-level discovery.
+- **Concurrency**: ARQ workers process pages/books in parallel; pages are leased atomically (`worker_id`/`claimed_at`) and external OCR backfill workers coordinate exclusive Redis book leases (`POST /api/books/{id}/lease`).
+- **Storage**: GCS (`GCS_DATA_BUCKET` + `GCS_MEDIA_BUCKET`) handles all binary artifacts (source PDFs, OCR backup snapshots, cached TTS MP3s, and public covers).
+- **Hybrid vector + lexical search**: PostgreSQL handles both `pgvector` similarity search (HNSW index on `chunks.embedding`, IVFFlat on `book_summaries.embedding`, plus `text_hash` vector carry-over across re-chunking) and `pg_textsearch` morphology-aware Uyghur BM25 ranking (`chunk_bm25`).
 - **Graph queries**: Neo4j handles multi-hop Cypher traversals for GraphRAG subgraphs independently of the relational store.
 
-## 10) Security
-- All Gemini API keys and GCS credentials stay server-side; the frontend never talks to Google APIs directly.
-- JWT-based authentication with role-based access control (`admin`, `editor`, `reader`); unauthenticated visitors get read-only/guest behavior in the frontend with no elevated DB role.
-- OAuth login via Google, Facebook, and Twitter/X, with PKCE for Twitter and an httpOnly refresh-token cookie. An Instagram provider class exists (`auth/providers/instagram_provider.py`) but is not registered in the provider registry, not exempted in the app-ID enforcement middleware, and not wired into the frontend — effectively dormant.
-- Private GCS bucket for source PDFs; only cover images are publicly served.
-- Per-route rate limiting (`slowapi`) on the FastAPI app.
+## 10) Security & Post-Quantum Hardening
+- **Server-side secret isolation & keyless GCP IAM**: All Gemini API keys stay server-side. Production containers authenticate to Google Cloud Storage via the Compute Engine VM's attached service account (**GCE Metadata Server ADC**) with zero static JSON service-account key files on disk.
+- **Multi-client API attestation (`enforce_app_id` / `verify_client`)**: Protects `/api/*` without deploy-coupled static client secrets across three channels:
+  1. **iOS App Attest (`DCAppAttestService`)**: Verifies Apple Secure Enclave X.509 certificate chains and monotonic assertions (`auth/app_attest.py`, `/api/attest/ios/*`) to mint short-lived `X-Kitabim-Client-Token` JWTs.
+  2. **Web Browser Proof**: Enforces `X-Kitabim-Client: web` (triggering CORS preflight), `Origin` / `Sec-Fetch-Site` validation, and optional Cloudflare Turnstile `24h` `HttpOnly` clearance cookies (`/api/attest/web/turnstile`).
+  3. **Staff & CLI Workers**: Accepts authenticated `admin`/`editor` Bearer JWTs or named revocable `X-Kitabim-CLI-Key` headers (`CLI_API_KEYS`).
+- **Authentication, OAuth/OIDC & Signup Domain Gate**:
+  - Symmetric HMAC JWTs (`PyJWT`, default **`HS384`** with zero-downtime multi-algorithm `HS256`/`HS384`/`HS512` rotation via `kid` lookup and >=256-bit secret/hex-entropy enforcement) with RBAC (`admin`, `editor`, `reader`).
+  - Web OAuth 2.0 (Google, Facebook, Twitter/X with PKCE; dormant `instagram_provider.py` class) plus native mobile OIDC (`POST /api/auth/{google,apple}/token`) verified against cached Google/Apple JWKS with configurable `OIDC_ALLOWED_ALGORITHMS` (`RS256,ES256`).
+  - Pre-signup disposable/invalid email domain gate (`auth/email_domain_guard.py`) backed by `api.usercheck.com` and asymmetric `eTLD+1` Redis caching.
+- **Hybrid Post-Quantum Transport & Database TLS**:
+  - Edge `nginx:1.28-alpine` (OpenSSL 3.5+) and `python:3.13-slim-trixie` backend/worker images (build-time asserted OpenSSL >= 3.5) negotiate **NIST FIPS 203 ML-KEM (`X25519MLKEM768`)** hybrid post-quantum key exchange over TLS 1.3 (`ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1` and 256-bit AEAD TLS 1.2 ciphers).
+  - Cloud SQL for PostgreSQL enforces `sslMode=ENCRYPTED_ONLY`, and `asyncpg` connects over Direct TLS (`DB_SSL_MODE=verify-ca`) verified against `/etc/cloudsql/server-ca.pem`.
+  - Production VM SSH is restricted exclusively to **Cloud IAP TCP forwarding** (`35.235.240.0/20`, `--tunnel-through-iap`); direct public internet port `22` is closed.
+- **Artifact Integrity & Privacy**:
+  - Keyed `HMAC-SHA256` IP hashing (`hash_ip_address` with >=32-char `IP_SALT`) prevents rainbow-table IP reversal in rate-limit and telemetry logs.
+  - Pinned **SHA-384** digest checks protect downloaded ONNX OCR weights (`putukcnn48.onnx`, `rfdetr_text_line.onnx`), and **SHA-384 Subresource Integrity (SRI)** protects CDN-loaded `pdf.js` (`3.11.174`) and `@oddbird/popover-polyfill` (`0.7.3`).
+- **Private storage & rate limiting**: Private GCS data bucket for source PDFs, OCR backups, and TTS cache (downloads served via 120s symmetric HMAC download tickets under keyless ADC); `slowapi` per-route IP rate limiting across FastAPI endpoints.

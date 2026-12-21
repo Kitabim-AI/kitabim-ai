@@ -226,7 +226,7 @@ class KitabimClient:
 
                 effective_ocr_version = get_effective_ocr_version()
             except Exception:
-                effective_ocr_version = "surya-2.5-v2+putuk-2.1"
+                effective_ocr_version = "surya-2.5-v2+putuk-2.3"
         else:
             effective_ocr_version = ocr_version
         pages_json = json.dumps(

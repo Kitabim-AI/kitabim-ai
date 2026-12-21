@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import ssl
 from urllib.parse import urlparse, urlunparse
 from typing import AsyncGenerator
 
@@ -42,6 +43,59 @@ def get_database_url() -> str:
     return url
 
 
+def build_db_ssl_context() -> ssl.SSLContext | None:
+    """
+    Build an asyncpg SSLContext from DB_SSL_MODE and DB_SSL_ROOT_CERT.
+
+    Modes:
+      - "" / "disable": Return None (default local TCP or URL query behavior).
+      - "require": Encrypt transport via TLS (>=1.2, prefers TLS 1.3 + OpenSSL 3.5 PQC KEM)
+        without hostname checks; verifies CA if DB_SSL_ROOT_CERT is provided.
+      - "verify-ca": Require DB_SSL_ROOT_CERT and verify CA chain without hostname matching
+        (recommended for Cloud SQL private IP where cert CN is project:instance).
+      - "verify-full": Verify CA chain and server hostname.
+    """
+    mode = (settings.db_ssl_mode or "").strip().lower()
+    if not mode or mode in ("disable", "false", "0", "off"):
+        return None
+    if mode not in ("require", "verify-ca", "verify-full"):
+        raise ValueError(
+            f"Unsupported DB_SSL_MODE '{settings.db_ssl_mode}'. "
+            "Expected one of: disable, require, verify-ca, verify-full."
+        )
+
+    cafile = (settings.db_ssl_root_cert or "").strip() or None
+    if mode == "verify-ca" and not cafile:
+        raise ValueError("DB_SSL_ROOT_CERT must be set when DB_SSL_MODE=verify-ca")
+
+    if mode == "require" and not cafile:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    else:
+        ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=cafile)
+        # Python 3.13 enables VERIFY_X509_STRICT by default, which rejects Google Cloud SQL
+        # GOOGLE_MANAGED_INTERNAL_CA certificates that omit the RFC 5280 Authority Key Identifier extension.
+        # Restrict this relaxation to verify-ca so verify-full keeps strict RFC 5280 verification enabled.
+        if mode == "verify-ca" and hasattr(ssl, "VERIFY_X509_STRICT"):
+            ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        if mode in ("require", "verify-ca"):
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_REQUIRED
+        else:
+            ctx.check_hostname = True
+            ctx.verify_mode = ssl.CERT_REQUIRED
+
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+
+    client_cert = (settings.db_ssl_cert or "").strip()
+    client_key = (settings.db_ssl_key or "").strip()
+    if client_cert:
+        ctx.load_cert_chain(certfile=client_cert, keyfile=client_key or None)
+
+    return ctx
+
+
 async def init_db(service_name: str = "backend") -> None:
     """
     Initialize database engine and session factory.
@@ -74,6 +128,14 @@ async def init_db(service_name: str = "backend") -> None:
         max_overflow = settings.db_max_overflow
         app_name = "kitabim-ai-backend"
 
+    ssl_context = build_db_ssl_context()
+    connect_args: dict[str, object] = {
+        "server_settings": {"application_name": app_name},
+        "command_timeout": settings.db_query_timeout,
+    }
+    if ssl_context is not None:
+        connect_args["ssl"] = ssl_context
+
     log_json(
         logger,
         logging.INFO,
@@ -82,6 +144,7 @@ async def init_db(service_name: str = "backend") -> None:
         service=service_name,
         pool_size=pool_size,
         max_overflow=max_overflow,
+        ssl_mode=settings.db_ssl_mode or "default",
     )
 
     # Create async engine
@@ -93,10 +156,7 @@ async def init_db(service_name: str = "backend") -> None:
         pool_timeout=60,  # Timeout waiting for connection from pool (seconds)
         pool_pre_ping=True,  # Verify connections before using
         pool_recycle=3600,  # Recycle connections after 1 hour
-        connect_args={
-            "server_settings": {"application_name": app_name},
-            "command_timeout": settings.db_query_timeout,
-        },
+        connect_args=connect_args,
     )
 
     # Create session factory

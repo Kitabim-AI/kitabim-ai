@@ -9,8 +9,9 @@ declare global {
   }
 }
 
-const PDF_JS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-const PDF_JS_WORKER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const PDF_JS_SRC = '/vendor/pdfjs/pdf.min.js';
+const PDF_JS_SRI = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e';
+const PDF_JS_WORKER_SRC = '/vendor/pdfjs/pdf.worker.min.js';
 
 let pdfJsLoader: Promise<NonNullable<Window['pdfjs-dist/build/pdf']>> | null = null;
 
@@ -25,6 +26,7 @@ async function loadPdfJs() {
     pdfJsLoader = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = PDF_JS_SRC;
+      script.integrity = PDF_JS_SRI;
       script.async = true;
       script.onload = () => {
         const pdfjsLib = window['pdfjs-dist/build/pdf'];

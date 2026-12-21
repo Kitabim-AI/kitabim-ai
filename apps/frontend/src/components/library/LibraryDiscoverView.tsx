@@ -17,7 +17,7 @@ import {
   Play,
   Sparkles,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
@@ -47,6 +47,152 @@ function formatCompactCount(n: number): string {
   return String(n);
 }
 
+interface HeroSynopsisWithLinkProps {
+  synopsis: string;
+  moreLabel: string;
+  onOpenSummary: () => void;
+}
+
+const HeroSynopsisWithLink: React.FC<HeroSynopsisWithLinkProps> = ({
+  synopsis,
+  moreLabel,
+  onOpenSummary,
+}) => {
+  const paraRef = useRef<HTMLParagraphElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const lastWidthRef = useRef<number>(0);
+  const [displayText, setDisplayText] = useState<string>(() => {
+    const clean = synopsis.trim();
+    return clean ? `${clean} ` : '';
+  });
+
+  const fitToThreeLines = useCallback(() => {
+    const p = paraRef.current;
+    const span = textRef.current;
+    const cleanText = synopsis.trim();
+    if (!cleanText) {
+      setDisplayText('');
+      return;
+    }
+
+    const fullCandidate = `${cleanText} `;
+    if (!p || !span || p.clientWidth === 0) {
+      setDisplayText(fullCandidate);
+      return;
+    }
+
+    lastWidthRef.current = p.clientWidth;
+
+    // Measure exact 1-line block height in the current font and viewport
+    span.textContent = '';
+    const oneLineHeight = p.getBoundingClientRect().height;
+    if (oneLineHeight <= 0) {
+      span.textContent = fullCandidate;
+      setDisplayText(fullCandidate);
+      return;
+    }
+
+    const maxThreeLinesHeight = oneLineHeight * 3.35;
+
+    // If full synopsis + inline link already fits within 3 lines, keep as-is
+    span.textContent = fullCandidate;
+    if (p.getBoundingClientRect().height <= maxThreeLinesHeight) {
+      setDisplayText(fullCandidate);
+      return;
+    }
+
+    // Binary search largest word prefix so "prefix… " + link lands cleanly at end of line 3
+    const stripped = cleanText.replace(/…+$/, '').trim();
+    const words = stripped.split(/\s+/);
+    let low = 1;
+    let high = words.length;
+    let best = 0;
+
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      span.textContent = `${words.slice(0, mid).join(' ')}… `;
+      if (p.getBoundingClientRect().height <= maxThreeLinesHeight) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+
+    let finalText: string;
+    if (best > 0) {
+      finalText = `${words.slice(0, best).join(' ')}… `;
+    } else {
+      let cLow = 1;
+      let cHigh = stripped.length;
+      let cBest = 1;
+      while (cLow <= cHigh) {
+        const cMid = (cLow + cHigh) >> 1;
+        span.textContent = `${stripped.slice(0, cMid)}… `;
+        if (p.getBoundingClientRect().height <= maxThreeLinesHeight) {
+          cBest = cMid;
+          cLow = cMid + 1;
+        } else {
+          cHigh = cMid - 1;
+        }
+      }
+      finalText = `${stripped.slice(0, cBest)}… `;
+    }
+
+    span.textContent = finalText;
+    setDisplayText(finalText);
+  }, [synopsis, moreLabel]);
+
+  useLayoutEffect(() => {
+    fitToThreeLines();
+  }, [fitToThreeLines]);
+
+  useEffect(() => {
+    const p = paraRef.current;
+    if (!p) return;
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        if (Math.abs(p.clientWidth - lastWidthRef.current) > 0.5) {
+          fitToThreeLines();
+        }
+      });
+      ro.observe(p);
+    }
+
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready
+        .then(() => {
+          if (!cancelled) fitToThreeLines();
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+    };
+  }, [fitToThreeLines]);
+
+  return (
+    <p
+      ref={paraRef}
+      className="text-xs sm:text-base text-slate-200/90 max-w-2xl leading-relaxed uyghur-text"
+    >
+      {synopsis.trim() && <span ref={textRef}>{displayText}</span>}
+      <button
+        type="button"
+        onClick={onOpenSummary}
+        className="inline p-0 m-0 bg-transparent border-0 text-[length:inherit] leading-[inherit] font-semibold text-amber-300 hover:text-amber-200 underline decoration-amber-300/70 hover:decoration-amber-200 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 rounded-sm cursor-pointer transition-colors whitespace-nowrap uyghur-text"
+      >
+        {moreLabel}
+      </button>
+    </p>
+  );
+};
+
 export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
   bookmarkedIds,
   onToggleBookmark,
@@ -65,29 +211,213 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
   const [showcase, setShowcase] = useState<LibraryShowcaseResponse | null>(null);
   const [progressItems, setProgressItems] = useState<ReadingProgressEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [heroIndex, setHeroIndex] = useState(0);
+  // Track position inside extendedSlides:
+  // when featuredCount <= 1: 0
+  // when featuredCount > 1: [Clone(N-1), Slide_0, ..., Slide_(N-1), Clone(0)] -> starts at 1 (Slide_0)
+  const [heroTrackPos, setHeroTrackPos] = useState(1);
+  const [isHeroAnimating, setIsHeroAnimating] = useState(false);
+  const [heroDragOffset, setHeroDragOffset] = useState(0);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [isHeroInteracting, setIsHeroInteracting] = useState(false);
+  const [heroLiveStatus, setHeroLiveStatus] = useState('');
+  const [isMobileHero, setIsMobileHero] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
+    }
+    return window.innerWidth < 768;
+  });
+
+  const heroTrackRef = useRef<HTMLDivElement>(null);
+  const heroTrackPosRef = useRef(1);
+  heroTrackPosRef.current = heroTrackPos;
+  const heroAnnouncedIdxRef = useRef(0);
+  const suppressHeroClickRef = useRef(false);
+  const heroStepRafRef = useRef<number | null>(null);
+  const heroGestureRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    startTime: number;
+    axis: 'x' | 'y' | null;
+    pointerId?: number;
+  } | null>(null);
 
   const featuredCount = showcase?.featured.length ?? 0;
+  const heroIndex =
+    featuredCount <= 1
+      ? 0
+      : (((heroTrackPos - 1) % featuredCount) + featuredCount) % featuredCount;
 
-  // Auto-rotate Hero Spotlight carousel every 7s (respects reduced motion, hover, focus, and Pause button)
+  // Detect mobile / coarse-pointer viewports so auto-play is disabled on mobile devices
   useEffect(() => {
-    if (featuredCount <= 1 || isHeroPaused || isHeroInteracting) return;
-    if (
+    if (typeof window === 'undefined') return;
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(max-width: 767px), (pointer: coarse)');
+      const update = () => setIsMobileHero(mq.matches);
+      update();
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', update);
+        return () => mq.removeEventListener('change', update);
+      }
+      return undefined;
+    }
+    const onResize = () => setIsMobileHero(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Reset track position cleanly when showcase featured list loads or changes length
+  useEffect(() => {
+    setIsHeroAnimating(false);
+    setHeroDragOffset(0);
+    setHeroTrackPos(1);
+  }, [featuredCount]);
+
+  // Announce active slide changes for assistive tech
+  useEffect(() => {
+    if (featuredCount <= 1) return;
+    if (heroIndex !== heroAnnouncedIdxRef.current) {
+      heroAnnouncedIdxRef.current = heroIndex;
+      setHeroLiveStatus(
+        t('library.showcase.slidePosition', {
+          current: heroIndex + 1,
+          total: featuredCount,
+        })
+      );
+    }
+  }, [heroIndex, featuredCount, t]);
+
+  // Fallback silent clone reset (0 -> N, N+1 -> 1) when transitionend does not fire (e.g. reduced motion / background tab / tests)
+  useEffect(() => {
+    if (featuredCount <= 1) return;
+    if (heroTrackPos !== 0 && heroTrackPos !== featuredCount + 1) return;
+    const timer = window.setTimeout(() => {
+      setIsHeroAnimating(false);
+      setHeroTrackPos((pos) =>
+        pos === 0 ? featuredCount : pos === featuredCount + 1 ? 1 : pos
+      );
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [heroTrackPos, featuredCount]);
+
+  useEffect(() => {
+    return () => {
+      if (heroStepRafRef.current !== null) {
+        cancelAnimationFrame(heroStepRafRef.current);
+      }
+    };
+  }, []);
+
+  const prefersReducedMotion = useCallback(() => {
+    return (
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return;
-    }
+    );
+  }, []);
+
+  const stepHeroSlide = useCallback(
+    (step: 1 | -1) => {
+      if (featuredCount <= 1) return;
+      const animate = !prefersReducedMotion();
+      const pos = heroTrackPosRef.current;
+
+      // If still sitting on a boundary clone from a rapid previous swipe, normalize first then animate
+      if (pos <= 0 || pos >= featuredCount + 1) {
+        const norm = pos <= 0 ? featuredCount : 1;
+        setIsHeroAnimating(false);
+        setHeroTrackPos(norm);
+        if (!animate) {
+          const next = norm + step;
+          setHeroTrackPos(next <= 0 ? featuredCount : next >= featuredCount + 1 ? 1 : next);
+          return;
+        }
+        if (heroStepRafRef.current !== null) {
+          cancelAnimationFrame(heroStepRafRef.current);
+        }
+        heroStepRafRef.current = requestAnimationFrame(() => {
+          heroStepRafRef.current = requestAnimationFrame(() => {
+            heroStepRafRef.current = null;
+            setIsHeroAnimating(true);
+            setHeroTrackPos(norm + step);
+          });
+        });
+        return;
+      }
+
+      if (!animate) {
+        const next = pos + step;
+        setIsHeroAnimating(false);
+        setHeroTrackPos(next <= 0 ? featuredCount : next >= featuredCount + 1 ? 1 : next);
+        return;
+      }
+
+      setIsHeroAnimating(true);
+      setHeroTrackPos(pos + step);
+    },
+    [featuredCount, prefersReducedMotion]
+  );
+
+  const goToHeroDot = useCallback(
+    (dotIdx: number) => {
+      if (featuredCount <= 1) return;
+      const clamped = ((dotIdx % featuredCount) + featuredCount) % featuredCount;
+      const targetPos = clamped + 1;
+      const pos = heroTrackPosRef.current;
+      const animate = !prefersReducedMotion();
+
+      if (pos <= 0 || pos >= featuredCount + 1) {
+        const norm = pos <= 0 ? featuredCount : 1;
+        setIsHeroAnimating(false);
+        setHeroTrackPos(norm);
+        if (norm === targetPos) return;
+        if (!animate) {
+          setHeroTrackPos(targetPos);
+          return;
+        }
+        if (heroStepRafRef.current !== null) {
+          cancelAnimationFrame(heroStepRafRef.current);
+        }
+        heroStepRafRef.current = requestAnimationFrame(() => {
+          heroStepRafRef.current = requestAnimationFrame(() => {
+            heroStepRafRef.current = null;
+            setIsHeroAnimating(true);
+            setHeroTrackPos(targetPos);
+          });
+        });
+        return;
+      }
+
+      setIsHeroAnimating(animate);
+      setHeroTrackPos(targetPos);
+    },
+    [featuredCount, prefersReducedMotion]
+  );
+
+  const handleHeroTransitionEnd = useCallback(
+    (e: React.TransitionEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget || featuredCount <= 1) return;
+      setIsHeroAnimating(false);
+      setHeroTrackPos((pos) =>
+        pos === 0 ? featuredCount : pos === featuredCount + 1 ? 1 : pos
+      );
+    },
+    [featuredCount]
+  );
+
+  // Auto-rotate Hero Spotlight carousel every 7s on desktop only (disabled on mobile / touch devices)
+  useEffect(() => {
+    if (featuredCount <= 1 || isMobileHero || isHeroPaused || isHeroInteracting) return;
+    if (prefersReducedMotion()) return;
 
     const timer = window.setInterval(() => {
-      setHeroIndex((prev) => (prev + 1) % featuredCount);
+      stepHeroSlide(1);
     }, 7000);
 
     return () => window.clearInterval(timer);
-  }, [featuredCount, isHeroPaused, isHeroInteracting]);
+  }, [featuredCount, isMobileHero, isHeroPaused, isHeroInteracting, prefersReducedMotion, stepHeroSlide]);
 
   useEffect(() => {
     let mounted = true;
@@ -309,24 +639,222 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
   }
 
   const activeFeatured = showcase.featured[heroIndex] || showcase.featured[0];
-  const heroBook = activeFeatured?.book;
-  const [heroC1, heroC2, heroC3] = heroBook
-    ? getBookPalette(heroBook.id)
+  const activeHeroBook = activeFeatured?.book;
+  const [heroC1, heroC2, heroC3] = activeHeroBook
+    ? getBookPalette(activeHeroBook.id)
     : ['#0f172a', '#0369a1', '#f59e0b'];
-  const heroRank = heroBook
-    ? showcase.mostViewed.findIndex((b) => b.id === heroBook.id) + 1
-    : 0;
-  const heroBookmarked = heroBook ? bookmarkedIds.has(heroBook.id) : false;
+
+  const extendedHeroSlides =
+    showcase.featured.length > 1
+      ? [
+          {
+            item: showcase.featured[showcase.featured.length - 1],
+            realIdx: showcase.featured.length - 1,
+            key: `clone-prev-${showcase.featured[showcase.featured.length - 1].book.id}`,
+            isClone: true,
+          },
+          ...showcase.featured.map((item, idx) => ({
+            item,
+            realIdx: idx,
+            key: item.book.id,
+            isClone: false,
+          })),
+          {
+            item: showcase.featured[0],
+            realIdx: 0,
+            key: `clone-next-${showcase.featured[0].book.id}`,
+            isClone: true,
+          },
+        ]
+      : showcase.featured.map((item, idx) => ({
+          item,
+          realIdx: idx,
+          key: item.book.id,
+          isClone: false,
+        }));
+
+  const heroBasePercent =
+    showcase.featured.length > 1 ? (isRtl ? 1 : -1) * heroTrackPos * 100 : 0;
 
   return (
-    <div className="space-y-9 sm:space-y-12">
+    <div className="w-full min-w-0 space-y-9 sm:space-y-12">
       {/* 1. HERO SPOTLIGHT BILLBOARD */}
-      {heroBook && (
+      {activeHeroBook && (
         <section
           aria-roledescription="carousel"
           aria-label={t('library.showcase.featuredBadge')}
           onMouseEnter={() => setIsHeroInteracting(true)}
           onMouseLeave={() => setIsHeroInteracting(false)}
+          onClickCapture={(e) => {
+            if (suppressHeroClickRef.current) {
+              suppressHeroClickRef.current = false;
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+          onTouchStart={(e) => {
+            if (featuredCount <= 1) return;
+            const touch = e.touches[0];
+            if (!touch) return;
+            setIsHeroInteracting(true);
+            const pos = heroTrackPosRef.current;
+            if (pos <= 0 || pos >= featuredCount + 1) {
+              setIsHeroAnimating(false);
+              setHeroTrackPos(pos <= 0 ? featuredCount : 1);
+            }
+            heroGestureRef.current = {
+              startX: touch.clientX,
+              startY: touch.clientY,
+              lastX: touch.clientX,
+              lastY: touch.clientY,
+              startTime: Date.now(),
+              axis: null,
+            };
+          }}
+          onTouchMove={(e) => {
+            const g = heroGestureRef.current;
+            const touch = e.touches[0];
+            if (!g || !touch || featuredCount <= 1) return;
+            g.lastX = touch.clientX;
+            g.lastY = touch.clientY;
+            const dx = touch.clientX - g.startX;
+            const dy = touch.clientY - g.startY;
+
+            if (g.axis === null) {
+              if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+              g.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+              if (g.axis === 'x') {
+                setIsHeroAnimating(false);
+              }
+            }
+
+            if (g.axis === 'x') {
+              setHeroDragOffset(dx);
+            }
+          }}
+          onTouchEnd={(e) => {
+            setIsHeroInteracting(false);
+            const g = heroGestureRef.current;
+            heroGestureRef.current = null;
+            if (!g || featuredCount <= 1) return;
+
+            const endTouch = e.changedTouches[0];
+            const dx = (endTouch ? endTouch.clientX : g.lastX) - g.startX;
+            const dy = (endTouch ? endTouch.clientY : g.lastY) - g.startY;
+            const isHorizontal =
+              g.axis === 'x' ||
+              (g.axis === null && Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.2);
+
+            if (!isHorizontal) {
+              if (heroDragOffset !== 0) {
+                setHeroDragOffset(0);
+                setIsHeroAnimating(true);
+              }
+              return;
+            }
+
+            const elapsed = Math.max(1, Date.now() - g.startTime);
+            const velocity = Math.abs(dx) / elapsed;
+            const shouldAdvance =
+              Math.abs(dx) >= 32 || (Math.abs(dx) >= 12 && velocity >= 0.22);
+
+            setHeroDragOffset(0);
+            if (shouldAdvance && dx !== 0) {
+              const step: 1 | -1 = isRtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+              stepHeroSlide(step);
+            } else {
+              setIsHeroAnimating(true);
+            }
+          }}
+          onTouchCancel={() => {
+            heroGestureRef.current = null;
+            setHeroDragOffset(0);
+            setIsHeroAnimating(true);
+            setIsHeroInteracting(false);
+          }}
+          onPointerDown={(e) => {
+            if (e.pointerType !== 'mouse' || e.button !== 0 || featuredCount <= 1) return;
+            const pos = heroTrackPosRef.current;
+            if (pos <= 0 || pos >= featuredCount + 1) {
+              setIsHeroAnimating(false);
+              setHeroTrackPos(pos <= 0 ? featuredCount : 1);
+            }
+            heroGestureRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              lastX: e.clientX,
+              lastY: e.clientY,
+              startTime: Date.now(),
+              axis: null,
+              pointerId: e.pointerId,
+            };
+          }}
+          onPointerMove={(e) => {
+            const g = heroGestureRef.current;
+            if (!g || g.pointerId !== e.pointerId || featuredCount <= 1) return;
+            g.lastX = e.clientX;
+            g.lastY = e.clientY;
+            const dx = e.clientX - g.startX;
+            const dy = e.clientY - g.startY;
+
+            if (g.axis === null) {
+              if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
+              g.axis = 'x';
+              suppressHeroClickRef.current = true;
+              setIsHeroAnimating(false);
+              if (typeof e.currentTarget.setPointerCapture === 'function') {
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore synthetic pointer events
+                }
+              }
+            }
+
+            if (g.axis === 'x') {
+              setHeroDragOffset(dx);
+            }
+          }}
+          onPointerUp={(e) => {
+            const g = heroGestureRef.current;
+            if (!g || g.pointerId !== e.pointerId) return;
+            heroGestureRef.current = null;
+            if (g.axis === 'x') {
+              if (typeof e.currentTarget.releasePointerCapture === 'function') {
+                try {
+                  if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                } catch {
+                  // Ignore
+                }
+              }
+              const dx = e.clientX - g.startX;
+              const elapsed = Math.max(1, Date.now() - g.startTime);
+              const velocity = Math.abs(dx) / elapsed;
+              const shouldAdvance =
+                Math.abs(dx) >= 40 || (Math.abs(dx) >= 14 && velocity >= 0.25);
+
+              setHeroDragOffset(0);
+              if (shouldAdvance && dx !== 0) {
+                const step: 1 | -1 = isRtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+                stepHeroSlide(step);
+              } else {
+                setIsHeroAnimating(true);
+              }
+              window.setTimeout(() => {
+                suppressHeroClickRef.current = false;
+              }, 80);
+            }
+          }}
+          onPointerCancel={(e) => {
+            const g = heroGestureRef.current;
+            if (!g || g.pointerId !== e.pointerId) return;
+            heroGestureRef.current = null;
+            setHeroDragOffset(0);
+            setIsHeroAnimating(true);
+            suppressHeroClickRef.current = false;
+          }}
           onFocus={() => setIsHeroInteracting(true)}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -350,159 +878,262 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
             }}
           />
 
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 p-4 sm:p-8 lg:p-11 items-center">
-            <div className="lg:col-span-7 xl:col-span-8 space-y-3.5 sm:space-y-4">
-              {/* Mobile/Tablet: Cover + Identity side-by-side at top; Desktop: Full-width identity block */}
-              <div className="flex items-start gap-3.5 sm:gap-5 lg:block">
-                <div
-                  onClick={() => onOpenPreview(heroBook)}
-                  className="lg:hidden w-[132px] sm:w-[164px] aspect-[5/7] shrink-0 cursor-pointer"
-                >
-                  <LibraryBookCover
-                    book={heroBook}
-                    priority
-                    className="w-full h-full rounded-lg sm:rounded-xl shadow-2xl"
-                  />
-                </div>
+          {/* Zero-Resistance GPU-Translated Infinite Hero Slides Track */}
+          <div className="relative z-10 w-full overflow-hidden">
+            <div
+              ref={heroTrackRef}
+              role="group"
+              aria-label={t('library.showcase.featuredBadge')}
+              onTransitionEnd={handleHeroTransitionEnd}
+              style={{
+                transform: `translate3d(calc(${heroBasePercent}% + ${heroDragOffset}px), 0, 0)`,
+                transition: isHeroAnimating
+                  ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  : 'none',
+              }}
+              className="hero-spotlight-track flex w-full"
+            >
+              {extendedHeroSlides.map(({ item: featuredItem, realIdx, key, isClone }) => {
+                const heroBook = featuredItem.book;
+                const heroRank =
+                  showcase.mostViewed.findIndex((b) => b.id === heroBook.id) + 1;
+                const heroBookmarked = bookmarkedIds.has(heroBook.id);
 
-                <div className="flex-1 min-w-0 space-y-2 lg:space-y-3">
-                  {/* Spotlight Rank Badge (only when book is in Top 10 Most Viewed) */}
-                  {heroRank > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="inline-flex items-center px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-white/15 text-amber-200 border border-white/15 uyghur-text">
-                        {t('library.showcase.topRankBadge', { rank: heroRank })}
-                      </span>
+                return (
+                  <div
+                    key={key}
+                    role={isClone ? undefined : 'group'}
+                    aria-roledescription={isClone ? undefined : 'slide'}
+                    aria-label={
+                      isClone
+                        ? undefined
+                        : t('library.showcase.slidePosition', {
+                            current: realIdx + 1,
+                            total: showcase.featured.length,
+                          })
+                    }
+                    aria-hidden={isClone ? 'true' : undefined}
+                    inert={isClone || undefined}
+                    className={`w-full min-w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 px-4 pt-4 sm:px-8 sm:pt-8 lg:px-11 lg:pt-11 items-center ${
+                      isClone ? 'pointer-events-none select-none ' : ''
+                    }${
+                      showcase.featured.length > 1
+                        ? 'pb-3 sm:pb-4 lg:pb-5'
+                        : 'pb-4 sm:pb-8 lg:pb-11'
+                    }`}
+                  >
+                    <div className="lg:col-span-7 xl:col-span-8 space-y-3.5 sm:space-y-4 min-w-0">
+                      {/* Mobile/Tablet: Cover + Identity side-by-side at top; Desktop: Full-width identity block */}
+                      <div className="flex items-start gap-3 sm:gap-5 lg:block">
+                        <div
+                          onClick={() => onOpenPreview(heroBook)}
+                          className="lg:hidden w-[116px] sm:w-[164px] aspect-[5/7] shrink-0 cursor-pointer"
+                        >
+                          <LibraryBookCover
+                            book={heroBook}
+                            priority={!isClone && realIdx === 0}
+                            className="w-full h-full rounded-lg sm:rounded-xl shadow-2xl"
+                          />
+                        </div>
+
+                      <div className="flex-1 min-w-0 space-y-1.5 sm:space-y-2.5 lg:space-y-3">
+                        {/* Spotlight Rank Badge (only when book is in Top 10 Most Viewed) */}
+                        {heroRank > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                            <span className="inline-flex items-center px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-white/15 text-amber-200 border border-white/15 uyghur-text">
+                              {t('library.showcase.topRankBadge', { rank: heroRank })}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Title */}
+                        <h1 className="text-lg sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 uyghur-text">
+                          {heroBook.volume !== null && heroBook.volume !== undefined
+                            ? `${heroBook.title} (${t('book.volume', { volume: heroBook.volume })})`
+                            : heroBook.title}
+                        </h1>
+
+                        {/* Author, Reading Stats & Category Pills on the same line (wraps cleanly on mobile) */}
+                        <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1.5 text-xs sm:text-sm text-slate-200/90 uyghur-text">
+                          {heroBook.author &&
+                            heroBook.author.trim() &&
+                            heroBook.author !== 'Unknown Author' && (
+                              <>
+                                <span className="font-semibold text-amber-300">
+                                  {heroBook.author}
+                                </span>
+                                <span className="text-white/35" aria-hidden="true">
+                                  •
+                                </span>
+                              </>
+                            )}
+                          <span>
+                            {t('book.pagesCount', { count: heroBook.totalPages || 0 })}
+                          </span>
+                          {(heroBook.readCount ?? 0) > 0 && (
+                            <>
+                              <span className="text-white/35" aria-hidden="true">
+                                •
+                              </span>
+                              <span>
+                                {t('library.showcase.viewsCount', {
+                                  count: formatCompactCount(heroBook.readCount),
+                                })}
+                              </span>
+                            </>
+                          )}
+                          {(heroBook.categories || []).slice(0, 3).map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => onSelectCategory(cat)}
+                              className="px-2 sm:px-2.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white/95 text-[11px] sm:text-xs font-medium cursor-pointer transition-colors max-w-full truncate uyghur-text"
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
-                  )}
 
-                  {/* Title */}
-                  <h1 className="text-xl sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 uyghur-text">
-                    {heroBook.volume !== null && heroBook.volume !== undefined
-                      ? `${heroBook.title} (${t('book.volume', { volume: heroBook.volume })})`
-                      : heroBook.title}
-                  </h1>
-
-                  {/* Author & Reading Stats */}
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-slate-200/90 uyghur-text">
-                    {heroBook.author && heroBook.author !== 'Unknown Author' && (
-                      <span className="font-semibold text-amber-300">{heroBook.author}</span>
+                    {/* Editorial AI Overview Synopsis (3 lines) with inline Book Summary link */}
+                    {(Boolean(featuredItem.synopsis) || heroBook.hasSummary !== false) && (
+                      <HeroSynopsisWithLink
+                        synopsis={featuredItem.synopsis || ''}
+                        moreLabel={
+                          featuredItem.synopsis?.trim()
+                            ? t('library.showcase.moreInfo')
+                            : t('library.showcase.modalSummaryTab')
+                        }
+                        onOpenSummary={() => onOpenPreview(heroBook)}
+                      />
                     )}
-                    <span className="text-white/35" aria-hidden="true">•</span>
-                    <span>{t('book.pagesCount', { count: heroBook.totalPages || 0 })}</span>
-                    {(heroBook.readCount ?? 0) > 0 && (
-                      <>
-                        <span className="text-white/35" aria-hidden="true">•</span>
-                        <span>
-                          {t('library.showcase.viewsCount', {
-                            count: formatCompactCount(heroBook.readCount),
-                          })}
+
+                    {/* Sample Reader Question Chip */}
+                    {featuredItem.sampleQuestion && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAskBook(
+                            heroBook,
+                            featuredItem.sampleQuestion || '',
+                            featuredItem.sampleEvalId
+                          )
+                        }
+                        className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl text-xs sm:text-sm text-sky-100 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-300/25 transition-all cursor-pointer w-full sm:w-auto max-w-full text-start uyghur-text"
+                      >
+                        <span className="shrink-0 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg bg-sky-400/20 text-sky-200 font-bold text-[10px] sm:text-[11px]">
+                          AI
                         </span>
-                      </>
+                        <span className="truncate flex-1">
+                          {featuredItem.sampleQuestion}
+                        </span>
+                        <ForwardArrow size={14} className="shrink-0 text-sky-300" />
+                      </button>
                     )}
+
+                    {/* Hero CTAs — Balanced 2-row layout on mobile when authenticated, inline row on sm+ */}
+                    <div
+                      className={
+                        isAuthenticated
+                          ? 'flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 pt-1'
+                          : 'flex flex-wrap items-center gap-2 sm:gap-3 pt-1'
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenBook(heroBook)}
+                        className={`${
+                          isAuthenticated ? 'w-full sm:w-auto' : 'shrink-0'
+                        } justify-center px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-white text-slate-950 font-bold text-xs sm:text-base inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer hover:scale-[1.02] active:scale-95 transition-all shadow-lg`}
+                      >
+                        <BookOpen
+                          size={16}
+                          strokeWidth={2.4}
+                          className="sm:w-[17px] sm:h-[17px] shrink-0"
+                        />
+                        <span className="uyghur-text">
+                          {t('library.showcase.readNow')}
+                        </span>
+                      </button>
+
+                      <div
+                        className={
+                          isAuthenticated
+                            ? 'grid grid-cols-2 gap-2 sm:contents'
+                            : 'contents'
+                        }
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onAskBook(heroBook)}
+                          className={`${
+                            isAuthenticated ? '' : 'flex-1 sm:flex-initial'
+                          } min-w-0 justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base text-white bg-sky-500/25 hover:bg-sky-500/35 border border-sky-300/35 backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all`}
+                        >
+                          <Bot
+                            size={16}
+                            className="sm:w-[18px] sm:h-[18px] shrink-0"
+                          />
+                          <span className="truncate uyghur-text">
+                            {t('library.showcase.askAi')}
+                          </span>
+                        </button>
+
+                        {isAuthenticated && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleBookmark(heroBook)}
+                            className={`min-w-0 justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base border backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all ${
+                              heroBookmarked
+                                ? 'bg-amber-400/25 border-amber-300/50 text-amber-300'
+                                : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                            }`}
+                          >
+                            <BookmarkIcon
+                              size={16}
+                              className={`sm:w-[18px] sm:h-[18px] shrink-0 ${
+                                heroBookmarked ? 'fill-current' : ''
+                              }`}
+                            />
+                            <span className="truncate uyghur-text">
+                              {heroBookmarked
+                                ? t('library.showcase.bookmarked')
+                                : t('library.showcase.addBookmark')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Category Pills */}
-                  {(heroBook.categories || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {(heroBook.categories || []).slice(0, 3).map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => onSelectCategory(cat)}
-                          className="px-2.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white/95 text-[11px] sm:text-xs font-medium cursor-pointer transition-colors uyghur-text"
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Editorial AI Overview Synopsis */}
-              {activeFeatured.synopsis && (
-                <p className="text-xs sm:text-base text-slate-200/90 max-w-2xl leading-relaxed line-clamp-2 uyghur-text">
-                  {activeFeatured.synopsis}
-                </p>
-              )}
-
-              {/* Sample Reader Question Chip */}
-              {activeFeatured.sampleQuestion && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onAskBook(
-                      heroBook,
-                      activeFeatured.sampleQuestion || '',
-                      activeFeatured.sampleEvalId
-                    )
-                  }
-                  className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl sm:rounded-2xl text-xs sm:text-sm text-sky-100 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-300/25 transition-all cursor-pointer w-full sm:w-auto max-w-full text-start uyghur-text"
-                >
-                  <span className="shrink-0 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg bg-sky-400/20 text-sky-200 font-bold text-[10px] sm:text-[11px]">
-                    AI
-                  </span>
-                  <span className="truncate flex-1">{activeFeatured.sampleQuestion}</span>
-                  <ForwardArrow size={14} className="shrink-0 text-sky-300" />
-                </button>
-              )}
-
-              {/* Hero CTAs — Balanced 2-row grid on mobile, inline row on sm+ */}
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 pt-1">
-                <div className="flex items-center gap-2 sm:contents">
-                  <button
-                    type="button"
-                    onClick={() => onOpenBook(heroBook)}
-                    className="flex-1 sm:flex-initial justify-center px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl bg-white text-slate-950 font-bold text-sm sm:text-base inline-flex items-center gap-2 cursor-pointer hover:scale-[1.02] active:scale-95 transition-all shadow-lg"
-                  >
-                    <BookOpen size={17} strokeWidth={2.4} />
-                    <span className="uyghur-text">{t('library.showcase.readNow')}</span>
-                  </button>
-
-                  {isAuthenticated && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleBookmark(heroBook)}
-                      aria-label={t('library.showcase.addBookmark')}
-                      title={t('library.showcase.addBookmark')}
-                      className={`sm:order-last w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-xl sm:rounded-2xl flex items-center justify-center border backdrop-blur-md cursor-pointer transition-all ${
-                        heroBookmarked
-                          ? 'bg-amber-400/25 border-amber-300/50 text-amber-300'
-                          : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                      }`}
+                  {/* Desktop Spotlight Book Cover */}
+                  <div className="hidden lg:flex lg:col-span-5 xl:col-span-4 justify-end">
+                    <div
+                      onClick={() => onOpenPreview(heroBook)}
+                      className="w-[230px] xl:w-[240px] aspect-[5/7] cursor-pointer transition-transform duration-500 hover:scale-105"
                     >
-                      <BookmarkIcon size={18} className={heroBookmarked ? 'fill-current' : ''} />
-                    </button>
-                  )}
+                      <LibraryBookCover
+                        book={heroBook}
+                        priority={!isClone && realIdx === 0}
+                        className="w-full h-full rounded-2xl"
+                      />
+                    </div>
+                  </div>
                 </div>
+              );
+            })}
+            </div>
+          </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:contents">
-                  <button
-                    type="button"
-                    onClick={() => onAskBook(heroBook)}
-                    className="justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base text-white bg-sky-500/25 hover:bg-sky-500/35 border border-sky-300/35 backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all"
-                  >
-                    <Bot size={16} className="sm:w-[18px] sm:h-[18px] shrink-0" />
-                    <span className="truncate uyghur-text">{t('library.showcase.askAi')}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenPreview(heroBook)}
-                    className="justify-center px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-semibold text-xs sm:text-base text-white bg-white/12 hover:bg-white/20 border border-white/20 backdrop-blur-md inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all"
-                  >
-                    <Sparkles size={16} className="sm:w-[18px] sm:h-[18px] shrink-0" />
-                    <span className="truncate uyghur-text">{t('library.showcase.moreInfo')}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Hero Spotlight Slide Markers + Pause/Play Control — Anchored at bottom */}
-              {showcase.featured.length > 1 && (
-                <div
-                  className="flex items-center justify-center lg:justify-start gap-2 pt-2.5 sm:pt-2 border-t border-white/10 lg:border-t-0"
-                  role="group"
-                >
+          {/* Hero Spotlight Slide Markers + Desktop Pause/Play Control — Stationary bottom bar */}
+          {showcase.featured.length > 1 && (
+            <div className="relative z-10 px-4 pb-4 sm:px-8 sm:pb-7 lg:px-11 lg:pb-9">
+              <div
+                className="flex items-center justify-center lg:justify-start gap-2 pt-2.5 sm:pt-2 border-t border-white/10 lg:border-t-0"
+                role="group"
+              >
+                {!isMobileHero && (
                   <button
                     type="button"
                     onClick={() => setIsHeroPaused((prev) => !prev)}
@@ -524,43 +1155,37 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                       <Pause size={12} className="fill-current" />
                     )}
                   </button>
-                  <div className="flex items-center gap-1.5">
-                    {showcase.featured.map((item, idx) => {
-                      const active = idx === heroIndex;
-                      return (
-                        <button
-                          key={item.book.id}
-                          type="button"
-                          aria-current={active ? 'true' : 'false'}
-                          aria-label={item.book.title}
-                          onClick={() => setHeroIndex(idx)}
-                          className="h-6 px-1 flex items-center cursor-pointer"
-                        >
-                          <span
-                            className={`block rounded-full transition-all duration-300 ${
-                              active
-                                ? 'w-9 h-2.5 bg-amber-400 ring-2 ring-white/60'
-                                : 'w-2.5 h-2.5 bg-white/40 hover:bg-white/70'
-                            }`}
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  {showcase.featured.map((item, idx) => {
+                    const active = idx === heroIndex;
+                    return (
+                      <button
+                        key={item.book.id}
+                        type="button"
+                        aria-current={active ? 'true' : 'false'}
+                        aria-label={item.book.title}
+                        onClick={() => goToHeroDot(idx)}
+                        className="h-6 px-1 flex items-center cursor-pointer"
+                      >
+                        <span
+                          className={`block rounded-full transition-all duration-300 ${
+                            active
+                              ? 'w-9 h-2.5 bg-amber-400 ring-2 ring-white/60'
+                              : 'w-2.5 h-2.5 bg-white/40 hover:bg-white/70'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-
-            {/* Desktop Spotlight Book Cover */}
-            <div className="hidden lg:flex lg:col-span-5 xl:col-span-4 justify-end">
-              <div
-                onClick={() => onOpenPreview(heroBook)}
-                className="w-[230px] xl:w-[240px] aspect-[5/7] cursor-pointer transition-transform duration-500 hover:scale-105"
-              >
-                <LibraryBookCover book={heroBook} priority className="w-full h-full rounded-2xl" />
               </div>
             </div>
-          </div>
+          )}
+
+          <p className="sr-only" role="status" aria-live="polite">
+            {heroLiveStatus}
+          </p>
         </section>
       )}
 

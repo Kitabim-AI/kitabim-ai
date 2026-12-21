@@ -43,9 +43,10 @@ vi.mock('@/src/components/ui/GlassPanel', () => ({
 }));
 
 vi.mock('@/src/components/reader/VirtualScrollReader', () => ({
-  default: ({ onEdit, onSave, onCancel, onReprocess }: any) => (
+  default: ({ onEdit, onSave, onCancel, onReprocess, coverUrl }: any) => (
     <div>
       <div>virtual-reader</div>
+      <div data-testid="virtual-cover-url">{coverUrl || ''}</div>
       <button onClick={() => onEdit?.(1, 'Page 1 content')}>virtual-edit-1</button>
       <button onClick={() => onSave?.(1, 'Page 1 updated')}>virtual-save-1</button>
       <button onClick={() => onCancel?.()}>virtual-cancel-1</button>
@@ -318,4 +319,40 @@ test('ReaderView passes bookId/bookTitle and gated highlightQuote to each PageIt
   // mockBook.pages has pageNumber 1 (== currentPage) and 2.
   expect(screen.getByTestId('share-props-1').textContent).toBe('1|Reader Book|a quote');
   expect(screen.getByTestId('share-props-2').textContent).toBe('1|Reader Book|');
+});
+
+test('ReaderView passes coverUrl to VirtualScrollReader and renders ambient cover above visible page 1 in full document mode', async () => {
+  const bookWithCover = { ...mockBook, coverUrl: '/api/covers/1.jpg' };
+  const contextValue = { ...createContextValue(), selectedBook: bookWithCover };
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue(contextValue as any);
+  vi.mocked(PersistenceService.getBookPages).mockResolvedValue(mockBook.pages as any);
+
+  renderReader();
+
+  expect(screen.getByTestId('virtual-cover-url').textContent).toBe('/api/covers/1.jpg');
+
+  fireEvent.click(screen.getByTitle('reader.loadFullDocument'));
+
+  await waitFor(() => {
+    expect(screen.getByText('Page 1 content')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 content')).toBeInTheDocument();
+  });
+
+  const coverEl = screen.getByTestId('book-cover-page');
+  expect(coverEl).not.toHaveAttribute('data-page-number');
+
+  const imgs = coverEl.querySelectorAll('img');
+  expect(imgs.length).toBe(2); // blurred ambient backdrop + crisp foreground cover
+  expect(imgs[1]).toHaveAttribute('src', '/api/covers/1.jpg');
+
+  // Cover appears before actual page 1 in DOM order
+  const page1El = document.querySelector('[data-page-number="1"]')!;
+  expect(coverEl.compareDocumentPosition(page1El) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  // If cover image fails to load, cover hides cleanly while page 1 remains visible
+  fireEvent.error(imgs[1]);
+  await waitFor(() => {
+    expect(screen.queryByTestId('book-cover-page')).not.toBeInTheDocument();
+    expect(screen.getByText('Page 1 content')).toBeInTheDocument();
+  });
 });

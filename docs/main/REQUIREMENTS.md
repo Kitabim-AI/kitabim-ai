@@ -25,7 +25,7 @@
    - 3.18 [AI Book Summaries](#318-ai-book-summaries)
    - 3.19 [Contact & Community Engagement](#319-contact--community-engagement)
    - 3.20 [Content Sharing](#320-content-sharing)
-   - 3.21 [AI History Dictionary Extraction](#321-ai-history-dictionary-extraction)
+   - 3.21 [History Dictionary Management](#321-history-dictionary-management)
 4. [Scalability & Performance](#4-scalability--performance)
 
 ---
@@ -70,7 +70,7 @@ An editor is a signed-in user responsible for content management.
 
 - All reader permissions.
 - Can **upload** new PDF or DOCX books to the library.
-- Can **retry failed OCR pages** and **reprocess** the Chunking, Embedding, or Spell Check pipeline steps for a book.
+- Can **retry failed OCR pages**, **reprocess** the Structure, Chunking, Embedding, or Spell Check pipeline steps, and trigger **per-book OCR auto-healing** (`POST /api/books/{id}/auto-correct`) for a book.
 - Can **edit page content** directly within the reader.
 - Can **run spell check** and **apply corrections**, and manage the shared library of **auto-correction rules**.
 - Can **edit book metadata** (title, author, volume, categories).
@@ -89,7 +89,6 @@ An administrator has full control over the system.
 - Can trigger a **full OCR reprocess** for a book (re-extracting all page text).
 - Can trigger **Knowledge Graph extraction/reprocessing** and curate the graph (merge duplicate entities, rename entities, delete incorrect relationships).
 - Can trigger **AI book summary regeneration**.
-- Can trigger a separate **LLM-based (Gemini) spell correction** pass for a book or a single page — distinct from the editor-accessible dictionary/rule-based spell check in Section 3.9, gated to admins because each run makes real, billed AI calls.
 - Can **bulk-reset** books stuck in an incomplete OCR state.
 - Can **delete books** permanently.
 - Can **view and manage all user accounts**.
@@ -107,8 +106,8 @@ An administrator has full control over the system.
 | Use AI Chat (per-book & global) | ❌ | ✅ | ✅ | ✅ |
 | Upload books (PDF/DOCX) | ❌ | ❌ | ✅ | ✅ |
 | Retry failed OCR pages | ❌ | ❌ | ✅ | ✅ |
-| Reprocess Chunking / Embedding / Spell Check | ❌ | ❌ | ✅ | ✅ |
-| Trigger LLM-based (Gemini) spell correction (per-book/per-page) | ❌ | ❌ | ❌ | ✅ |
+| Reprocess Structure / Chunking / Embedding / Spell Check | ❌ | ❌ | ✅ | ✅ |
+| Trigger per-book OCR Auto-Heal (`/auto-correct`) | ❌ | ❌ | ✅ | ✅ |
 | Full OCR reprocess | ❌ | ❌ | ❌ | ✅ |
 | Reprocess Knowledge Graph / Book Summary | ❌ | ❌ | ❌ | ✅ |
 | Edit page content | ❌ | ❌ | ✅ | ✅ |
@@ -411,14 +410,8 @@ Detected spelling issues are visually highlighted within the reader text, allowi
 **REQ-SPELL-005: Global Auto-Correction Rules**
 Editors can maintain a shared library of word-level auto-correction rules (incorrect form → corrected form) through a dedicated admin panel. Rules that are applied frequently are automatically fed back into the OCR prompt, helping the system avoid repeating the same recognition errors on future pages and books.
 
-**REQ-SPELL-006: LLM-Based Spell Correction**
-Separately from the dictionary/rule-based spell check above, an AI (Gemini) spell-correction pass is available in two forms, both using the preceding and following pages as context for continuity across a page break. **Whole book:** administrators trigger it for an entire book, and it rewrites each page's text directly with the corrected version, without review. **Single page:** editors run it from page edit mode; the corrected text replaces the editor's draft with every changed word highlighted, and nothing is saved until the editor chooses Save (Cancel discards it). A basic safety guardrail rejects an AI response that comes back empty or whose length deviates too far from the original, to protect against a garbled result silently replacing good text. The whole-book action is restricted to administrators because one run makes a billed AI call per page.
-
-**REQ-SPELL-007: Batch-Mode LLM Spell Correction**
-As a lower-cost alternative to the live path, a system-wide configuration flag (default off) routes the per-book LLM spell-correction trigger through the AI provider's asynchronous batch API instead of live concurrent calls, trading turnaround time for reduced cost. A background scanner polls for completed batch jobs and applies their corrections once ready.
-
-**REQ-SPELL-008: LLM Spell-Check Status Visibility**
-The management dashboard's book table shows a status icon summarizing each book's LLM spell-correction coverage, with three states: not yet checked, partially checked or in progress, and fully checked (every page done). Hovering the icon shows the exact completed/total page count and any failure count. In page edit mode, the AI check button shows a spinner and the draft is read-only while the check runs; afterwards the editor sees how many words changed (or that no changes were suggested).
+**REQ-SPELL-006: Per-Book OCR Auto-Healing (`book_auto_correct_job`)**
+Separately from the scheduled `auto_correct_scanner` sweep over open `page_spell_issues`, editors and administrators can trigger a whole-book OCR auto-heal pass (`POST /api/books/{book_id}/auto-correct`). `UyghurOcrAutoHealer` applies active `auto_correct_rules` alongside a conservative 32-letter 1-edit lexicon uniqueness veto (backed by `words` + Uyghur morphological validation and honorific proper-name protection), records line-level audit telemetry in `pipeline_events`, and resets modified pages for re-chunking and re-embedding. *(Note: an earlier LLM-based full-page spell-correction pass was retired in migration `102_drop_llm_spell_check_and_history_staging.sql` in favor of deterministic morphological auto-healing and standalone `clients/kitabim-ocr` optical Pütük ONNX + Tier-3 `gemini-decision-2` slot tie-breaking.)*
 
 ---
 
@@ -633,19 +626,10 @@ Links to a specific book or a shared chat Q&A conversation render Open Graph pre
 
 ---
 
-### 3.21 AI History Dictionary Extraction
+### 3.21 History Dictionary Management
 
-**REQ-HIST-001: Admin-Triggered Extraction**
-Administrators can trigger AI-based extraction of historical terms and entities (people, places, events, terminology) from a specific book's pages. Extraction is a distinct action from Knowledge Graph extraction and does not write directly to the public history dictionary.
-
-**REQ-HIST-002: Staging & Review**
-Extracted terms are held in a staging area pending admin review before publication. Administrators can approve or bulk-approve staged terms, reject individual terms, resolve/merge the individual facts collected for a term, and trigger AI synthesis of a candidate definition from those facts.
-
-**REQ-HIST-003: Batch Extraction Mode**
-For lower-cost, higher-volume extraction, the system can submit the extraction task through the AI provider's asynchronous batch API instead of processing in real time, trading latency for cost. This mode is independently toggleable via system configuration and defaults to off.
-
-**REQ-HIST-004: Feature Flag**
-The history-extraction feature as a whole is toggleable via a system-wide configuration flag (defaulting to enabled), independent of the Knowledge Graph feature flag.
+**REQ-HIST-001: Curated Historical Terms & Admin CRUD**
+The platform maintains a dedicated `history_dictionary` table of historical Uyghur terms, people, places, events, and definitions searchable from both the home `SearchTabBar` ("History" tab) and the RAG retrieval agent's dictionary lookup tools. Editors and administrators curate entries directly via `/api/history-dictionary` CRUD endpoints (`POST`, `PATCH`, `DELETE`). *(Note: an earlier AI staging workflow via `history_dictionary_staging` was retired in migration `102_drop_llm_spell_check_and_history_staging.sql`.)*
 
 ---
 

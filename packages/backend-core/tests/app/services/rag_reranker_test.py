@@ -501,3 +501,109 @@ async def test_rerank_dedup_drops_indexed_single_page_vector_chunk_when_keyword_
     assert "FULL-KEYWORD-PAGE-5" in graded_context
     assert "CROSS-PAGE-BRIDGE-CHUNK" in graded_context
     assert "REDUNDANT-SINGLE-PAGE-CHUNK" not in graded_context
+
+
+@pytest.mark.asyncio
+async def test_rerank_context_decision2_orders_by_expected_score_and_filters_noise():
+    observations = [
+        _search_obs(
+            [
+                _chunk(book_id="b1", page=1, text="off-topic-weather", score=0.95),
+                _chunk(book_id="b1", page=2, text="partial-evidence", score=0.70),
+                _chunk(book_id="b1", page=3, text="direct-answer", score=0.80),
+            ]
+        )
+    ]
+    fake_decision_resp = {
+        "answers": {
+            "c_1": {"score": 0.05, "confidence": 0.96},
+            "c_2": {"score": 0.92, "confidence": 0.78},
+            "c_3": {"score": 1.94, "confidence": 0.95},
+        },
+        "usage": {"total_input_tokens": 640, "total_output_tokens": 0},
+    }
+    mock_create_decision = AsyncMock(return_value=fake_decision_resp)
+    with patch("app.services.rag.agent.reranker.create_decision", mock_create_decision):
+        graded_context, before_count, after_count = await rerank_context(
+            "مەھمۇد قەشقەرىي قەيەردە تۇغۇلغان؟",
+            observations,
+            model="gemini-decision-2",
+        )
+
+    assert before_count == 3
+    assert after_count == 2
+    assert "off-topic-weather" not in graded_context
+    assert graded_context.index("direct-answer") < graded_context.index(
+        "partial-evidence"
+    )
+    mock_create_decision.assert_awaited_once()
+    assert set(mock_create_decision.await_args.args[1].keys()) == {"c_1", "c_2", "c_3"}
+
+
+@pytest.mark.asyncio
+async def test_rerank_context_decision2_zero_relevant_falls_back_to_min_chunks_floor():
+    from app.services.rag.agent.config import MIN_CHUNKS_AFTER_GRADING
+
+    chunks = [
+        _chunk(book_id="b1", page=i, text=f"c{i}", score=float(5 - i)) for i in range(5)
+    ]
+    observations = [_search_obs(chunks)]
+    fake_decision_resp = {
+        "answers": {f"c_{i}": {"score": 0.02, "confidence": 0.98} for i in range(1, 6)},
+        "usage": {"total_input_tokens": 800, "total_output_tokens": 0},
+    }
+    with patch(
+        "app.services.rag.agent.reranker.create_decision",
+        AsyncMock(return_value=fake_decision_resp),
+    ):
+        graded_context, before_count, after_count = await rerank_context(
+            "q", observations, model="gemini-decision-2"
+        )
+
+    assert before_count == 5
+    assert after_count == MIN_CHUNKS_AFTER_GRADING
+    assert "c0" in graded_context
+    assert "c4" not in graded_context
+
+
+@pytest.mark.asyncio
+async def test_rerank_context_decision2_raises_on_missing_score():
+    observations = [
+        _search_obs(
+            [
+                _chunk(book_id="b1", page=1, text="first"),
+                _chunk(book_id="b1", page=2, text="second"),
+            ]
+        )
+    ]
+    with patch(
+        "app.services.rag.agent.reranker.create_decision",
+        AsyncMock(return_value={"answers": {"c_1": {"score": 1.8}}}),
+    ):
+        with pytest.raises(ValueError, match="missing numeric score"):
+            await rerank_context("q", observations, model="gemini-decision-2")
+
+
+@pytest.mark.asyncio
+async def test_rerank_context_decision2_raises_on_non_finite_score():
+    observations = [
+        _search_obs(
+            [
+                _chunk(book_id="b1", page=1, text="first"),
+                _chunk(book_id="b1", page=2, text="second"),
+            ]
+        )
+    ]
+    with patch(
+        "app.services.rag.agent.reranker.create_decision",
+        AsyncMock(
+            return_value={
+                "answers": {
+                    "c_1": {"score": float("nan")},
+                    "c_2": {"score": 1.2},
+                }
+            }
+        ),
+    ):
+        with pytest.raises(ValueError, match="non-finite score"):
+            await rerank_context("q", observations, model="gemini-decision-2")

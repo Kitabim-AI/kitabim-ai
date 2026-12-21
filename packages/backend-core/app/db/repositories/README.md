@@ -12,11 +12,17 @@ Provides async SQLAlchemy data access repositories encapsulating database querie
 - `[book_summaries_repository.py:BookSummariesRepository]` — Persists and queries book summaries, character profiles, and thematic outlines.
 - `[users_repository.py:UsersRepository]` — Manages user profiles, OAuth identity bindings, role updates, and user listing.
 - `[refresh_tokens_repository.py:RefreshTokensRepository]` — Stores, validates, and revokes hashed JWT refresh tokens.
+- `[ios_app_attest_repository.py:IosAppAttestRepository]` — Registers Apple `DCAppAttestService` device public keys, fetches active records, and atomically advances monotonic assertion counters to prevent replay attacks.
 - `[system_configs_repository.py:SystemConfigsRepository]` — Manages dynamic system configurations with Redis caching.
 - `[user_chat_usage_repository.py:UserChatUsageRepository]` — Tracks and increments daily chat query quotas per user or IP address.
+- `[tts_cache_repository.py:TtsCacheRepository]` — Persists and queries content-addressed Q&A TTS MP3 cache entries and token/USD generation costs.
+- `[user_tts_usage_repository.py:UserTtsUsageRepository]` — Tracks and increments daily uncached TTS synthesis quotas per user.
+- `[user_tts_usage_repository.py:UserTtsUsageRepository]` — Tracks and increments daily uncached TTS synthesis quotas per user.
+- `[tts_cache_repository.py:TtsCacheRepository]` — Persists and looks up SHA-256 content-addressed Q&A TTS MP3 cache records, token counts, and USD costs.
+- `[ios_app_attest_repository.py:IosAppAttestRepository]` — Registers verified Apple App Attest device public keys, checks active status, and atomically advances monotonic assertion counters.
 - `[rag_evaluations_repository.py:RAGEvaluationsRepository]` — Stores RAG evaluation metrics, LLM token costs, feedback, and homepage showcases.
 - `[auto_correct_rules_repository.py:AutoCorrectRulesRepository]` — Manages Uyghur auto-correction mappings with cached frequent rules.
-- `[dictionary_repository.py:DictionaryRepository]` — Manages lexicon words, history dictionary entries, names, English-Uyghur terms, and Quran verses.
+- `[dictionary_repository.py:DictionaryRepository]` — Manages lexicon words, history dictionary entries, names, English-Uyghur and Uyghur-English terms, and Quran verses.
 - `[synonyms_repository.py:SynonymsRepository]` — Queries Uyghur synonym word pairs.
 - `[proverbs_repository.py:ProverbsRepository]` — Queries Uyghur proverbs and proverb search indices.
 - `[contact_submissions_repository.py:ContactSubmissionsRepository]` — Handles public contact messages and admin review statuses.

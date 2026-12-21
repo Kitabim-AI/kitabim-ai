@@ -39,6 +39,19 @@ _TEXT_BREAKER = CircuitBreaker(
         cooling_period=float(settings.llm_cb_cooling_period),
     ),
 )
+_DECISION_BREAKER = CircuitBreaker(
+    "llm_decision",
+    CircuitBreakerConfig(
+        failure_threshold=settings.llm_cb_failure_threshold,
+        recovery_timeout=float(settings.llm_cb_recovery_seconds),
+        half_open_max_calls=settings.llm_cb_half_open_max_calls,
+        cooling_period=float(settings.llm_cb_cooling_period),
+    ),
+)
+
+
+class _DecisionClientError(RuntimeError):
+    """Non-retryable client/schema error from the Gemini Decisions API (4xx/malformed payload)."""
 
 
 _OCR_BREAKER = CircuitBreaker(
@@ -279,7 +292,12 @@ def is_transient_error(exc: Exception) -> bool:
 
 
 async def _call_with_breaker(
-    breaker: CircuitBreaker, fn, *args, timeout: float | None = None, **kwargs
+    breaker: CircuitBreaker,
+    fn,
+    *args,
+    timeout: float | None = None,
+    ignore_on_failure=None,
+    **kwargs,
 ):
     # Apply rate limiting based on the breaker before attempting the call
     if breaker.name == "llm_ocr":
@@ -309,7 +327,8 @@ async def _call_with_breaker(
 
     try:
         return await breaker.call(
-            _fn_with_timeout, ignore_on_failure=is_transient_error
+            _fn_with_timeout,
+            ignore_on_failure=ignore_on_failure or is_transient_error,
         )
     except CircuitBreakerOpen as exc:
         log_json(_logger, logging.ERROR, "LLM circuit open", error=str(exc))
@@ -739,6 +758,125 @@ class ProtectedLLM:
 def build_text_llm(model_name: str) -> ProtectedLLM:
     """Build a protected LLM instance."""
     return ProtectedLLM(model_name, _TEXT_BREAKER)
+
+
+DEFAULT_DECISION_MODEL = "gemini-decision-2"
+
+
+def is_decision_model(model_name: str | None) -> bool:
+    """Return True when `model_name` targets the Gemini Decisions API (`gemini-decision-*`)."""
+    if not model_name:
+        return False
+    clean = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    ).strip()
+    return clean.startswith("gemini-decision")
+
+
+async def create_decision(
+    input_content: Any,
+    questions: dict[str, Any],
+    *,
+    model_name: str = DEFAULT_DECISION_MODEL,
+    stage: str = "decision",
+    timeout: float | None = None,
+    usage_out: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Evaluate 1..1000 typed questions against `input_content` via the Gemini Decisions API
+    (`POST /v1beta/decisions`) with zero output tokens.
+
+    Protected by `_DECISION_BREAKER` (isolated from `_TEXT_BREAKER` so 4xx/malformed
+    Decisions responses cannot open the live chat circuit) and attributes token usage
+    automatically to the active `QueryContext.cost_tracker` and/or `usage_out`.
+    """
+    import aiohttp
+    from app.core.config import settings
+
+    if not questions:
+        return {
+            "answers": {},
+            "usage": {"total_input_tokens": 0, "total_output_tokens": 0},
+        }
+
+    model = (
+        model_name.replace("models/", "", 1)
+        if model_name.startswith("models/")
+        else model_name
+    ).strip() or DEFAULT_DECISION_MODEL
+
+    effective_timeout = timeout or await get_system_config_timeout(
+        "rag_gemini_chat_timeout", _INVOKE_TIMEOUT
+    )
+
+    async def _call() -> dict[str, Any]:
+        url = "https://generativelanguage.googleapis.com/v1beta/decisions"
+        headers = {
+            "x-goog-api-key": settings.gemini_api_key or "",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": model,
+            "input": input_content,
+            "questions": questions,
+        }
+        session = _get_embed_http_session()
+        async with session.post(
+            url,
+            json=payload,
+            headers=headers,
+            timeout=aiohttp.ClientTimeout(total=effective_timeout),
+        ) as resp:
+            if resp.status >= 400:
+                err_body = (await resp.text())[:500]
+                msg = f"Gemini Decisions API HTTP {resp.status} for model={model}: {err_body}"
+                if resp.status in (400, 404, 422):
+                    raise _DecisionClientError(msg)
+                raise RuntimeError(msg)
+            data = await resp.json()
+            if not isinstance(data, dict) or not isinstance(data.get("answers"), dict):
+                raise _DecisionClientError(
+                    f"Malformed Gemini Decisions API response: {data!r}"
+                )
+            return data
+
+    data = await _call_with_breaker(
+        _DECISION_BREAKER,
+        _call,
+        timeout=effective_timeout,
+        ignore_on_failure=lambda e: is_transient_error(e)
+        or isinstance(e, _DecisionClientError),
+    )
+    inp, out = _extract_interaction_usage(data.get("usage"))
+    if inp > 0 or out > 0:
+        from app.services.rag.context import get_current_query_context
+
+        ctx = get_current_query_context()
+        if ctx is not None:
+            ctx.cost_tracker.add(
+                stage=stage,
+                model=model,
+                input_tokens=inp,
+                output_tokens=out,
+            )
+        if usage_out is not None:
+            usage_out["input_tokens"] = usage_out.get("input_tokens", 0) + inp
+            usage_out["output_tokens"] = usage_out.get("output_tokens", 0) + out
+            usage_out.setdefault("cached_input_tokens", 0)
+            usage_out.setdefault("thinking_tokens", 0)
+
+    log_json(
+        _logger,
+        logging.INFO,
+        "Gemini Decisions API call completed",
+        model=model,
+        stage=stage,
+        question_count=len(questions),
+        input_tokens=inp,
+        output_tokens=out,
+    )
+    return data
 
 
 def _extract_interaction_usage(usage_obj: Any) -> tuple[int, int]:

@@ -5,6 +5,7 @@ import { useScrollStabilizer } from '../../hooks/useScrollStabilizer';
 import { useScrollToPage } from '../../hooks/useScrollToPage';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
+import { BookCoverPage } from './BookCoverPage';
 import { PageItem } from './PageItem';
 import { GuestAuthWall } from './GuestAuthWall';
 
@@ -25,6 +26,7 @@ interface VirtualScrollReaderProps {
   tempPageText?: string;
   bookTitle?: string;
   bookAuthor?: string;
+  coverUrl?: string | null;
   pendingQuoteHighlight?: string | null;
   onQuoteHighlightApplied?: () => void;
   onEdit?: (pageNum: number, text: string) => void;
@@ -60,6 +62,7 @@ const VirtualScrollReader: React.FC<VirtualScrollReaderProps> = ({
   tempPageText = '',
   bookTitle,
   bookAuthor,
+  coverUrl,
   pendingQuoteHighlight = null,
   onQuoteHighlightApplied,
   onEdit,
@@ -111,15 +114,32 @@ const VirtualScrollReader: React.FC<VirtualScrollReaderProps> = ({
   const loadedPagesRef = useRef<Set<number>>(new Set());
   const currentCenterPageRef = useRef(sanitizedInitialPage);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const coverRef = useRef<HTMLDivElement>(null);
+  const [coverFailed, setCoverFailed] = useState(false);
   const lastFetchTimeRef = useRef<Map<number, number>>(new Map());
   const isInitialMount = useRef(true);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [bookId, coverUrl]);
+
+  const hasCover = Boolean(coverUrl) && !coverFailed;
 
   // Jump & initial scroll support — see useScrollToPage for how it stays aligned
   // while nearby placeholder pages resolve to real content after the jump.
   const targetPage = sanitizedInitialPage || 1;
+  const shouldStartAtCover = hasCover && targetPage === 1 && !pendingQuoteHighlight;
   const isScrollingToTargetRef = useScrollToPage({
     containerRef: scrollParentRef as React.RefObject<HTMLElement>,
-    getPageElement: useCallback((page: number) => pageRefs.current.get(page), []),
+    getPageElement: useCallback(
+      (page: number) => {
+        if (page === 1 && shouldStartAtCover && coverRef.current) {
+          return coverRef.current;
+        }
+        return pageRefs.current.get(page);
+      },
+      [shouldStartAtCover]
+    ),
     targetPage,
     targetKey: `${bookId}:${targetPage}`,
     currentCenterPage,
@@ -404,6 +424,15 @@ const VirtualScrollReader: React.FC<VirtualScrollReaderProps> = ({
       onCopy={isGuest ? (e) => e.preventDefault() : undefined}
     >
       <div className={`w-full flex flex-col items-center ${isEditingAny ? 'h-full flex-1 flex flex-col min-h-0' : 'space-y-4 pb-64'}`}>
+        {!isEditingAny && hasCover && (
+          <BookCoverPage
+            ref={coverRef}
+            coverUrl={coverUrl}
+            bookTitle={bookTitle}
+            priority={targetPage === 1}
+            onImageError={() => setCoverFailed(true)}
+          />
+        )}
         {pageNumbersToRender.map(pageNum => {
           const page = pages.get(pageNum);
           const isEditingThisPage = editingPageNum === pageNum;

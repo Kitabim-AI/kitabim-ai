@@ -1740,7 +1740,12 @@ _APP_HTML = """<!doctype html>
 
     // --- Accessible Popover Action Menu System ---
     if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
-      import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js').catch(() => {});
+      const popScript = document.createElement('script');
+      popScript.src = 'https://unpkg.com/@oddbird/popover-polyfill@0.7.3/dist/popover.min.js';
+      popScript.integrity = 'sha384-0XLpvLvsOsdhULNqxaR4zDrwHGw1qJ9d+VcblvWRp4IDtz1dxcX7Z1lIHBXRlRcv';
+      popScript.crossOrigin = 'anonymous';
+      popScript.async = true;
+      document.head.appendChild(popScript);
     }
 
     const _supportsInvokerCommands = typeof HTMLButtonElement !== 'undefined' && 'commandForElement' in HTMLButtonElement.prototype;
@@ -4726,7 +4731,7 @@ class BackfillManager:
         }
 
     def fetch_candidates_and_history(
-        self, limit: int = 500, *, use_bg_client: bool = False
+        self, limit: int = 1000, *, use_bg_client: bool = False
     ) -> dict[str, Any]:
         api_client = self._bg_client if use_bg_client else self.client
         cand_resp = api_client.get_backfill_candidates(
@@ -4951,7 +4956,7 @@ class BackfillManager:
                     try:
                         data = await asyncio.to_thread(
                             self.fetch_candidates_and_history,
-                            500,
+                            1000,
                             use_bg_client=True,
                         )
                     except Exception as fetch_exc:
@@ -5959,7 +5964,7 @@ def create_landing_app(
         return state.backfill_manager.get_status()
 
     @app.get("/api/backfill/candidates")
-    def get_backfill_candidates_route(limit: int = 500):
+    def get_backfill_candidates_route(limit: int = 1000):
         try:
             return state.backfill_manager.fetch_candidates_and_history(limit=limit)
         except (AuthError, KitabimAuthError) as exc:

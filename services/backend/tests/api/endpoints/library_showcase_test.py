@@ -150,6 +150,13 @@ def test_extract_book_synopsis_plain_text_fallback():
     assert extract_book_synopsis("") == ""
     assert extract_book_synopsis(None) == ""
 
+    long_overview = (
+        "1. ئومۇمىي بايان:\n" + ("ئۇيغۇر كىلاسسىك ئەدەبىياتى تەتقىقاتى " * 13).strip()
+    )
+    synopsis = extract_book_synopsis(long_overview)
+    assert len(synopsis) > 350
+    assert len(synopsis) <= 561
+
 
 @pytest.mark.asyncio
 async def test_build_library_showcase_populates_all_shelves():
@@ -381,14 +388,20 @@ async def test_build_library_showcase_samples_one_per_selected_category():
         mock_storage.get_public_url.side_effect = (
             lambda p: f"https://cdn.example.com/{p}"
         )
-        showcase, pools, fallback = await build_library_showcase_with_pools(
+        (
+            showcase,
+            category_pools,
+            default_cats,
+            fallback,
+        ) = await build_library_showcase_with_pools(
             session,
             is_staff=False,
             spotlight_categories=["تارىخ", "رومان"],
             rng=random.Random(42),
         )
 
-    assert len(pools) == 2
+    assert set(category_pools.keys()) == {"تارىخ", "رومان", "پەن"}
+    assert default_cats == ["تارىخ", "رومان"]
     assert fallback == []
     assert len(showcase.featured) == 2
     picked_ids = {item.book.id for item in showcase.featured}
@@ -397,8 +410,104 @@ async def test_build_library_showcase_samples_one_per_selected_category():
     assert "other-1" not in picked_ids
 
 
+def test_sample_personalized_featured_round_robin_and_excludes_read_books():
+    setup_paths()
+    import random
+    from app.models.schemas import Book as BookSchema, FeaturedBookSpotlight
+    from app.services.library_showcase_service import sample_personalized_featured
+
+    def _spot(bid: str, title: str, cat: str) -> FeaturedBookSpotlight:
+        return FeaturedBookSpotlight(
+            book=BookSchema.model_validate(
+                {
+                    "id": bid,
+                    "content_hash": f"h-{bid}",
+                    "title": title,
+                    "author": "Author",
+                    "total_pages": 120,
+                    "pages": [],
+                    "status": "ready",
+                    "upload_date": "2026-01-01T00:00:00Z",
+                    "categories": [cat],
+                    "read_count": 10,
+                }
+            ),
+            synopsis="",
+        )
+
+    category_pools = {
+        "تارىخ": [_spot(f"h{i}", f"History {i}", "تارىخ") for i in range(1, 6)],
+        "رومان": [_spot(f"n{i}", f"Novel {i}", "رومان") for i in range(1, 6)],
+        "پەن": [_spot(f"s{i}", f"Science {i}", "پەن") for i in range(1, 6)],
+    }
+
+    # User read h1 and n1 -> only 2 recent categories, should fill all 5 slots round-robin
+    # strictly from تارىخ and رومان while excluding h1 and n1
+    picked = sample_personalized_featured(
+        category_pools,
+        user_categories=["تارىخ", "رومان"],
+        exclude_book_ids={"h1", "n1"},
+        default_categories=["پەن"],
+        target_count=5,
+        rng=random.Random(7),
+    )
+    assert len(picked) == 5
+    picked_ids = {p.book.id for p in picked}
+    assert "h1" not in picked_ids
+    assert "n1" not in picked_ids
+    assert all(bid.startswith(("h", "n")) for bid in picked_ids)
+    assert sum(1 for bid in picked_ids if bid.startswith("h")) in (2, 3)
+    assert sum(1 for bid in picked_ids if bid.startswith("n")) in (2, 3)
+
+    # Guest (no recent categories) -> falls back to default_categories
+    guest_picked = sample_personalized_featured(
+        category_pools,
+        user_categories=[],
+        exclude_book_ids=set(),
+        default_categories=["پەن", "تارىخ"],
+        target_count=5,
+        rng=random.Random(7),
+    )
+    assert len(guest_picked) == 2
+    guest_ids = {p.book.id for p in guest_picked}
+    assert any(bid.startswith("s") for bid in guest_ids)
+    assert any(bid.startswith("h") for bid in guest_ids)
+
+    # Blocked category جىنسىيەت must never appear even if book also has another category
+    blocked_book = FeaturedBookSpotlight(
+        book=BookSchema.model_validate(
+            {
+                "id": "blocked-1",
+                "content_hash": "h-blocked",
+                "title": "Blocked Book",
+                "author": "Author",
+                "total_pages": 120,
+                "pages": [],
+                "status": "ready",
+                "upload_date": "2026-01-01T00:00:00Z",
+                "categories": ["رومان", "جىنسىيەت"],
+                "read_count": 999,
+            }
+        ),
+        synopsis="",
+    )
+    pools_with_blocked = {
+        "جىنسىيەت": [blocked_book],
+        "رومان": [blocked_book, _spot("n-safe", "Safe Novel", "رومان")],
+    }
+    safe_picked = sample_personalized_featured(
+        pools_with_blocked,
+        user_categories=["جىنسىيەت", "رومان"],
+        default_categories=["جىنسىيەت", "رومان"],
+        fallback_pool=[blocked_book],
+        target_count=5,
+        rng=random.Random(7),
+    )
+    assert [p.book.id for p in safe_picked] == ["n-safe"]
+
+
 @pytest.mark.asyncio
-async def test_get_library_showcase_uses_cache_and_resamples_from_pools():
+async def test_get_library_showcase_uses_cache_and_personalizes_from_pools():
     setup_paths()
     from fastapi import Response
     from api.endpoints.books_router import get_library_showcase
@@ -422,10 +531,16 @@ async def test_get_library_showcase_uses_cache_and_resamples_from_pools():
             "sampleEvalId": None,
         }
 
+    spotlight_items = {}
+    for i in range(1, 6):
+        spotlight_items[f"h{i}"] = _make_spotlight(f"h{i}", f"History {i}", "تارىخ")
+        spotlight_items[f"n{i}"] = _make_spotlight(f"n{i}", f"Novel {i}", "رومان")
+        spotlight_items[f"s{i}"] = _make_spotlight(f"s{i}", f"Science {i}", "پەن")
+
     cached_payload = {
         "showcase": {
-            "totalBooks": 10,
-            "totalReady": 10,
+            "totalBooks": 15,
+            "totalReady": 15,
             "categories": [{"name": "تارىخ", "count": 5}],
             "featured": [],
             "mostViewed": [],
@@ -435,13 +550,17 @@ async def test_get_library_showcase_uses_cache_and_resamples_from_pools():
             "categoryRows": [],
             "quickReads": [],
         },
-        "featured_pools": [
-            [_make_spotlight(f"h{i}", f"History {i}", "تارىخ") for i in range(1, 6)],
-            [_make_spotlight(f"n{i}", f"Novel {i}", "رومان") for i in range(1, 6)],
-        ],
-        "fallback_pool": [],
+        "spotlight_items": spotlight_items,
+        "category_pool_ids": {
+            "تارىخ": [f"h{i}" for i in range(1, 6)],
+            "رومان": [f"n{i}" for i in range(1, 6)],
+            "پەن": [f"s{i}" for i in range(1, 6)],
+        },
+        "default_categories": ["تارىخ", "رومان"],
+        "fallback_pool_ids": [],
     }
 
+    # 1. Guest gets default categories (تارىخ & رومان)
     with patch("api.endpoints.books_router.cache_service") as mock_cache:
         mock_cache.get_namespace_version = AsyncMock(return_value="v1")
         mock_cache.get = AsyncMock(return_value=cached_payload)
@@ -451,12 +570,114 @@ async def test_get_library_showcase_uses_cache_and_resamples_from_pools():
         )
 
     assert resp.headers.get("Cache-Control") == "no-store"
-    assert res.total_books == 10
-    assert res.categories[0].name == "تارىخ"
+    assert res.total_books == 15
     assert len(res.featured) == 2
     picked_ids = {f.book.id for f in res.featured}
     assert any(bid.startswith("h") for bid in picked_ids)
     assert any(bid.startswith("n") for bid in picked_ids)
+
+    # 2. Logged-in user who read s1 gets 4 remaining unread Science books + 1 top-up, excluding s1
+    user = SimpleNamespace(id="u1", role="reader")
+    with (
+        patch("api.endpoints.books_router.cache_service") as mock_cache,
+        patch(
+            "app.services.library_showcase_service.get_user_recent_reading_context",
+            new=AsyncMock(return_value=(["پەن"], {"s1"})),
+        ),
+    ):
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=cached_payload)
+        resp2 = Response()
+        res2 = await get_library_showcase(
+            response=resp2, current_user=user, session=AsyncMock()
+        )
+
+    assert len(res2.featured) == 5
+    user_picked_ids = {f.book.id for f in res2.featured}
+    assert "s1" not in user_picked_ids
+    assert {"s2", "s3", "s4", "s5"}.issubset(user_picked_ids)
+
+    # 3. Cache hit with empty pools must NOT leak stale cached featured items
+    empty_pools_cached = {
+        **cached_payload,
+        "showcase": {
+            **cached_payload["showcase"],
+            "featured": [spotlight_items["s1"]],
+        },
+        "spotlight_items": {},
+        "category_pool_ids": {},
+        "fallback_pool_ids": [],
+    }
+    with patch("api.endpoints.books_router.cache_service") as mock_cache:
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=empty_pools_cached)
+        res_empty = await get_library_showcase(
+            response=Response(), current_user=None, session=AsyncMock()
+        )
+    assert res_empty.featured == []
+
+    # 4. Reading-context failure rolls back session so subsequent queries stay healthy
+    failing_session = AsyncMock()
+    with (
+        patch("api.endpoints.books_router.cache_service") as mock_cache,
+        patch(
+            "app.services.library_showcase_service.get_user_recent_reading_context",
+            new=AsyncMock(side_effect=RuntimeError("db blip")),
+        ),
+    ):
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=cached_payload)
+        res_after_err = await get_library_showcase(
+            response=Response(), current_user=user, session=failing_session
+        )
+    failing_session.rollback.assert_awaited_once()
+    assert len(res_after_err.featured) == 2
+
+    # 5. Cache miss triggered by logged-in user caches neutral showcase (featured=[])
+    #    while still returning personalized featured items to the caller
+    from app.models.schemas import FeaturedBookSpotlight, LibraryShowcaseResponse
+
+    neutral_showcase = LibraryShowcaseResponse(total_books=15, total_ready=15)
+    science_item = FeaturedBookSpotlight.model_validate(spotlight_items["s2"])
+    history_item = FeaturedBookSpotlight.model_validate(spotlight_items["h1"])
+    captured_cache_write: dict = {}
+
+    async def _fake_set(key, value, ttl=None):
+        captured_cache_write["value"] = value
+
+    with (
+        patch("api.endpoints.books_router.cache_service") as mock_cache,
+        patch(
+            "app.db.repositories.system_configs_repository.SystemConfigsRepository"
+        ) as mock_cfg_cls,
+        patch(
+            "app.services.library_showcase_service.get_user_recent_reading_context",
+            new=AsyncMock(return_value=(["پەن"], {"s1"})),
+        ),
+        patch(
+            "app.services.library_showcase_service.build_library_showcase_with_pools",
+            new=AsyncMock(
+                return_value=(
+                    neutral_showcase,
+                    {"پەن": [science_item], "تارىخ": [history_item]},
+                    ["تارىخ"],
+                    [],
+                )
+            ),
+        ) as mock_build,
+    ):
+        mock_cache.get_namespace_version = AsyncMock(return_value="v1")
+        mock_cache.get = AsyncMock(return_value=None)
+        mock_cache.set = AsyncMock(side_effect=_fake_set)
+        mock_cfg_cls.return_value.get_value = AsyncMock(return_value="[]")
+        res_miss = await get_library_showcase(
+            response=Response(), current_user=user, session=AsyncMock()
+        )
+
+    assert mock_build.call_args.kwargs["user_categories"] is None
+    assert mock_build.call_args.kwargs["exclude_book_ids"] is None
+    assert captured_cache_write["value"]["showcase"]["featured"] == []
+    assert {f.book.id for f in res_miss.featured} == {"s2", "h1"}
 
 
 @pytest.mark.asyncio

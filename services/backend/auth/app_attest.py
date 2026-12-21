@@ -15,7 +15,7 @@ from typing import Any, Optional
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 import httpx
 
 from app.core.config import settings
@@ -209,6 +209,28 @@ def extract_apple_cert_nonce(cert: x509.Certificate) -> bytes:
     return nonce_bytes
 
 
+SUPPORTED_ATTEST_CREDENTIAL_CURVES: tuple[type[ec.EllipticCurve], ...] = (ec.SECP256R1,)
+
+
+def _verify_asymmetric_signature(
+    pub_key: Any,
+    signature: bytes,
+    payload: bytes,
+    hash_alg: Optional[hashes.HashAlgorithm] = None,
+) -> None:
+    """Algorithm-agile signature verification dispatch for App Attest X.509 chains and assertions."""
+    resolved_hash = hash_alg or hashes.SHA256()
+    if isinstance(pub_key, ec.EllipticCurvePublicKey):
+        pub_key.verify(signature, payload, ec.ECDSA(resolved_hash))
+        return
+    if isinstance(pub_key, ed25519.Ed25519PublicKey):
+        pub_key.verify(signature, payload)
+        return
+    raise AttestationError(
+        f"Unsupported public key algorithm in App Attest verification: {type(pub_key).__name__}"
+    )
+
+
 def _verify_cert_signature(
     child: x509.Certificate, issuer: x509.Certificate, now: datetime
 ) -> None:
@@ -217,11 +239,11 @@ def _verify_cert_signature(
     if child.issuer != issuer.subject:
         raise AttestationError("Attestation certificate issuer mismatch")
     pub = issuer.public_key()
-    if not isinstance(pub, ec.EllipticCurvePublicKey):
-        raise AttestationError("Unexpected non-EC key in Apple certificate chain")
     sig_hash = child.signature_hash_algorithm or hashes.SHA256()
     try:
-        pub.verify(child.signature, child.tbs_certificate_bytes, ec.ECDSA(sig_hash))
+        _verify_asymmetric_signature(
+            pub, child.signature, child.tbs_certificate_bytes, sig_hash
+        )
     except InvalidSignature as exc:
         raise AttestationError("Certificate signature verification failed") from exc
 
@@ -313,7 +335,7 @@ def verify_apple_attestation(
     # Step 5: Verify SHA256(uncompressed_public_key_bytes) == keyId
     pub_key = cred_cert.public_key()
     if not isinstance(pub_key, ec.EllipticCurvePublicKey) or not isinstance(
-        pub_key.curve, ec.SECP256R1
+        pub_key.curve, SUPPORTED_ATTEST_CREDENTIAL_CURVES
     ):
         raise AttestationError("Credential certificate must contain an EC P-256 key")
     uncompressed_point = pub_key.public_bytes(
@@ -412,11 +434,8 @@ def verify_apple_assertion(
     nonce = hashlib.sha256(auth_data_bytes + client_data_hash).digest()
 
     pub_key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
-    if not isinstance(pub_key, ec.EllipticCurvePublicKey):
-        raise AttestationError("Stored key is not an EC public key")
-
     try:
-        pub_key.verify(bytes(signature), nonce, ec.ECDSA(hashes.SHA256()))
+        _verify_asymmetric_signature(pub_key, bytes(signature), nonce, hashes.SHA256())
     except InvalidSignature as exc:
         raise AttestationError("Assertion ECDSA signature invalid") from exc
 

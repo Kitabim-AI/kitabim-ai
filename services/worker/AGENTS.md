@@ -1,7 +1,7 @@
 # AGENTS.md — Worker
 
 ## Service Purpose
-ARQ async worker that processes all background jobs via Redis. Runs the full document processing pipeline (GCS discovery → OCR → Chunking → Embedding → Summary → Word Index) plus spell-check and auto-correction jobs.
+ARQ async worker that processes all background jobs via Redis. Runs the full document processing pipeline (GCS discovery → OCR → Spell-Check → Structure → Chunking → Embedding → Summary) plus auto-correction, Neo4j knowledge graph extraction/entity resolution, and RAG quality evaluation jobs.
 
 ## Code Location
 - **Worker-specific code lives here** (`services/worker/`): `worker.py`, `jobs/`, `scanners/`
@@ -11,27 +11,38 @@ ARQ async worker that processes all background jobs via Redis. Runs the full doc
 ## Structure
 ```
 services/worker/
-  worker.py                        ← ARQ WorkerSettings entry point
-  manual_scan.py                   ← Utility for manually triggering scans
+  worker.py                              ← ARQ WorkerSettings entry point
+  manual_scan.py                         ← Utility for manually triggering spell-check scan
   jobs/
-    ocr_job.py                     ← OCR execution for a single page/book
-    chunking_job.py                ← Text chunking job
-    embedding_job.py               ← Vector embedding generation job
-    spell_check_job.py             ← Spell-check job
-    auto_correct_job.py            ← Auto-correction application job
-    summary_job.py                 ← Text summarization job
+    auto_correct_job.py                  ← Page-batch auto-correction application job
+    book_auto_correct_job.py             ← Per-book OCR optical & rule auto-heal job
+    chunking_job.py                      ← Section-aware text chunking & BM25 sidecar job
+    embedding_job.py                     ← Vector embedding generation job
+    graph_resolution_job.py              ← Neo4j entity deduplication & resolution job
+    knowledge_graph_job.py               ← Book Neo4j knowledge graph extraction job
+    ocr_job.py                           ← Gemini multimodal OCR execution for page batches
+    rag_eval_job.py                      ← Asynchronous RAG answer judge evaluation job
+    spell_check_job.py                   ← Uyghur lexicon & morphology spell-check job
+    structure_job.py                     ← Printed-page alignment & two-tier section extraction job
+    summary_job.py                       ← Book analytical summary generation & embedding job
   scanners/
-    pipeline_driver.py             ← Main cron: drives the entire processing pipeline
-    gcs_discovery_scanner.py       ← Discovers new files in Google Cloud Storage
-    ocr_scanner.py                 ← Finds pages needing OCR, enqueues ocr_job
-    chunking_scanner.py            ← Finds pages needing chunking, enqueues chunking_job
-    embedding_scanner.py           ← Finds chunks needing embeddings, enqueues embedding_job
-    spell_check_scanner.py         ← Finds pages needing spell-check, enqueues spell_check_job
-    auto_correct_scanner.py        ← Finds pages needing auto-correct, enqueues auto_correct_job
-    summary_scanner.py             ← Finds books needing summaries, enqueues summary_job
-    stale_watchdog.py              ← Detects and resets stuck/stale jobs
-    event_dispatcher.py            ← Event queue management
-    maintenance_scanner.py         ← Periodic maintenance tasks
+    auto_correct_scanner.py              ← Claims pages needing auto-correct, enqueues auto_correct_job
+    batch_embedding_poller_scanner.py    ← Polls Gemini Batch API embedding jobs
+    batch_ocr_poller_scanner.py          ← Polls Gemini Batch API OCR jobs
+    batch_summary_poller_scanner.py      ← Polls Gemini Batch API book summary jobs
+    chunking_scanner.py                  ← Claims books/pages needing chunking, enqueues chunking_job
+    embedding_scanner.py                 ← Claims chunks needing embeddings (Batch or online job)
+    event_dispatcher.py                  ← Dispatches PipelineEvent triggers across stages
+    gcs_discovery_scanner.py             ← Discovers new PDF uploads in Google Cloud Storage
+    graph_resolution_scanner.py          ← Claims queued entities for graph_resolution_job
+    graph_scanner.py                     ← Claims ready books for knowledge_graph_job (manual/on-demand)
+    maintenance_scanner.py               ← Prunes processed PipelineEvent history
+    ocr_scanner.py                       ← Claims idle OCR pages (Batch or ocr_job)
+    pipeline_driver.py                   ← Main state machine advancing book milestones & retries
+    spell_check_scanner.py               ← Claims OCR'd pages needing spell_check_job
+    stale_watchdog_scanner.py            ← Detects dead worker heartbeats & resets stale claims
+    structure_scanner.py                 ← Claims OCR/spell-checked books for structure_job
+    summary_scanner.py                   ← Claims ready books needing summaries (Batch or summary_job)
   tests/
     jobs/                          ← Unit tests for each job
     scanners/                      ← Unit tests for each scanner
@@ -45,7 +56,7 @@ PYTHONPATH=packages/backend-core:services/worker arq worker.WorkerSettings
 ## Dependencies
 - Redis (required — job queue)
 - PostgreSQL (required — job state and results)
-- Google Cloud Storage (required — source documents)
+- Google Cloud Storage (production `STORAGE_BACKEND=gcs`; local dev uses `./data/` with `STORAGE_BACKEND=local`)
 - Shared `./data/` directory for intermediate files
 
 ## Notes

@@ -23,7 +23,7 @@ FastAPI HTTP application providing REST API endpoints, user authentication, RBAC
 
 ## Global Invariants
 - `enforce_app_id` (`verify_client`) enforces authorized client proof across `/api/` mutations (and `GET` routes when `security_enforce_get_attestation=true`), accepting attested iOS JWTs (`X-Kitabim-Client-Token`), staff Bearer JWTs / named `X-Kitabim-CLI-Key` headers, or same-origin Web requests (`X-Kitabim-Client: web`), while exempting browser asset/navigation endpoints (`/api/covers/`, `/api/share/`, `/api/attest/`, `/api/auth/refresh`, `/api/auth/{provider}/`, `/api/config`, `/api/auth/health`, and signed `/api/books/{id}/download`) (`[main.py:enforce_app_id]`).
-- `lifespan` validates JWT secrets at startup and aborts startup with `RuntimeError` in production if secrets are missing or invalid (`[main.py:lifespan]`).
+- `lifespan` validates JWT secrets (`HS256`/`HS384`/`HS512` algorithm allowlist and >=256-bit secret entropy, requiring >=64 characters when hex-encoded) at startup and aborts startup with `RuntimeError` in production if secrets are missing or invalid (`[main.py:lifespan]`).
 - Readiness probe `GET /ready` performs a `SELECT 1` query against PostgreSQL and raises HTTP 503 if the database is unreachable (`[main.py:ready]`).
 - Background Redis Pub/Sub listener reconnects automatically every 5 seconds if connection is lost (`[main.py:redis_pubsub_listener]`).
 
@@ -37,7 +37,7 @@ FastAPI HTTP application providing REST API endpoints, user authentication, RBAC
 - Run: `pytest services/backend/tests`
 
 ## Setup & Development
-- Create `.env` at the repo root with the same variables as `.env.example`.
+- Create `.env` at the repo root with the same variables as `.env.template`.
 - Install dependencies: `pip install -r services/backend/requirements.txt`
 - Run dev server:
   ```bash
@@ -65,9 +65,9 @@ FastAPI HTTP application providing REST API endpoints, user authentication, RBAC
 
 ## Developer Notes
 - Local dev uses Docker Compose.
-- Uses PostgreSQL from `DATABASE_URL` and the shared `data/` folder for uploads/covers.
+- Uses PostgreSQL from `DATABASE_URL` (supporting Direct TLS via `DB_SSL_MODE=disable|require|verify-ca|verify-full` and `DB_SSL_ROOT_CERT`) and the shared `data/` folder for uploads/covers.
 - Override the data location with `DATA_DIR` (set to `/app/data` inside Docker Compose).
-- The Gemini API key stays on the backend; the frontend proxies AI calls via `/api/ai`.
+- The Gemini API key stays on the backend; the frontend proxies AI calls via `/api/ai`, `/api/chat`, and `/api/tts`.
 - Redis is required for background jobs (`REDIS_URL`).
 - Core business logic lives in `packages/backend-core`.
-- API contract matches `docs/openapi.json`.
+- API contract matches `docs/main/openapi.json`.

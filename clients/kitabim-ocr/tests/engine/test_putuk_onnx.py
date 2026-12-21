@@ -803,3 +803,121 @@ def test_anchor_flanked_inflated_garbles_and_1985_vowel_variants_enter_disputes(
     assert final_txt == (
         "كونسۇل ئافرېسسىف باشلىق يېزىلغان ھېلىقى مەشھۇر كۈنى چوڭ سىياسى زىياۋۇدۇن ئاخۇن ئارقىلىق ئافرېسسىفقا"
     )
+
+
+def test_gemini_slot_tiebreaker_uses_v1beta_decisions_api_and_confidence_floor():
+    from engine.putuk_onnx import (
+        DECISION2_TIEBREAKER_RUBRIC,
+        DEFAULT_TIEBREAK_MODEL,
+        DisputedSlot,
+        GeminiSlotTieBreaker,
+    )
+
+    assert DEFAULT_TIEBREAK_MODEL == "gemini-decision-2"
+
+    slots = [
+        DisputedSlot(
+            slot_id=1,
+            page_number=10,
+            line_number=0,
+            col_offset=0,
+            char_offset=0,
+            char_end=7,
+            original_word="ئىمنىغا",
+            base_norm="ئىمنىغا",
+            putuk_norm="ئىمىنغا",
+            candidates=("ئىمنىغا", "ئىمىنغا"),
+            putuk_min_conf=0.95,
+            putuk_diff_conf=0.98,
+            sentence_with_slot="ئۇ <<SLOT>> خەت يازدى.",
+        ),
+        DisputedSlot(
+            slot_id=2,
+            page_number=10,
+            line_number=1,
+            col_offset=0,
+            char_offset=20,
+            char_end=28,
+            original_word="توختىگۈل",
+            base_norm="توختىگۈل",
+            putuk_norm="توخنىگۈل",
+            candidates=("توختىگۈل", "توخنىگۈل"),
+            putuk_min_conf=0.72,
+            putuk_diff_conf=0.74,
+            sentence_with_slot="<<SLOT>> ئۆيگە كىردى.",
+        ),
+    ]
+
+    fake_resp = SimpleNamespace(
+        usage=SimpleNamespace(total_input_tokens=420, total_output_tokens=0),
+        answers={
+            "s_1": SimpleNamespace(choice="cand_1", confidence=0.91),
+            "s_2": SimpleNamespace(choice="cand_1", confidence=0.52),
+        },
+    )
+    mock_client = MagicMock()
+    mock_client.decisions.create.return_value = fake_resp
+
+    with patch("google.genai.Client", return_value=mock_client) as mock_client_cls:
+        tb = GeminiSlotTieBreaker(api_key="test-key")
+        resolved = tb.resolve_slots(slots)
+
+    assert tb.model_name == "gemini-decision-2"
+    init_kwargs = mock_client_cls.call_args.kwargs
+    assert init_kwargs["api_key"] == "test-key"
+    assert init_kwargs["http_options"].api_version == "v1beta"
+
+    mock_client.decisions.create.assert_called_once()
+    call_kwargs = mock_client.decisions.create.call_args.kwargs
+    assert call_kwargs["model"] == "gemini-decision-2"
+    assert call_kwargs["input"] == DECISION2_TIEBREAKER_RUBRIC
+    assert set(call_kwargs["questions"].keys()) == {"s_1", "s_2"}
+    assert call_kwargs["questions"]["s_1"]["type"] == "choice"
+    assert "cand_0" in call_kwargs["questions"]["s_1"]["criteria"]
+    assert "cand_1" in call_kwargs["questions"]["s_1"]["criteria"]
+
+    # Slot 1 has 0.91 >= 0.60 -> overridden to `ئىمىنغا`; Slot 2 has 0.52 < 0.60 -> keeps `توختىگۈل`
+    assert resolved == {1: "ئىمىنغا", 2: "توختىگۈل"}
+    assert tb.total_calls == 1
+    assert tb.total_input_tokens == 420
+    assert tb.total_output_tokens == 0
+
+
+def test_gemini_slot_tiebreaker_generative_override_uses_interactions_api():
+    from engine.putuk_onnx import DisputedSlot, GeminiSlotTieBreaker
+
+    slot = DisputedSlot(
+        slot_id=7,
+        page_number=2,
+        line_number=0,
+        col_offset=0,
+        char_offset=0,
+        char_end=5,
+        original_word="چىۋىڭ",
+        base_norm="چىۋىڭ",
+        putuk_norm="چوڭ",
+        candidates=("چىۋىڭ", "چوڭ"),
+        putuk_min_conf=0.99,
+        putuk_diff_conf=0.99,
+        sentence_with_slot="بۇ <<SLOT>> ئىش بولدى.",
+    )
+    fake_interaction = SimpleNamespace(
+        usage=SimpleNamespace(total_input_tokens=310, total_output_tokens=24),
+        output_text='{"decisions": [{"id": 7, "chosen_word": "چوڭ"}]}',
+    )
+    mock_client = MagicMock()
+    mock_client.interactions.create.return_value = fake_interaction
+
+    with patch("google.genai.Client", return_value=mock_client) as mock_client_cls:
+        tb = GeminiSlotTieBreaker(model_name="gemini-4-hydrogen", api_key="test-key")
+        resolved = tb.resolve_slots([slot])
+
+    assert mock_client_cls.call_args.kwargs["http_options"].api_version is None
+    mock_client.interactions.create.assert_called_once()
+    call_kwargs = mock_client.interactions.create.call_args.kwargs
+    assert call_kwargs["model"] == "gemini-4-hydrogen"
+    assert call_kwargs["generation_config"] == {"thinking_level": "low"}
+    assert resolved == {7: "چوڭ"}
+    assert tb.total_calls == 1
+    assert tb.total_input_tokens == 310
+    assert tb.total_output_tokens == 24

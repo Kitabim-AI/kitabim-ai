@@ -7,7 +7,7 @@ Implements the multi-tool agentic retrieval engine, configuring tool definitions
 - `[config.py:AGENT_MAX_STEPS]` — Maximum tool execution iterations permitted per agentic run.
 - `[config.py:AGENT_ENOUGH_CHUNKS]` / `[config.py:AGENT_MAX_CONTEXT_CHUNKS]` / `[config.py:ANSWER_MAX_CONTEXT_CHUNKS_DEFAULT]` / `[config.py:RERANK_MAX_CANDIDATE_CHARS]` — Thresholds bounding candidate pool size, reranker snippet length (`1600` chars), and final Answer Agent chunk count (`10`).
 - `[prompts.py:build_agent_system_prompt]` — Generates the system prompt guiding the retrieval agent's decision logic and tool usage.
-- `[reranker.py:rerank_context]` — `rerank_context(...)`: Pools, deduplicates, previews candidates within `RERANK_MAX_CANDIDATE_CHARS`, and reorders full-text context chunks based on relevance scores.
+- `[reranker.py:rerank_context]` — `rerank_context(...)`: Pools, deduplicates, previews candidates within `RERANK_MAX_CANDIDATE_CHARS`, and reorders full-text context chunks in a single zero-output-token pass via `gemini-decision-2` (`v1beta/decisions` `score` rubric, with generative JSON-array fallback).
 - `[reranker.py:is_better_duplicate]` — Compares duplicate chunks to retain the highest-quality candidate.
 - `[tools.py:search_chunks]` — Semantic vector search tool over document text chunks.
 - `[tools.py:search_keyword_phrase]` — Keyword and exact phrase search tool.
