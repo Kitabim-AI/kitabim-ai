@@ -15,7 +15,8 @@ interface ShareChatModalProps {
 }
 
 export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer, bookId, bookTitle, bookAuthor, onClose }) => {
-  const { t } = useI18n();
+  const { t, dir, language } = useI18n();
+  const uiTextClass = language === 'en' ? '' : 'uyghur-text';
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
 
@@ -65,7 +66,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[350] flex items-center justify-center p-4" dir="rtl">
+    <div className="fixed inset-0 z-[350] flex items-center justify-center p-4" dir={dir}>
       <div
         className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl animate-fade-in"
         onClick={onClose}
@@ -81,7 +82,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
             <div className="p-2 bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl">
               <XIcon />
             </div>
-            <span className="font-normal text-[#1a1a1a] dark:text-slate-100 uyghur-text">{t('share.shareQA')}</span>
+            <span className={`font-normal text-[#1a1a1a] dark:text-slate-100 ${uiTextClass}`}>{t('share.shareQA')}</span>
           </div>
           <button
             onClick={onClose}
@@ -93,7 +94,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
 
         {/* Q&A preview */}
         <div className="p-5 pb-4 flex flex-col gap-3">
-          <p className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-wider font-normal text-right">
+          <p className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-wider font-normal text-start">
             {t('share.previewLabel')}
           </p>
 
@@ -112,13 +113,13 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
 
           {/* Question bubble */}
           {question && (
-            <div className="bg-white dark:bg-slate-950 border border-[#0369a1]/10 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-sm text-[#1a1a1a] dark:text-slate-100 font-normal uyghur-text leading-relaxed line-clamp-3">
+            <div className="bg-white dark:bg-slate-950 border border-[#0369a1]/10 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-sm text-[#1a1a1a] dark:text-slate-100 font-normal leading-relaxed line-clamp-3" dir="auto">
               {question}
             </div>
           )}
 
           {/* Answer bubble */}
-          <div className="bg-[#0369a1] dark:bg-[#38bdf8] rounded-2xl px-4 py-2.5 text-sm text-white dark:text-slate-950 font-normal uyghur-text leading-relaxed w-full max-h-48 overflow-y-auto custom-scrollbar-mini">
+          <div className="bg-[#0369a1] dark:bg-[#38bdf8] rounded-2xl px-4 py-2.5 text-sm text-white dark:text-slate-950 font-normal leading-relaxed w-full max-h-48 overflow-y-auto custom-scrollbar-mini" dir="auto">
             {safeA}
           </div>
         </div>
@@ -127,7 +128,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
         {fbClicked && (
           <div className="mx-5 mb-3 flex items-center gap-2 px-4 py-2.5 bg-[#1877F2]/8 dark:bg-[#1877F2]/10 border border-[#1877F2]/20 rounded-2xl">
             <ClipboardPaste size={15} className="text-[#1877F2] shrink-0" strokeWidth={2} />
-            <p className="text-xs text-[#1877F2] font-normal uyghur-text leading-relaxed text-right">
+            <p className={`text-xs text-[#1877F2] font-normal ${uiTextClass} leading-relaxed text-start`}>
               {t('share.pasteHint')}
             </p>
           </div>
@@ -140,7 +141,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#1a1a1a] dark:text-slate-200 rounded-2xl text-xs font-normal transition-all active:scale-95"
           >
             {copied ? <Check size={15} className="text-emerald-500" strokeWidth={2.5} /> : <Copy size={15} strokeWidth={2.5} />}
-            <span className="uyghur-text whitespace-nowrap">
+            <span className={`${uiTextClass} whitespace-nowrap`}>
               {copied ? t('share.contentCopied') : t('share.copyContent')}
             </span>
           </button>
@@ -150,7 +151,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-black hover:bg-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-2xl text-xs font-normal transition-all active:scale-95 shadow-md"
           >
             <XIcon />
-            <span className="uyghur-text whitespace-nowrap">{t('share.postToX')}</span>
+            <span className={`${uiTextClass} whitespace-nowrap`}>{t('share.postToX')}</span>
           </button>
 
           <button

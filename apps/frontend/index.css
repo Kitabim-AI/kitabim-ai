@@ -32,6 +32,23 @@
   font-display: swap;
 }
 
+/* Scoped Uyghur face for mixed Latin/English UI so Arabic-script glyphs match ALKATIP Basma everywhere */
+@font-face {
+  font-family: "ALKATIP Basma Uyghur";
+  src: url("/fonts/alkatip-basma.woff2") format("woff2");
+  font-weight: 100 500;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+00AB, U+00BB;
+}
+
+@font-face {
+  font-family: "ALKATIP Basma Uyghur";
+  src: url("/fonts/alkatip-basma-tom.woff2") format("woff2");
+  font-weight: 600 900;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+00AB, U+00BB;
+}
+
 @font-face {
   font-family: "Adobe Arabic";
   src: url("/fonts/adobe-arabic-regular.woff2") format("woff2");
@@ -51,6 +68,11 @@ html {
   overscroll-behavior: none;
 }
 
+html[dir="ltr"],
+html[lang="en"] {
+  direction: ltr;
+}
+
 
 
 :root {
@@ -68,8 +90,14 @@ html {
   --glass-border: 1px solid rgba(255, 193, 7, 0.15);
 
   --font-uyghur: "ALKATIP Basma", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-latin: "ALKATIP Basma Uyghur", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-headers: "ALKATIP Basma", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-nav: "ALKATIP Basma", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+html[lang="en"] {
+  --font-headers: var(--font-latin);
+  --font-nav: var(--font-latin);
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -164,6 +192,40 @@ select {
   font-family: var(--font-uyghur);
 }
 
+html[lang="en"],
+html[lang="en"] *,
+html[lang="en"] body,
+html[lang="en"] button,
+html[lang="en"] input,
+html[lang="en"] textarea,
+html[lang="en"] select {
+  font-family: var(--font-latin);
+}
+
+/* Preserve monospace for code/terminal elements in English UI */
+html[lang="en"] code,
+html[lang="en"] pre,
+html[lang="en"] .font-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Override .uyghur-text when used on UI chrome inside English UI */
+html[lang="en"] .uyghur-text {
+  font-family: var(--font-latin);
+  direction: inherit;
+  line-height: 1.5;
+}
+
+/* Preserve ALKATIP Basma inside English UI for explicitly Uyghur content blocks */
+html[lang="en"] [lang="ug"],
+html[lang="en"] .uyghur-text[lang="ug"],
+html[lang="en"] .uyghur-text[dir="rtl"],
+html[lang="en"] blockquote[dir="rtl"] {
+  font-family: var(--font-uyghur);
+  direction: rtl;
+  line-height: 1.8;
+}
+
 /* Prevent iOS Safari auto-zoom on input/textarea focus by enforcing minimum 16px font-size on mobile */
 @media screen and (max-width: 767px) {
   input,
@@ -180,6 +242,16 @@ nav,
   font-weight: normal !important;
 }
 
+html[lang="en"] nav,
+html[lang="en"] .navbar,
+html[lang="en"] [role="navigation"],
+html[lang="en"] nav *,
+html[lang="en"] .navbar *,
+html[lang="en"] [role="navigation"] * {
+  font-family: var(--font-latin) !important;
+  font-weight: inherit !important;
+}
+
 h1,
 h2,
 h3,
@@ -191,10 +263,37 @@ h6 {
   letter-spacing: 0 !important;
 }
 
+html[lang="en"] h1:not(.uyghur-text),
+html[lang="en"] h2:not(.uyghur-text),
+html[lang="en"] h3:not(.uyghur-text),
+html[lang="en"] h4:not(.uyghur-text),
+html[lang="en"] h5:not(.uyghur-text),
+html[lang="en"] h6:not(.uyghur-text) {
+  font-family: var(--font-latin) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em !important;
+}
+
 nav *,
 .navbar *,
 [role="navigation"] * {
   font-family: var(--font-nav) !important;
+}
+
+/* Keep explicit English/Latin tokens (e.g. UG/EN switcher badge) crisp in Uyghur navbar */
+nav [lang="en"],
+.navbar [lang="en"],
+[role="navigation"] [lang="en"] {
+  font-family: var(--font-latin) !important;
+}
+
+/* Keep explicit English content blocks (e.g. EN answers viewed in UG Admin) crisp and LTR */
+html[lang="ug"] [lang="en"][dir="ltr"],
+html[lang="ug"] [lang="en"][dir="ltr"] * {
+  font-family: var(--font-latin);
+}
+html[lang="ug"] [lang="en"][dir="ltr"] [lang="ug"] {
+  font-family: var(--font-uyghur);
 }
 
 body {
@@ -274,6 +373,23 @@ body::after {
   word-spacing: 0;
   word-break: normal;
   overflow-wrap: normal;
+}
+
+/* When UI chrome carries .uyghur-text in English mode, follow LTR Latin styling */
+html[lang="en"] .ui-text,
+html[lang="en"] .uyghur-text[dir="ltr"],
+html[lang="en"] .uyghur-text[lang="en"] {
+  font-family: var(--font-latin);
+  direction: ltr;
+  line-height: 1.5;
+}
+
+/* Keep explicit Uyghur quotes/excerpts styled properly inside English chat */
+html[lang="en"] .uyghur-text[dir="rtl"],
+html[lang="en"] .uyghur-text[lang="ug"] {
+  font-family: var(--font-uyghur);
+  direction: rtl;
+  line-height: 1.8;
 }
 
 /* Book headings use the display weight — !important to beat the global h1-h6 rule */

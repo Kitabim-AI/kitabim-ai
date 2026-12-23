@@ -18,7 +18,9 @@ interface Tab {
 }
 
 const DictionaryView: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isRtl = effectiveDir === 'rtl';
   const [activeTab, setActiveTab] = useState<TabId>('dictionary');
 
   const tabs: Tab[] = [
@@ -32,7 +34,7 @@ const DictionaryView: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-0 px-3 py-3 sm:px-6 md:px-0 animate-fade-in" dir="rtl" lang="ug">
+    <div className="space-y-0 px-3 py-3 sm:px-6 md:px-0 animate-fade-in" dir={effectiveDir} lang={language}>
       {/* Tab Navigation */}
       <div className="border-b border-slate-200">
         <div className="flex items-end overflow-x-auto overflow-y-hidden gap-1" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
@@ -53,7 +55,7 @@ const DictionaryView: React.FC = () => {
               <span className="transition-all duration-200 flex items-center">
                 {React.cloneElement(tab.icon as React.ReactElement<any>, { size: 16, className: 'md:w-[17px] md:h-[17px]' })}
               </span>
-              <span className="hidden lg:inline mt-[3px]">
+              <span className={`hidden lg:inline ${isRtl ? 'mt-[3px]' : 'mt-0'}`}>
                 {tab.label}
               </span>
             </button>

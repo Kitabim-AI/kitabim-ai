@@ -52,4 +52,31 @@ describe('ShareModal', () => {
       'noopener,noreferrer,width=550,height=420'
     );
   });
+
+  it('opens in a native modal dialog top layer when showModal is available and closes on button click', () => {
+    const showModalSpy = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    });
+    const closeSpy = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    });
+
+    const originalShowModal = HTMLDialogElement.prototype.showModal;
+    const originalClose = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.showModal = showModalSpy;
+    HTMLDialogElement.prototype.close = closeSpy;
+
+    try {
+      render(<ShareModal book={mockBook} onClose={onCloseMock} />);
+      expect(showModalSpy).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByLabelText('common.close'));
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(onCloseMock).toHaveBeenCalledTimes(1);
+    } finally {
+      HTMLDialogElement.prototype.showModal = originalShowModal;
+      HTMLDialogElement.prototype.close = originalClose;
+    }
+  });
 });

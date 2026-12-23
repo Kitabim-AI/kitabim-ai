@@ -32,6 +32,7 @@ vi.mock('@/src/i18n/I18nContext', async (importOriginal) => {
         return key;
       },
       language: 'en',
+      dir: 'ltr',
       setLanguage: vi.fn(),
     }),
   };

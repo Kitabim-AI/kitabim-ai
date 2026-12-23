@@ -4,8 +4,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QuestionRotator } from '../../../components/common/QuestionRotator';
 import { PersistenceService } from '../../../services/persistenceService';
 
+let mockLanguage: 'ug' | 'en' = 'ug';
 vi.mock('../../../i18n/I18nContext', () => ({
   useI18n: () => ({
+    language: mockLanguage,
     t: (key: string) => (key === 'home.recentQuestions' ? 'ئەڭ يېڭى جاۋاب بېرىلگەن سوئاللار' : key),
   }),
 }));
@@ -18,6 +20,7 @@ vi.mock('../../../services/persistenceService', () => ({
 
 describe('QuestionRotator', () => {
   beforeEach(() => {
+    mockLanguage = 'ug';
     vi.clearAllMocks();
   });
 
@@ -31,11 +34,28 @@ describe('QuestionRotator', () => {
 
     render(<QuestionRotator />);
 
-    expect(PersistenceService.getFeaturedQuestions).toHaveBeenCalledWith(20);
+    expect(PersistenceService.getFeaturedQuestions).toHaveBeenCalledWith(20, 'ug');
 
     await waitFor(() => {
       expect(screen.getByText('ئەڭ يېڭى جاۋاب بېرىلگەن سوئاللار')).toBeInTheDocument();
       expect(screen.getByText('ئەڭ يېڭى سوئال 1')).toBeInTheDocument();
+    });
+  });
+
+  it('refetches and hides stale Uyghur questions when switching to English with no featured EN questions', async () => {
+    (PersistenceService.getFeaturedQuestions as any)
+      .mockResolvedValueOnce([{ id: 1, question: 'ئەڭ يېڭى سوئال 1' }])
+      .mockResolvedValueOnce([]);
+
+    const { rerender } = render(<QuestionRotator />);
+    await screen.findByText('ئەڭ يېڭى سوئال 1');
+
+    mockLanguage = 'en';
+    rerender(<QuestionRotator />);
+
+    await waitFor(() => {
+      expect(PersistenceService.getFeaturedQuestions).toHaveBeenCalledWith(20, 'en');
+      expect(screen.queryByText('ئەڭ يېڭى سوئال 1')).not.toBeInTheDocument();
     });
   });
 

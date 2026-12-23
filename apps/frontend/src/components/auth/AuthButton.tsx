@@ -76,7 +76,7 @@ export function TwitterLoginButton({ className = '' }: LoginButtonProps) {
 
 export function OAuthButtonGroup({ className = '', align = 'down', side = 'left', inline = false }: { className?: string; align?: 'up' | 'down'; side?: 'left' | 'right' | 'center'; inline?: boolean }) {
   const { loginWithGoogle, loginWithFacebook, isLoading } = useAuth();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -133,7 +133,7 @@ export function OAuthButtonGroup({ className = '', align = 'down', side = 'left'
       </button>
 
       {isOpen && (
-        <div className={`${inline ? 'mt-2 w-full' : `absolute ${align === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'} ${side === 'right' ? 'right-0' : side === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0'} min-w-max z-50`} bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-[#0369a1]/20 dark:border-slate-800 rounded-2xl shadow-[0_16px_64px_rgba(3,105,161,0.15)] dark:shadow-black/35 overflow-hidden animate-fade-in`}>
+        <div className={`${inline ? 'mt-2 w-full' : `absolute ${align === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'} ${side === 'right' ? 'start-0' : side === 'center' ? 'left-1/2 -translate-x-1/2' : 'end-0'} min-w-max z-50`} bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-[#0369a1]/20 dark:border-slate-800 rounded-2xl shadow-[0_16px_64px_rgba(3,105,161,0.15)] dark:shadow-black/35 overflow-hidden animate-fade-in`}>
           {loginOptions.map((option, index) => (
             <button
               key={option.name}
@@ -150,8 +150,8 @@ export function OAuthButtonGroup({ className = '', align = 'down', side = 'left'
               }}
             >
               {option.icon}
-              <span className="uyghur-text flex-1 text-right whitespace-nowrap">
-                {option.name} {t('auth.loginWithGoogle').split(' ')[0] !== 'Login' ? 'بىلەن كىرىش' : `with ${option.name}`}
+              <span className="flex-1 text-start whitespace-nowrap">
+                {language === 'ug' ? `${option.name} بىلەن كىرىش` : `Sign in with ${option.name}`}
               </span>
               <ChevronDown size={14} className="opacity-0 group-hover:opacity-100 -rotate-90 transition-all" style={{ color: option.color }} strokeWidth={3} />
             </button>
@@ -166,7 +166,7 @@ export function OAuthButtonGroup({ className = '', align = 'down', side = 'left'
 export function UserMenu({ onLogout, side = 'left', inline = false }: { onLogout?: () => void; side?: 'left' | 'right'; inline?: boolean }) {
   const { user, logout, isLoading } = useAuth();
   const { setView, setActiveTab } = useAppContext();
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -208,7 +208,7 @@ export function UserMenu({ onLogout, side = 'left', inline = false }: { onLogout
   const menuContent = (
     <>
       {/* User Header */}
-      <div className="p-4 mb-2 bg-gradient-to-br from-[#0369a1]/5 to-[#0284c7]/5 dark:from-[#38bdf8]/10 dark:to-[#38bdf8]/5 rounded-[24px] flex items-center gap-4 text-right" dir="rtl">
+      <div className="p-4 mb-2 bg-gradient-to-br from-[#0369a1]/5 to-[#0284c7]/5 dark:from-[#38bdf8]/10 dark:to-[#38bdf8]/5 rounded-[24px] flex items-center gap-4 text-start" dir={dir}>
         <div className="relative flex-shrink-0">
           <div className="w-14 h-14 rounded-[20px] shadow-xl overflow-hidden border-4 border-white dark:border-slate-800 bg-white dark:bg-slate-800">
             <UserAvatar
@@ -238,13 +238,13 @@ export function UserMenu({ onLogout, side = 'left', inline = false }: { onLogout
             setActiveTab('bookmarks');
           }}
           className="w-full flex items-center justify-between px-4 py-3 text-[#1a1a1a] dark:text-slate-200 hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/10 rounded-2xl transition-all font-normal text-sm active:scale-95 group"
-          dir="rtl"
+          dir={dir}
         >
           <div className="flex items-center gap-3">
             <div className="p-2 bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] rounded-xl group-hover:bg-[#0369a1] dark:group-hover:bg-[#38bdf8] group-hover:text-white dark:group-hover:text-slate-950 transition-all shadow-sm">
               <BookMarked size={16} strokeWidth={2.5} />
             </div>
-            <span className="group-hover:text-[#0369a1] dark:group-hover:text-[#38bdf8] transition-colors uyghur-text">{t('nav.bookmarks')}</span>
+            <span className="group-hover:text-[#0369a1] dark:group-hover:text-[#38bdf8] transition-colors">{t('nav.bookmarks')}</span>
           </div>
         </button>
         <button
@@ -255,13 +255,13 @@ export function UserMenu({ onLogout, side = 'left', inline = false }: { onLogout
           }}
           disabled={isLoading}
           className="w-full flex items-center justify-between px-4 py-3 text-[#1a1a1a] dark:text-slate-200 hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/10 rounded-2xl transition-all font-normal text-sm active:scale-95 group"
-          dir="rtl"
+          dir={dir}
         >
           <div className="flex items-center gap-3">
             <div className="p-2 bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] rounded-xl group-hover:bg-[#0369a1] dark:group-hover:bg-[#38bdf8] group-hover:text-white dark:group-hover:text-slate-950 transition-all shadow-sm">
               <LogOut size={16} strokeWidth={2.5} />
             </div>
-            <span className="group-hover:text-[#0369a1] dark:group-hover:text-[#38bdf8] transition-colors uppercase font-normal uyghur-text">{t('auth.logout')}</span>
+            <span className="group-hover:text-[#0369a1] dark:group-hover:text-[#38bdf8] transition-colors uppercase font-normal">{t('auth.logout')}</span>
           </div>
           <ChevronDown size={14} className="opacity-0 group-hover:opacity-100 -rotate-90 transition-all text-[#0369a1]/30 dark:text-[#38bdf8]/50" strokeWidth={3} />
         </button>
@@ -278,7 +278,7 @@ export function UserMenu({ onLogout, side = 'left', inline = false }: { onLogout
   }
 
   return (
-    <div ref={menuRef} className="relative z-[1001]" dir="rtl">
+    <div ref={menuRef} className="relative z-[1001]" dir={dir}>
       <button
         onClick={() => setIsOpen(!isOpen)}
         className={`p-0.5 md:p-1 bg-white/75 dark:bg-slate-900/75 backdrop-blur-md border border-[#0369a1]/10 dark:border-[#38bdf8]/20 rounded-xl md:rounded-2xl transition-all hover:bg-white dark:hover:bg-slate-800 hover:shadow-xl hover:shadow-[#0369a1]/10 dark:hover:shadow-[#38bdf8]/10 group ${isOpen ? 'ring-4 ring-[#0369a1]/5 dark:ring-[#38bdf8]/5 border-[#0369a1]/30 dark:border-[#38bdf8]/40' : ''}`}
@@ -299,7 +299,7 @@ export function UserMenu({ onLogout, side = 'left', inline = false }: { onLogout
       </button>
 
       {isOpen && (
-        <div className={`absolute top-full ${side === 'right' ? 'right-0' : 'left-0'} mt-4 w-72 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-[#0369a1]/20 dark:border-slate-800 rounded-[32px] shadow-[0_32px_128px_rgba(3,105,161,0.1)] dark:shadow-black/50 overflow-hidden animate-fade-in p-2`}>
+        <div className={`absolute top-full ${side === 'right' ? 'start-0' : 'end-0'} mt-4 w-72 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-[#0369a1]/20 dark:border-slate-800 rounded-[32px] shadow-[0_32px_128px_rgba(3,105,161,0.1)] dark:shadow-black/50 overflow-hidden animate-fade-in p-2`}>
           {menuContent}
         </div>
       )}

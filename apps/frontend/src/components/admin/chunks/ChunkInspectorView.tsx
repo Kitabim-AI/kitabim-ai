@@ -162,7 +162,8 @@ function formatSectionSourceBadge(
 }
 
 export const ChunkInspectorView: React.FC = () => {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const {
     selectedBook,
     currentPage,
@@ -438,8 +439,8 @@ export const ChunkInspectorView: React.FC = () => {
   return (
     <div
       className="w-full max-w-[1540px] mx-auto px-3 sm:px-4 md:px-0 pb-8 space-y-4"
-      dir="rtl"
-      lang="ug"
+      dir={effectiveDir}
+      lang={language}
     >
       <style>{`
         .chunk-inspector-grid {

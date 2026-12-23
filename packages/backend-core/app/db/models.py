@@ -851,6 +851,11 @@ class RAGEvaluation(Base):
     # True when this question opened a new conversation (history was empty)
     is_first_turn: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
+    # Response / UI language ('ug' | 'en') used to isolate caches and featured questions
+    language: Mapped[str] = mapped_column(
+        String(8), default="ug", server_default="ug", nullable=False, index=True
+    )
+
     # Admin-curated flag: show this question in the home-page rotator
     show_on_homepage: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False

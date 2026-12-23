@@ -23,6 +23,7 @@ class ChatRequestDTO:
     is_staff: bool = False
     from_sample_question: bool = False
     sample_eval_id: Optional[int] = None
+    response_lang: str = "ug"
 
 
 @dataclass

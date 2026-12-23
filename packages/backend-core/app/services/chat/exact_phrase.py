@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from app.core.i18n import t
+from app.core.i18n import I18n, t
 from app.core.providers import get_vector_store
 from app.services.rag.phrase_intent import PhraseIntent
 from app.services.rag.retrieval import exact_phrase_chunk_search
@@ -114,22 +114,47 @@ def format_page_hits(hits: List[dict]) -> List[dict]:
     ]
 
 
-def summarize_page_hits_as_text(hits: List[dict], phrase: str) -> str:
+def summarize_page_hits_as_text(
+    hits: List[dict], phrase: str, lang: Optional[str] = None
+) -> str:
     """Plain-text fallback used for conversation persistence — the SSE
     `page_hits` event carries the structured version for live rendering."""
     if not hits:
-        return t("rag.exact_phrase_no_matches", phrase=phrase)
+        return (
+            I18n.t("rag.exact_phrase_no_matches", lang=lang, phrase=phrase)
+            if lang
+            else t("rag.exact_phrase_no_matches", phrase=phrase)
+        )
 
-    lines = [t("rag.exact_phrase_page_hits_header", count=len(hits))]
+    lines = [
+        I18n.t("rag.exact_phrase_page_hits_header", lang=lang, count=len(hits))
+        if lang
+        else t("rag.exact_phrase_page_hits_header", count=len(hits))
+    ]
     for h in hits:
         title = h.get("title") or "Unknown"
         page = h.get("page_number")
         if page is not None:
-            lines.append(
-                f"- {t('rag.exact_phrase_page_hit_line', title=title, page=page)}"
+            line = (
+                I18n.t(
+                    "rag.exact_phrase_page_hit_line",
+                    lang=lang,
+                    title=title,
+                    page=page,
+                )
+                if lang
+                else t("rag.exact_phrase_page_hit_line", title=title, page=page)
             )
+            lines.append(f"- {line}")
         else:
-            lines.append(
-                f"- {t('rag.exact_phrase_page_hit_line_no_page', title=title)}"
+            line = (
+                I18n.t(
+                    "rag.exact_phrase_page_hit_line_no_page",
+                    lang=lang,
+                    title=title,
+                )
+                if lang
+                else t("rag.exact_phrase_page_hit_line_no_page", title=title)
             )
+            lines.append(f"- {line}")
     return "\n".join(lines)

@@ -183,6 +183,20 @@
       "unknown": "\"{{word}}\" ئىملا لۇغىتىدىن تېپىلمىدى.",
       "suggestions": "ئوخشىشىپ كېتىدىغان ئىملا تەكلىپلىرى"
     },
+    "dictionaryMenu": {
+      "title": "لۇغەت تۈرىنى تاللاڭ",
+      "selectLabel": "لۇغەت مەنبەسى",
+      "labels": {
+        "dictionary": "ئىزاھلىق لۇغەت"
+      },
+      "descriptions": {
+        "dictionary": "سۆز ۋە ئىزاھلار",
+        "names": "ئۇيغۇر كىشى ئىسىملىرى",
+        "synonyms": "ئوخشاش مەنىلىك سۆزلەر",
+        "spell-check": "ئىملا توغرىلىقىنى تەكشۈرۈش",
+        "en-ug": "ئىككى تىللىق تەرجىمە (LTR)"
+      }
+    },
     "backspaceKey": "ئۆچۈرۈش"
   },
   "library": {
@@ -353,7 +367,13 @@
     "donate": "ئىئانە قىلىڭ",
     "donateTooltip": "كىتابىم سىستېمىسىنى داۋاملىق ھەقسىز تەمىنلەشكە ياردەم بېرىڭ",
     "costTooltip": "سۈنئىي ئەقىل مودېلىنىڭ مۇشۇ جاۋابقا سەرپ قىلغان تەننەرقى",
-    "costBreakdownTooltip": "سۆھبەت: {chatCost} + ئاۋاز: {ttsCost}",
+    "costBreakdownTooltip": "سۆھبەت: {{chatCost}} + ئاۋاز: {{ttsCost}}",
+    "likeAnswer": "جاۋاب ياقتى",
+    "dislikeAnswer": "جاۋاب ياقمىدى",
+    "errorFallback": "كەچۈرۈڭ، جاۋاب بېرەلمىدىم.",
+    "conversationFallback": "سۆھبەت",
+    "volumeLabel": "{{volume}}-توم",
+    "pageShortLabel": "{{page}}-بەت",
     "tts": {
       "listen": "جاۋابنى ئاڭلاش",
       "play": "قويۇش",

@@ -99,7 +99,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
   initialQuery,
   isModal = false,
 }) => {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { theme } = useTheme();
   const isThemeDark = theme === 'dark';
   const isAdmin = useIsAdmin();
@@ -898,7 +899,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   // Details Panel Content Renderer (Supports standard light and fullscreen dark themes)
   const renderDetailsPanelContent = (isDark: boolean) => {
     return selectedNode ? (
-      <div className="h-full flex flex-col min-h-0 text-right animate-fade-in">
+      <div className="h-full flex flex-col min-h-0 text-start animate-fade-in">
         <div className={`flex items-center justify-start border-b pb-3 mb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
           <button
             onClick={() => setSelectedNode(null)}
@@ -1104,7 +1105,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   // awaiting an admin decision (design v2 §4.1/§5).
   const renderReviewsPanelContent = (isDark: boolean) => {
     return (
-      <div className="h-full flex flex-col min-h-0 text-right animate-fade-in">
+      <div className="h-full flex flex-col min-h-0 text-start animate-fade-in">
         <div className={`flex items-center justify-start border-b pb-3 mb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
           <button
             onClick={fetchReviews}
@@ -1139,7 +1140,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                     </span>
                     <span className="text-[10px] text-slate-400">#{review.id}</span>
                   </div>
-                  <div className={`text-xs font-semibold text-right flex items-center justify-end gap-1.5 flex-wrap ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                  <div className={`text-xs font-semibold text-start flex items-center justify-start gap-1.5 flex-wrap ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     <button
                       type="button"
                       onClick={() => navigateToEntity(review.entityAId, review.entityAName || review.evidence?.entity_a_name)}
@@ -1194,7 +1195,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   };
 
   return (
-    <div className="flex-grow flex flex-col lg:h-full lg:overflow-hidden px-4 md:px-0" dir="rtl">
+    <div className="flex-grow flex flex-col lg:h-full lg:overflow-hidden px-4 md:px-0" dir={effectiveDir} lang={language}>
       {/* Header Panel (Hidden in full screen or modal mode to maximize canvas space) */}
       {!isFullScreen && !isModal && (
         <div className="pb-6 sm:pb-8 border-b border-[#0369a1]/10 dark:border-[#38bdf8]/10 relative mb-6 sm:mb-8">
@@ -1224,7 +1225,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
         <div className="lg:hidden mb-4">
           <form onSubmit={handleSearchSubmit} className="flex gap-3 w-full items-center">
             <div className="relative flex-grow group">
-              <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors">
+              <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors">
                 <Search size={18} strokeWidth={3} />
               </div>
               <input
@@ -1232,7 +1233,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 placeholder={t('graph.searchPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pr-12 pl-12 py-2.5 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-[#1a1a1a] dark:text-slate-100 transition-all uyghur-text shadow-sm text-base text-right font-normal"
+                dir={effectiveDir}
+                className={`w-full ps-10 ${searchQuery ? 'pe-10' : 'pe-4'} py-2.5 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-[#1a1a1a] dark:text-slate-100 transition-all uyghur-text shadow-sm text-base text-start font-normal`}
               />
               {searchQuery && (
                 <button
@@ -1243,7 +1245,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                     setActiveTab('filters');
                     fetchGraphData('', true);
                   }}
-                  className="absolute inset-y-0 left-4 flex items-center text-[#94a3b8] hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors active:scale-95"
+                  className="absolute inset-y-0 end-3.5 flex items-center text-[#94a3b8] hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors active:scale-95"
                 >
                   <X size={16} strokeWidth={3} />
                 </button>
@@ -1268,7 +1270,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
             {/* Search filter form (Desktop view - rendered above nodePanel) */}
             <form onSubmit={handleSearchSubmit} className="flex gap-3 w-full items-center">
               <div className="relative flex-grow group">
-                <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors">
+                <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors">
                   <Search size={18} strokeWidth={3} />
                 </div>
                 <input
@@ -1276,7 +1278,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
                   placeholder={t('graph.searchPlaceholder')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pr-12 pl-12 py-2.5 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-[#1a1a1a] dark:text-slate-100 transition-all uyghur-text shadow-sm text-base text-right font-normal"
+                  dir={effectiveDir}
+                  className={`w-full ps-10 ${searchQuery ? 'pe-10' : 'pe-4'} py-2.5 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-[#1a1a1a] dark:text-slate-100 transition-all uyghur-text shadow-sm text-sm text-start font-normal`}
                 />
                 {searchQuery && (
                   <button
@@ -1287,7 +1290,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                       setActiveTab('filters');
                       fetchGraphData('', true);
                     }}
-                    className="absolute inset-y-0 left-4 flex items-center text-[#94a3b8] hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors active:scale-95"
+                    className="absolute inset-y-0 end-3.5 flex items-center text-[#94a3b8] hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors active:scale-95"
                   >
                     <X size={16} strokeWidth={3} />
                   </button>
@@ -1472,12 +1475,12 @@ export const GraphView: React.FC<GraphViewProps> = ({
             />
           )}
 
-          {/* Floating Search Bar (Only shown in full screen mode, positioned top-right for RTL balance) */}
+          {/* Floating Search Bar (Only shown in full screen mode) */}
           {isFullScreen && (
-            <div className="absolute top-4 right-4 z-[170] w-72 md:w-80 max-h-[calc(100vh-15rem)] flex flex-col min-h-0 shadow-2xl animate-fade-in">
+            <div className="absolute top-4 start-4 z-[170] w-72 md:w-80 max-h-[calc(100vh-15rem)] flex flex-col min-h-0 shadow-2xl animate-fade-in">
               <form onSubmit={handleSearchSubmit} className="flex gap-3 bg-slate-900/90 border-2 border-slate-700/60 p-2 rounded-2xl backdrop-blur-md items-center shrink-0">
                 <div className="relative flex-grow group">
-                  <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-slate-400">
+                  <div className="absolute inset-y-0 start-3.5 flex items-center pointer-events-none text-slate-400">
                     <Search size={18} strokeWidth={3} />
                   </div>
                   <input
@@ -1485,7 +1488,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
                     placeholder={t('graph.searchPlaceholder')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pr-12 pl-12 py-2 border-2 border-slate-800 rounded-2xl bg-slate-950 text-slate-100 placeholder-slate-500 focus:border-[#0284c7] focus:outline-none text-sm text-right font-normal shadow-inner transition-all"
+                    dir={effectiveDir}
+                    className={`w-full ps-10 ${searchQuery ? 'pe-10' : 'pe-4'} py-2 border-2 border-slate-800 rounded-2xl bg-slate-950 text-slate-100 placeholder-slate-500 focus:border-[#0284c7] focus:outline-none text-sm text-start font-normal shadow-inner transition-all`}
                   />
                   {searchQuery && (
                     <button
@@ -1496,7 +1500,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                         setActiveTab('filters');
                         fetchGraphData('', true);
                       }}
-                      className="absolute inset-y-0 left-4 flex items-center text-slate-500 hover:text-slate-300 transition-colors active:scale-95"
+                      className="absolute inset-y-0 end-3.5 flex items-center text-slate-500 hover:text-slate-300 transition-colors active:scale-95"
                     >
                       <X size={16} strokeWidth={3} />
                     </button>
@@ -1513,9 +1517,9 @@ export const GraphView: React.FC<GraphViewProps> = ({
             </div>
           )}
 
-          {/* Floating Details / Connections Panel (Only shown in full screen mode, positioned top-left for RTL balance) */}
+          {/* Floating Details / Connections Panel (Only shown in full screen mode) */}
           {isFullScreen && (
-            <div className="hidden md:flex absolute top-4 left-4 z-[170] w-80 md:w-96 max-h-[calc(100vh-8rem)] flex-col shadow-2xl animate-fade-in">
+            <div className="hidden md:flex absolute top-4 end-4 z-[170] w-80 md:w-96 max-h-[calc(100vh-8rem)] flex-col shadow-2xl animate-fade-in">
               <div className="flex-grow border border-slate-700/60 bg-slate-900/95 backdrop-blur-md rounded-2xl p-6 flex flex-col min-h-0 text-slate-100">
                 {renderDetailsPanelContent(true)}
               </div>
@@ -1523,7 +1527,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           )}
 
           {/* Zoom, Reset & Fullscreen Floating Controls */}
-          <div className="absolute left-4 bottom-4 flex flex-row gap-2 z-[170]">
+          <div className="absolute end-4 bottom-4 flex flex-row gap-2 z-[170]">
             <button
               onClick={zoomIn}
               className="p-2.5 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 rounded-xl text-slate-300 shadow hover:text-white transition-all active:scale-90"
@@ -1559,7 +1563,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           </div>
 
           {/* Graph Legend Panel */}
-          <div className="absolute right-4 bottom-4 bg-slate-900/90 border border-slate-700/60 rounded-2xl p-3 text-xs font-normal text-slate-300 flex flex-col gap-2 shadow-2xl z-[170] select-none max-w-[200px]">
+          <div className="absolute start-4 bottom-4 bg-slate-900/90 border border-slate-700/60 rounded-2xl p-3 text-xs font-normal text-slate-300 flex flex-col gap-2 shadow-2xl z-[170] select-none max-w-[200px]">
             <div
               onClick={() => setShowLegend(!showLegend)}
               className="flex items-center justify-between gap-4 cursor-pointer hover:text-white transition-colors"
@@ -1620,7 +1624,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
           />
 
           {/* Bottom Sheet */}
-          <div className="relative w-full max-h-[70vh] bg-white dark:bg-slate-900 rounded-t-[32px] px-6 pb-6 pt-4 flex flex-col min-h-0 shadow-[0_-12px_48px_rgba(0,0,0,0.15)] dark:shadow-[0_-12px_48px_rgba(0,0,0,0.4)] border-t border-[#0369a1]/10 dark:border-slate-800 animate-slide-up" dir="rtl">
+          <div className="relative w-full max-h-[70vh] bg-white dark:bg-slate-900 rounded-t-[32px] px-6 pb-6 pt-4 flex flex-col min-h-0 shadow-[0_-12px_48px_rgba(0,0,0,0.15)] dark:shadow-[0_-12px_48px_rgba(0,0,0,0.4)] border-t border-[#0369a1]/10 dark:border-slate-800 animate-slide-up" dir={effectiveDir}>
             {/* Grab handle */}
             <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full mx-auto mb-4 shrink-0" />
 
@@ -1709,7 +1713,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
       {isRenameModalOpen && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[210] flex items-center justify-center p-4 animate-fade-in">
-          <div className={`flex flex-col gap-4 bg-slate-900/95 backdrop-blur-xl border border-sky-400/30 rounded-2xl p-5 shadow-lg max-w-sm w-full text-right`}>
+          <div className={`flex flex-col gap-4 bg-slate-900/95 backdrop-blur-xl border border-sky-400/30 rounded-2xl p-5 shadow-lg max-w-sm w-full text-start`}>
             <div className="flex justify-between items-center border-b border-slate-800 pb-2.5">
               <button
                 type="button"
@@ -1729,7 +1733,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 type="text"
                 value={renameValue}
                 onChange={(e) => setRenameValue(e.target.value)}
-                dir="rtl"
+                dir="auto"
                 className="w-full text-sm rounded-xl px-3 py-2 border border-slate-700 bg-slate-950 text-slate-100 focus:outline-none focus:border-sky-500 transition-all font-medium"
                 placeholder={selectedNode?.label}
               />
@@ -1762,7 +1766,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
       {splitTarget && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[210] flex items-center justify-center p-4 animate-fade-in">
-          <div className="flex flex-col gap-4 bg-slate-900/95 backdrop-blur-xl border border-amber-400/30 rounded-2xl p-5 shadow-lg max-w-sm w-full text-right">
+          <div className="flex flex-col gap-4 bg-slate-900/95 backdrop-blur-xl border border-amber-400/30 rounded-2xl p-5 shadow-lg max-w-sm w-full text-start">
             <div className="flex justify-between items-center border-b border-slate-800 pb-2.5">
               <button
                 type="button"
@@ -1800,7 +1804,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
       )}
 
       {activeChunkRef && createPortal(
-        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 sm:p-6" dir="rtl">
+        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 sm:p-6" dir={effectiveDir}>
           <div
             className="absolute inset-0 bg-slate-950/60 backdrop-blur-md animate-fade-in"
             onClick={() => setActiveChunkRef(null)}

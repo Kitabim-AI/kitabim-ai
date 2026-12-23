@@ -25,7 +25,7 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
   isGraph = false,
   graphQuery,
 }) => {
-  const { t } = useI18n();
+  const { t, dir, language } = useI18n();
   const isGraphMode = isGraph || bookId === 'graph' || bookId === 'knowledge_graph';
   const isSummaryMode = !isGraphMode && pageNumbers.length === 0;
   const [currentPageNum, setCurrentPageNum] = useState<number>(pageNumbers[0] ?? 1);
@@ -137,7 +137,7 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
   const isContentLoading = loading || pageLoading;
 
   const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir="rtl" lang="ug">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir={dir} lang={language}>
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl animate-fade-in transition-all duration-500"
@@ -158,7 +158,7 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
               )}
             </div>
             <div className="min-w-0 flex flex-col justify-center">
-              <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-right">
+              <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-start">
                 {loading ? t('common.loading') : isGraphMode ? (
                   <>
                     <span className="truncate">{t('graph.title')}</span>

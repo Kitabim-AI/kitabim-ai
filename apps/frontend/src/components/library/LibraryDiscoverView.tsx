@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getCategoryLabel } from '../../constants/categories';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
@@ -1545,12 +1546,14 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
       )}
 
       {/* 7. TOP CATEGORY SWIMLANES */}
-      {showcase.categoryRows.map((row) => (
+      {showcase.categoryRows.map((row) => {
+        const displayCategory = getCategoryLabel(row.category, language);
+        return (
         <LibraryShelfCarousel
           key={row.category}
-          title={row.category}
+          title={displayCategory}
           subtitle={t('library.showcase.categoryRowSub', {
-            category: row.category,
+            category: displayCategory,
             count: row.totalCount,
           })}
           itemCount={row.books.length}
@@ -1560,7 +1563,8 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
             renderStandardCard(book, idx, row.books.length)
           )}
         </LibraryShelfCarousel>
-      ))}
+        );
+      })}
 
       {/* 8. SHORT WEEKEND READS (<= 200 PAGES) */}
       {showcase.quickReads.length > 0 && (

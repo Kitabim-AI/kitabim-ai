@@ -154,7 +154,9 @@ export const AdminView: React.FC = () => {
     selectedCategory,
     setSelectedCategory
   } = useAppContext();
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isRtl = effectiveDir === 'rtl';
 
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [menuAnchorRect, setMenuAnchorRect] = useState<DOMRect | null>(null);
@@ -314,13 +316,13 @@ export const AdminView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8 animate-fade-in" lang="ug">
+    <div className="space-y-8 animate-fade-in" lang={language}>
 
 
       {/* Search and Filters Bar */}
       <div className="flex flex-col-reverse md:flex-row gap-3 md:gap-4">
         <div className="relative flex-1 lg:flex-none lg:w-[30%] group">
-          <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors">
+          <div className="absolute inset-y-0 start-4 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors">
             {(isInitialLoading || isLoadingMore) && localSearch ? (
               <RefreshCw size={18} strokeWidth={3} className="animate-spin" />
             ) : (
@@ -333,19 +335,20 @@ export const AdminView: React.FC = () => {
             onChange={(e) => setLocalSearch(e.target.value)}
             ref={inputRef}
             placeholder={t('admin.searchPlaceholder')}
-            className="w-full pr-12 pl-12 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] transition-all uyghur-text text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-sm text-base"
+            dir={effectiveDir}
+            className="w-full ps-12 pe-12 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] transition-all uyghur-text text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-sm text-base"
           />
           {localSearch && (
             <button
               onClick={() => { setLocalSearch(''); setSearchQuery(''); }}
-              className="absolute inset-y-0 left-4 flex items-center text-[#94a3b8] hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors active:scale-95"
+              className="absolute inset-y-0 end-4 flex items-center text-[#94a3b8] hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors active:scale-95"
             >
               <X size={16} strokeWidth={3} />
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[12px] md:text-[14px] font-normal text-[#0369a1] dark:text-[#38bdf8] bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-3 md:px-4 py-2 md:py-2.5 rounded-full border border-[#0369a1]/20 dark:border-[#38bdf8]/20 shadow-sm whitespace-nowrap self-end md:self-auto md:mr-auto">
+        <div className="flex items-center gap-2 text-[12px] md:text-[14px] font-normal text-[#0369a1] dark:text-[#38bdf8] bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-3 md:px-4 py-2 md:py-2.5 rounded-full border border-[#0369a1]/20 dark:border-[#38bdf8]/20 shadow-sm whitespace-nowrap self-end md:self-auto md:ms-auto">
           <TableOfContents size={12} className="md:w-[14px] md:h-[14px]" />
           {t('chat.libraryBookCount', { count: totalBooks })}
         </div>
@@ -371,15 +374,15 @@ export const AdminView: React.FC = () => {
       {!bookActions.isCheckingGlobal && books.length > 0 && (
         <div className="glass-panel dark:bg-slate-900/60 overflow-hidden rounded-[16px] md:rounded-[24px] p-0 shadow-xl border border-[#0369a1]/10 dark:border-slate-800">
           <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-right lg:min-w-[900px]" dir="rtl">
+            <table className="w-full text-start lg:min-w-[900px]" dir={effectiveDir}>
               <thead>
                 <tr className="bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 border-b border-[#0369a1]/10 dark:border-slate-800 text-[12px] md:text-[14px] lg:text-[16px] font-normal text-[#0369a1] dark:text-[#38bdf8] uppercase">
-                  <th className="px-3 md:px-6 py-3 md:py-5 text-right font-normal">{t('admin.table.bookName')}</th>
-                  <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 w-20 md:w-28 text-right font-normal">{t('book.volumeLabel') || t('admin.table.pageCount')}</th>
-                  <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 w-40 md:w-52 text-right font-normal">{t('admin.table.author')}</th>
-                  <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 w-40 md:w-52 text-right font-normal">{t('admin.table.category')}</th>
-                  <th className="hidden md:table-cell px-3 md:px-6 py-3 md:py-5 text-right font-normal">{t('admin.table.progress')}</th>
-                  <th className="px-3 md:px-6 py-3 md:py-5 text-left font-normal">{t('admin.table.actions')}</th>
+                  <th className="px-3 md:px-6 py-3 md:py-5 text-start font-normal">{t('admin.table.bookName')}</th>
+                  <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 w-20 md:w-28 text-start font-normal">{t('book.volumeLabel') || t('admin.table.pageCount')}</th>
+                  <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 w-40 md:w-52 text-start font-normal">{t('admin.table.author')}</th>
+                  <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 w-40 md:w-52 text-start font-normal">{t('admin.table.category')}</th>
+                  <th className="hidden md:table-cell px-3 md:px-6 py-3 md:py-5 text-start font-normal">{t('admin.table.progress')}</th>
+                  <th className="px-3 md:px-6 py-3 md:py-5 text-end font-normal">{t('admin.table.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#75C5F0]/5 dark:divide-slate-800/30">
@@ -420,18 +423,18 @@ export const AdminView: React.FC = () => {
                                 if (!isBookReadable(book) && !isEditing) return;
                                 bookActions.openReader(book);
                               }}
-                              className={`text-right group/title transition-all duration-300 block ${isBookReadable(book) && !isEditing ? 'cursor-pointer hover:translate-x-[-4px]' : 'cursor-default'}`}
+                              className={`text-start group/title transition-all duration-300 block ${isBookReadable(book) && !isEditing ? (isRtl ? 'cursor-pointer hover:translate-x-[-4px]' : 'cursor-pointer hover:translate-x-[4px]') : 'cursor-default'}`}
                               disabled={!isBookReadable(book) || isEditing}
                             >
                               <span className={`font-black text-[14px] md:text-[16px] lg:text-[18px] transition-colors block ${isBookReadable(book) && !isEditing ? 'text-[#1a1a1a] dark:text-slate-100 group-hover/title:text-[#0369a1] dark:group-hover/title:text-[#38bdf8]' : 'text-slate-400'}`}>
-                                {book.title}
+                                <bdi dir="auto">{book.title}</bdi>
                                 {book.volume !== null && (
-                                  <span className="lg:hidden text-[#0369a1] dark:text-[#38bdf8] mr-2">
+                                  <span className="lg:hidden text-[#0369a1] dark:text-[#38bdf8] ms-2">
                                     {' '}{t('book.volume', { volume: book.volume })}
                                   </span>
                                 )}
                               </span>
-                              <div className="text-[10px] md:text-[12px] font-bold text-slate-450 mt-0.5">{t('book.pagesCount', { count: book.totalPages || 0 })}</div>
+                              <div className="text-[10px] md:text-[12px] font-bold text-slate-450 mt-0.5" dir={effectiveDir}>{t('book.pagesCount', { count: book.totalPages || 0 })}</div>
                               
                               {/* Mobile Pipeline Progress */}
                               <div className="flex md:hidden items-center gap-1.5 mt-2">
@@ -484,7 +487,7 @@ export const AdminView: React.FC = () => {
                           />
                         ) : (
                           <div className="p-1 md:p-2 text-[14px] md:text-[16px] font-normal text-[#1a1a1a] dark:text-slate-100">
-                            {book.author || <User size={12} className="text-slate-200 dark:text-slate-700 md:w-[14px] md:h-[14px]" />}
+                            {book.author ? <bdi dir="auto">{book.author}</bdi> : <User size={12} className="text-slate-200 dark:text-slate-700 md:w-[14px] md:h-[14px]" />}
                           </div>
                         )}
                       </td>
@@ -571,7 +574,7 @@ export const AdminView: React.FC = () => {
                                             <span>
                                               {getStat(stats.pipeline_stats, key)}/{stats.total_pages}
                                               {getStat(stats.pipeline_stats, `${key}_failed`) > 0 && (
-                                                <span className="text-red-400 ml-1">
+                                                <span className="text-red-400 ms-1">
                                                   ({getStat(stats.pipeline_stats, `${key}_failed`)} {t('common.error')})
                                                 </span>
                                               )}
@@ -587,7 +590,7 @@ export const AdminView: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className={`px-3 md:px-6 py-4 md:py-6 text-left ${isEditing ? 'align-top' : ''}`}>
+                      <td className={`px-3 md:px-6 py-4 md:py-6 text-end ${isEditing ? 'align-top' : ''}`}>
                         <div className="flex items-center justify-end gap-1 md:gap-2">
                           {isEditing ? (
                             <div className="flex items-center gap-2">

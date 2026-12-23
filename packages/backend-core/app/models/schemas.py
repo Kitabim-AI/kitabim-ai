@@ -315,11 +315,11 @@ class ChatRequest(BaseModel):
         if len(v) > 500:
             raise ValueError("Question is too long (maximum 500 characters)")
 
-        # 2. Enforce Uyghur/Arabic script check
+        # 2. Allow Uyghur (Arabic script) or English/Latin questions; reject blank/non-letter input
         import re
 
-        if not re.search(r"[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]", v):
-            raise ValueError("Question must be in Uyghur (Arabic script)")
+        if not re.search(r"[A-Za-z\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]", v):
+            raise ValueError("Question must be in Uyghur or English")
 
         return v
 
@@ -404,6 +404,7 @@ class RagQuestionAdmin(BaseModel):
     user_display_name: Optional[str] = None
     is_first_turn: bool
     show_on_homepage: bool
+    language: Optional[str] = "ug"
     user_feedback: Optional[str] = None
     ts: datetime
     eval_status: str

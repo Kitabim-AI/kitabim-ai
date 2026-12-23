@@ -4,6 +4,7 @@ import { DEFAULT_SEARCH_TAB, SearchTabKey } from '../components/library/searchTa
 import { useBookActions } from '../hooks/useBookActions';
 import { useBooks } from '../hooks/useBooks';
 import { useChat } from '../hooks/useChat';
+import { getLocaleFromPath, stripLocalePrefix, withLocalePrefix } from '../i18n/localePath';
 import { PersistenceService } from '../services/persistenceService';
 
 type AppView = 'home' | 'library' | 'admin' | 'reader' | 'chunk-inspector' | 'global-chat' | 'join-us' | 'spell-check' | 'graph' | 'dictionary' | 'quran';
@@ -83,7 +84,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     pageNumber?: number,
     quote?: string,
   } => {
-    const parts = path.toLowerCase().split('/').filter(Boolean);
+    const parts = stripLocalePrefix(path).toLowerCase().split('/').filter(Boolean);
     const viewPortion = parts[0] || 'home';
 
     let view: AppView = 'home';
@@ -133,15 +134,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [inspectorOriginView, setInspectorOriginView] = useState<'reader' | 'admin'>('reader');
 
   const getPathFromView = (v: string, t?: string) => {
-    if (v === 'home') return '/';
-    if (v === 'global-chat') return '/chat';
-    if (v === 'admin') {
-      return t && t !== 'books' && ADMIN_TABS.includes(t as any) ? `/admin/${t}` : '/admin';
+    let base: string;
+    if (v === 'home') base = '/';
+    else if (v === 'global-chat') base = '/chat';
+    else if (v === 'admin') {
+      base = t && t !== 'books' && ADMIN_TABS.includes(t as any) ? `/admin/${t}` : '/admin';
+    } else if (v === 'library') {
+      base = t && t !== 'discover' && LIBRARY_TABS.includes(t as any) ? `/library/${t}` : '/library';
+    } else {
+      base = `/${v}`;
     }
-    if (v === 'library') {
-      return t && t !== 'discover' && LIBRARY_TABS.includes(t as any) ? `/library/${t}` : '/library';
-    }
-    return `/${v}`;
+    const activeLang = getLocaleFromPath(window.location.pathname) === 'en' ? 'en' : 'ug';
+    return withLocalePrefix(base, activeLang);
   };
 
   const setView = (newView: AppView, updateHistory = true) => {
@@ -246,7 +250,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setViewInternal('reader');
         if (initialPageNumber) setCurrentPage(initialPageNumber);
         if (initialQuote) setPendingQuoteHighlight(initialQuote);
-        window.history.replaceState({}, '', '/');
+        const activeLang = getLocaleFromPath(window.location.pathname) === 'en' ? 'en' : 'ug';
+        window.history.replaceState({}, '', withLocalePrefix('/', activeLang));
       }
     });
   }, []);

@@ -28,7 +28,7 @@ export interface AgentStep {
 export const useChat = (view: string, selectedBook: Book | null, currentPage: number | null) => {
   const { isAuthenticated } = useAuth();
   const { addNotification } = useNotification();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [selectedCharacterId, setSelectedCharacterId] = useState<string>(DEFAULT_CHARACTER_ID);
   const [chatMessages, setChatMessagesInternal] = useState<Message[]>([]);
   const seededInitialMessagesRef = useRef(false);
@@ -107,7 +107,8 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
         const hitLines = event.hits.map((h: Record<string, any>) => {
           const title = h.title || 'Unknown';
           const authorPart = h.author ? ` (${h.author})` : '';
-          const volPart = h.volume != null ? `، ${h.volume}-توم` : '';
+          const sep = language === 'en' ? ', ' : '، ';
+          const volPart = h.volume != null ? `${sep}${t('chat.volumeLabel', { volume: h.volume })}` : '';
           const secTitle = h.sectionTitle ?? h.section_title;
           const secPart = secTitle ? ` — ${secTitle}` : '';
           const bookId = h.bookId ?? h.book_id;
@@ -116,7 +117,7 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
           const rawSnippet = typeof h.snippet === 'string' ? h.snippet.replace(/\s+/g, ' ').trim() : '';
           const snippetPart = rawSnippet ? ` — «${rawSnippet}»` : '';
           if (bookId && physPage != null) {
-            return `- [«${title}»${authorPart}${volPart}${secPart}، ${dispPage}-بەت](ref:${bookId}:${physPage})${snippetPart}`;
+            return `- [«${title}»${authorPart}${volPart}${secPart}${sep}${t('chat.pageShortLabel', { page: dispPage })}](ref:${bookId}:${physPage})${snippetPart}`;
           }
           return `- «${title}»${authorPart}${volPart}${secPart}${snippetPart}`;
         });
@@ -356,17 +357,6 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
       return;
     }
 
-    const hasArabicScript = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(trimmedInput);
-    if (!hasArabicScript) {
-      setChatMessages(prev => [
-        ...prev,
-        { role: 'user', text: chatInput },
-        { role: 'model', text: t('chat.invalidLanguage'), characterId: selectedCharacterId }
-      ]);
-      setChatInput('');
-      return;
-    }
-
     const userMsg: Message = { role: 'user', text: chatInput };
     setChatMessages(prev => [...prev, userMsg]);
     setChatInput('');
@@ -485,7 +475,7 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
       cancelStreamingUpdate();
       if (err.name === 'AbortError') return;
 
-      setChatMessages(prev => [...prev, { role: 'model', text: "كەچۈرۈڭ، جاۋاب بېرەلمىدىم.", characterId: selectedCharacterId }]);
+      setChatMessages(prev => [...prev, { role: 'model', text: t('chat.errorFallback'), characterId: selectedCharacterId }]);
       streamingMessageRef.current = '';
       setStreamingMessage('');
       setIsChatting(false);

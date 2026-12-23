@@ -62,7 +62,8 @@ export const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
   onUpdated,
   onDeleted,
 }) => {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -202,9 +203,9 @@ export const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
       aria-labelledby={titleId}
       onClose={handleDialogClose}
       {...({ closedby: 'any' } as any)}
-      dir="rtl"
-      lang="ug"
-      className="fixed inset-0 p-0 m-auto h-fit w-[calc(100%-1.5rem)] max-w-2xl max-h-[90vh] open:flex flex-col bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl sm:rounded-[32px] shadow-[0_32px_128px_rgba(0,0,0,0.25)] dark:shadow-black/60 overflow-hidden border border-slate-200/80 dark:border-slate-800 text-right text-slate-900 dark:text-slate-100"
+      dir={effectiveDir}
+      lang={language}
+      className="fixed inset-0 p-0 m-auto h-fit w-[calc(100%-1.5rem)] max-w-2xl max-h-[90vh] open:flex flex-col bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-3xl sm:rounded-[32px] shadow-[0_32px_128px_rgba(0,0,0,0.25)] dark:shadow-black/60 overflow-hidden border border-slate-200/80 dark:border-slate-800 text-start text-slate-900 dark:text-slate-100"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-3 px-5 sm:px-7 py-4 sm:py-5 border-b border-slate-100 dark:border-slate-800/80 shrink-0">

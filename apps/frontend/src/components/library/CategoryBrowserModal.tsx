@@ -1,6 +1,7 @@
 import { LibraryCategoryCount } from '@shared/types';
 import { ArrowDownWideNarrow, ArrowUpAZ, Check, LayoutGrid, Search, X } from 'lucide-react';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { getCategoryLabel } from '../../constants/categories';
 import { useI18n } from '../../i18n/I18nContext';
 
 interface CategoryBrowserModalProps {
@@ -78,16 +79,21 @@ export const CategoryBrowserModal: React.FC<CategoryBrowserModalProps> = ({
   const filteredCategories = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q
-      ? categories.filter((c) => c.name.toLowerCase().includes(q))
+      ? categories.filter((c) => {
+          const enLabel = getCategoryLabel(c.name, 'en').toLowerCase();
+          return c.name.toLowerCase().includes(q) || enLabel.includes(q);
+        })
       : [...categories];
 
     if (sortMode === 'alpha') {
-      list.sort((a, b) => a.name.localeCompare(b.name));
+      list.sort((a, b) =>
+        getCategoryLabel(a.name, language).localeCompare(getCategoryLabel(b.name, language))
+      );
     } else {
       list.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     }
     return list;
-  }, [categories, query, sortMode]);
+  }, [categories, query, sortMode, language]);
 
   if (!isOpen) return null;
 
@@ -242,8 +248,8 @@ export const CategoryBrowserModal: React.FC<CategoryBrowserModalProps> = ({
                       : 'bg-slate-50/90 dark:bg-slate-900/60 hover:bg-[#0369a1]/8 dark:hover:bg-[#38bdf8]/10 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-800'
                   }`}
                 >
-                  <span className="text-xs sm:text-sm truncate" title={cat.name}>
-                    {cat.name}
+                  <span className="text-xs sm:text-sm truncate" title={getCategoryLabel(cat.name, language)}>
+                    {getCategoryLabel(cat.name, language)}
                   </span>
                   {cat.count > 0 && (
                     <span

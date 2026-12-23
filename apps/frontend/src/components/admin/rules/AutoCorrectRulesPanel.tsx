@@ -41,7 +41,8 @@ interface RuleStats {
 }
 
 export function AutoCorrectRulesPanel() {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [rules, setRules] = useState<AutoCorrectRule[]>([]);
   const [stats, setStats] = useState<RuleStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -264,7 +265,7 @@ export function AutoCorrectRulesPanel() {
 
   return (
     <>
-    <div className="space-y-6 md:space-y-8 animate-fade-in" dir="rtl" lang="ug">
+    <div className="space-y-6 md:space-y-8 animate-fade-in" dir={effectiveDir} lang={language}>
 
 
       {/* Stats Cards */}
@@ -360,12 +361,12 @@ export function AutoCorrectRulesPanel() {
         )}
         
         <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-right" dir="rtl">
+          <table className="w-full text-start" dir={effectiveDir}>
             <thead>
               <tr className="bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 border-b border-[#0369a1]/10 dark:border-slate-800 text-[10px] sm:text-[13px] md:text-[14px] lg:text-[15px] font-bold text-[#0369a1] dark:text-[#38bdf8] uppercase leading-tight">
-                <th className="px-2 sm:px-4 md:px-6 py-4 md:py-5 font-bold text-right whitespace-nowrap">{t('admin.autoCorrectRules.misspelled')}</th>
-                <th className="px-2 sm:px-4 md:px-6 py-4 md:py-5 font-bold text-right whitespace-nowrap">{t('admin.autoCorrectRules.corrected')}</th>
-                <th className="hidden lg:table-cell px-6 py-5 font-bold text-right">{t('admin.autoCorrectRules.description')}</th>
+                <th className="px-2 sm:px-4 md:px-6 py-4 md:py-5 font-bold text-start whitespace-nowrap">{t('admin.autoCorrectRules.misspelled')}</th>
+                <th className="px-2 sm:px-4 md:px-6 py-4 md:py-5 font-bold text-start whitespace-nowrap">{t('admin.autoCorrectRules.corrected')}</th>
+                <th className="hidden lg:table-cell px-6 py-5 font-bold text-start">{t('admin.autoCorrectRules.description')}</th>
                 <th className="hidden sm:table-cell px-4 md:px-6 py-4 md:py-5 font-bold text-center w-24 whitespace-nowrap">{t('admin.autoCorrectRules.isActive')}</th>
                 <th className="px-2 sm:px-4 md:px-6 py-4 md:py-5 font-bold text-left whitespace-nowrap">{t('admin.autoCorrectRules.actions')}</th>
               </tr>
@@ -456,7 +457,7 @@ export function AutoCorrectRulesPanel() {
 
     {/* Add / Edit Modal */}
     {isModalOpen && createPortal(
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" dir="rtl" lang="ug">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" dir={effectiveDir} lang={language}>
           <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-md animate-fade-in" onClick={() => setIsModalOpen(false)} />
           <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-[32px] overflow-hidden shadow-2xl animate-scale-up border border-[#0369a1]/10 dark:border-slate-805 flex flex-col">
             <div className="px-8 py-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-[#0369a1]/5 dark:bg-[#38bdf8]/5">

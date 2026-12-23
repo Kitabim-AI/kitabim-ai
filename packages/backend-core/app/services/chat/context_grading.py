@@ -60,6 +60,18 @@ async def _build_human_message(ctx: QueryContext, question: str) -> str:
             f"Pre-rewritten standalone question (pronouns/ellipsis already resolved — use this directly and skip rewrite_query): {enriched.strip()}"
         )
 
+    retrieval_q = getattr(ctx, "retrieval_query", None)
+    if (
+        isinstance(retrieval_q, str)
+        and retrieval_q.strip()
+        and retrieval_q.strip() != question.strip()
+    ):
+        lines.append(
+            "Uyghur retrieval query (use this Uyghur Arabic script text for search_chunks, "
+            "search_books_by_summary, search_keyword_phrase, find_books_by_title, "
+            f"and get_books_by_author tool calls because the library is indexed in Uyghur): {retrieval_q.strip()}"
+        )
+
     signals = getattr(ctx, "query_signals", None)
     if isinstance(signals, dict) and signals:
         pre_books = []

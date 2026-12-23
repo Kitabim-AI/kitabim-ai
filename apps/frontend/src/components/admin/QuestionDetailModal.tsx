@@ -40,6 +40,7 @@ export interface RagQuestionDetail {
   userDisplayName: string | null;
   isFirstTurn: boolean;
   showOnHomepage: boolean;
+  language?: string;
   userFeedback: string | null;
   ts: string;
   evalStatus: string;
@@ -66,7 +67,19 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
   onToggleHomepage,
   isToggling = false,
 }) => {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const detectTextDir = (text: string, fallback: 'ltr' | 'rtl'): 'ltr' | 'rtl' => {
+    const latinWords = (text.match(/[A-Za-z]{2,}/g) || []).length;
+    const arabicWords = (text.match(/[\u0600-\u06FF]{2,}/g) || []).length;
+    if (latinWords === 0 && arabicWords === 0) return fallback;
+    return latinWords >= arabicWords ? 'ltr' : 'rtl';
+  };
+  const questionDir = detectTextDir(question.question, effectiveDir);
+  const questionLang = questionDir === 'ltr' ? 'en' : 'ug';
+  const answerFallback: 'ltr' | 'rtl' = question.language === 'en' ? 'ltr' : question.language === 'ug' ? 'rtl' : effectiveDir;
+  const answerDir = question.answer ? detectTextDir(question.answer, answerFallback) : answerFallback;
+  const answerLang = answerDir === 'ltr' ? 'en' : 'ug';
   const [copied, setCopied] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const ttsKey = `admin-eval:${question.id}`;
@@ -119,7 +132,7 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
   return createPortal(
     <div
       className="fixed inset-0 z-[300] flex items-center justify-center p-3 sm:p-6 md:p-8"
-      dir="rtl"
+      dir={effectiveDir}
     >
       {/* Backdrop */}
       <div
@@ -212,7 +225,11 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
               <HelpCircle size={14} />
               <span>{t('admin.questions.questionLabel')}</span>
             </div>
-            <div className="bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 border border-[#0369a1]/15 dark:border-[#38bdf8]/15 rounded-2xl p-4 sm:p-5 text-slate-900 dark:text-slate-100 font-bold text-base sm:text-lg uyghur-text leading-relaxed select-text shadow-xs">
+            <div
+              dir={questionDir}
+              lang={questionLang}
+              className={`bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 border border-[#0369a1]/15 dark:border-[#38bdf8]/15 rounded-2xl p-4 sm:p-5 text-slate-900 dark:text-slate-100 font-bold text-base sm:text-lg ${questionDir === 'ltr' ? 'font-sans' : 'uyghur-text'} leading-relaxed select-text shadow-xs`}
+            >
               {question.question}
             </div>
           </div>
@@ -296,10 +313,16 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
 
             {question.answer ? (
               <>
-                <div className="bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-4 sm:p-6 text-slate-800 dark:text-slate-100 text-sm sm:text-base uyghur-text leading-relaxed select-text shadow-xs">
+                <div
+                  dir={answerDir}
+                  lang={answerLang}
+                  className={`bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-4 sm:p-6 text-slate-800 dark:text-slate-100 text-sm sm:text-base ${answerDir === 'ltr' ? 'font-sans' : 'uyghur-text'} leading-relaxed select-text shadow-xs`}
+                >
                   <MarkdownContent
                     content={question.answer}
                     onReferenceClick={handleReferenceClick}
+                    dir={answerDir}
+                    lang={answerLang}
                   />
                 </div>
                 {question.hasCachedAudio && tts.activeKey === ttsKey && (

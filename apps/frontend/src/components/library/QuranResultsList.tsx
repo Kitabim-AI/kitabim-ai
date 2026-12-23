@@ -13,7 +13,8 @@ interface QuranResultsListProps {
 }
 
 export const QuranResultsList: React.FC<QuranResultsListProps> = ({ items, isLoading, hasQuery, noResultsTitleKey }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [shareAyah, setShareAyah] = useState<QuranAyah | null>(null);
 
   if (isLoading && items.length === 0) {
@@ -50,7 +51,7 @@ export const QuranResultsList: React.FC<QuranResultsListProps> = ({ items, isLoa
           key={ayah.id}
           className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl rounded-2xl border border-[#0369a1]/10 dark:border-slate-800 px-5 py-4 shadow-md"
         >
-          <div className="flex items-center justify-between mb-3" dir="rtl">
+          <div className="flex items-center justify-between mb-3" dir={effectiveDir}>
             <span className="uyghur-text text-base text-[#1a1a1a] dark:text-slate-100">{ayah.surahNameUg}</span>
             <div className="flex items-center gap-2">
               <button

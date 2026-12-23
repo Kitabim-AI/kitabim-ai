@@ -297,7 +297,8 @@ test('opens searchable CategoryBrowserModal from header trigger and selects a ca
   fireEvent.click(categoryTrigger);
 
   expect(screen.getByText('library.showcase.browseCategories')).toBeInTheDocument();
-  fireEvent.click(screen.getByTitle('رومان'));
+  // Display label is localized to English ('Novel'), while filter value stays canonical Uyghur ('رومان')
+  fireEvent.click(screen.getByTitle('Novel'));
 
   expect(setSelectedCategory).toHaveBeenCalledWith('رومان');
   expect(setActiveTab).toHaveBeenCalledWith('all-books');
@@ -875,7 +876,7 @@ test('supports mobile touch swipe with 1:1 drag tracking, infinite wrap, and dis
     expect(dot2).toHaveAttribute('aria-current', 'false');
 
     // Category shelf row renders horizontally scrollable track with non-draggable cover images
-    const categorySection = container.querySelector('section[aria-label="تارىخ"]')!;
+    const categorySection = container.querySelector('section[aria-label="History"]')!;
     expect(categorySection).not.toBeNull();
     const categoryTrack = categorySection.querySelector('.library-shelf-track')!;
     expect(categoryTrack).not.toBeNull();

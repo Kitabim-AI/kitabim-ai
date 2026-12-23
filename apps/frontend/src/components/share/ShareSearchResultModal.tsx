@@ -34,7 +34,8 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
   variant = 'searchResult',
   onClose,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
 
@@ -112,7 +113,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
     t('share.shareSearchResult');
 
   return createPortal(
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4" dir="rtl">
+    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4" dir={effectiveDir}>
       <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl" onClick={onClose} />
 
       <div
@@ -139,14 +140,14 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
 
         {/* Search Result Card Preview */}
         <div className="p-5 pb-4 flex flex-col gap-3">
-          <p className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-wider font-normal text-right">
+          <p className="text-xs text-slate-400 dark:text-slate-500 uppercase tracking-wider font-normal text-start">
             {t('share.previewLabel')}
           </p>
 
           <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 shadow-sm flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h4 className="font-bold text-sm text-[#1a1a1a] dark:text-slate-100 uyghur-text">
-                {title}
+                <bdi dir="auto">{title}</bdi>
               </h4>
               {sourceLabel && (
                 <span className="px-2.5 py-0.5 bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] font-medium text-xs rounded-full shrink-0">
@@ -162,7 +163,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
             )}
 
             {previewContent && (
-              <p className="text-sm text-slate-700 dark:text-slate-300 uyghur-text leading-relaxed bg-slate-50 dark:bg-slate-900 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
+              <p className="text-sm text-slate-700 dark:text-slate-300 uyghur-text leading-relaxed bg-slate-50 dark:bg-slate-900 p-3 rounded-xl border border-slate-100 dark:border-slate-800" dir="auto">
                 {previewContent}
               </p>
             )}
@@ -173,7 +174,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
         {fbClicked && (
           <div className="mx-5 mb-3 flex items-center gap-2 px-4 py-2.5 bg-[#1877F2]/8 dark:bg-[#1877F2]/10 border border-[#1877F2]/20 rounded-2xl">
             <ClipboardPaste size={15} className="text-[#1877F2] shrink-0" strokeWidth={2} />
-            <p className="text-xs text-[#1877F2] font-normal uyghur-text leading-relaxed text-right">
+            <p className="text-xs text-[#1877F2] font-normal uyghur-text leading-relaxed text-start">
               {t('share.pasteHint')}
             </p>
           </div>

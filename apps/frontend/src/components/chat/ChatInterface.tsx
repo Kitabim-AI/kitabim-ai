@@ -47,7 +47,7 @@ const FADE_DURATION = 350;  // ms fade out
 const DONATE_URL = 'https://www.paypal.com/donate/?hosted_button_id=TKHXS8HCDUEJA';
 
 function TypingCarousel({ className, fontSize }: { className?: string; fontSize?: number }) {
-  const { language } = useI18n();
+  const { language, dir } = useI18n();
   const phrases: string[] = (translations[language] as any)?.chat?.thinkingPhrases ?? [];
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [charIdx, setCharIdx] = useState(0);
@@ -80,8 +80,8 @@ function TypingCarousel({ className, fontSize }: { className?: string; fontSize?
   return (
     <span
       key={phraseIdx}
-      dir="rtl"
-      className={`uyghur-text transition-opacity ${visible ? 'opacity-100' : 'opacity-0'} ${className ?? ''}`}
+      dir={dir}
+      className={`${language === 'en' ? '' : 'uyghur-text'} transition-opacity ${visible ? 'opacity-100' : 'opacity-0'} ${className ?? ''}`}
       style={{ transitionDuration: `${FADE_DURATION}ms`, ...(fontSize ? { fontSize: `${fontSize}px` } : {}) }}
     >
       {displayed}
@@ -158,7 +158,19 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
   onDeleteConversation,
   onHideChat,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const isEn = language === 'en';
+  const uiTextClass = isEn ? '' : 'uyghur-text';
+  const detectMessageDir = (text: string): 'rtl' | 'ltr' => {
+    const latinWords = (text.match(/[A-Za-z]{2,}/g) || []).length;
+    const arabicWords = (text.match(/[\u0600-\u06FF]{2,}/g) || []).length;
+    if (latinWords === 0 && arabicWords === 0) return dir;
+    // In English UI, mixed answers (English prose citing Uyghur book titles/authors)
+    // should always flow LTR so labels like "The author of" and "Source:" align properly.
+    if (isEn && latinWords >= 2) return 'ltr';
+    if (!isEn && arabicWords >= 2) return 'rtl';
+    return latinWords >= arabicWords ? 'ltr' : 'rtl';
+  };
   const { isAuthenticated } = useAuth();
   const { fontSize, setModal } = useAppContext();
   const isGlobal = type === 'global';
@@ -202,7 +214,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
       totalTokens: chatTokens + ttsTokens,
       tooltip: hasTtsCost
         ? formatCostBreakdownTooltip(chatCostUsd, ttsCostUsd, t)
-        : (t('chat.costTooltip') || 'سۈنئىي ئەقىل مودېلىنىڭ مۇشۇ جاۋابقا سەرپ قىلغان تەننەرقى'),
+        : t('chat.costTooltip'),
     };
   };
 
@@ -300,7 +312,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
 
   if (isGlobal) {
     return (
-      <div ref={globalOuterRef} className="w-full lg:max-w-7xl lg:mx-auto flex flex-col lg:flex-row-reverse gap-3 md:gap-4 lg:gap-6 px-3 py-3 sm:px-6 md:px-0 lg:py-4 flex-grow min-h-0" dir="rtl" lang="ug">
+      <div ref={globalOuterRef} className="w-full lg:max-w-7xl lg:mx-auto flex flex-col lg:flex-row-reverse gap-3 md:gap-4 lg:gap-6 px-3 py-3 sm:px-6 md:px-0 lg:py-4 flex-grow min-h-0" dir={dir} lang={language}>
 
         {/* Left / Main Chat Window Area */}
         <div className="glass-panel border border-white/60 rounded-[24px] sm:rounded-[40px] flex flex-col overflow-hidden flex-1 min-h-0">
@@ -378,8 +390,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                         content={msg.text}
                         isTocPage={false}
                         allowDashLists={true}
+                        dir={detectMessageDir(msg.text)}
+                        lang={detectMessageDir(msg.text) === 'ltr' ? 'en' : 'ug'}
                         onReferenceClick={handleReferenceClick}
-                        className={msg.role === 'user' ? 'uyghur-text' : 'text-white uyghur-text [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50'}
+                        className={msg.role === 'user' ? (detectMessageDir(msg.text) === 'ltr' ? '' : 'uyghur-text') : `text-white ${detectMessageDir(msg.text) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                         style={{ fontSize: `${chatFontSize}px` }}
                       />
                     </div>
@@ -413,12 +427,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                             href={DONATE_URL}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title={t('chat.donateTooltip') || 'كىتابىم سىستېمىسىنى داۋاملىق ھەقسىز تەمىنلەشكە ياردەم بېرىڭ'}
-                            aria-label={t('chat.donate') || t('app.footer.donate') || 'ئىئانە قىلىڭ'}
+                            title={t('chat.donateTooltip')}
+                            aria-label={t('chat.donate')}
                             className="inline-flex items-center justify-center lg:gap-1.5 p-1.5 lg:px-3 lg:py-1 rounded-full text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 hover:border-rose-300 dark:hover:border-rose-700 transition-all shadow-xs active:scale-95 group shrink-0 whitespace-nowrap"
                           >
                             <Heart size={13} className="lg:w-[11px] lg:h-[11px] text-rose-500 fill-rose-500 group-hover:scale-110 transition-transform shrink-0" />
-                            <span className="hidden lg:inline uyghur-text whitespace-nowrap">{t('chat.donate') || t('app.footer.donate') || 'ئىئانە قىلىڭ'}</span>
+                            <span className={`hidden lg:inline ${uiTextClass} whitespace-nowrap`}>{t('chat.donate')}</span>
                           </a>
                         </div>
 
@@ -476,7 +490,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                                 <button
                                   onClick={() => submitFeedback(idx, 'positive')}
                                   disabled={!!msg.feedback}
-                                  title="جاۋاب ياقتى"
+                                  title={t('chat.likeAnswer')}
                                   className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'positive' ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'}`}
                                 >
                                   <ThumbsUp size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
@@ -484,7 +498,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                                 <button
                                   onClick={() => submitFeedback(idx, 'negative')}
                                   disabled={!!msg.feedback}
-                                  title="جاۋاب ياقمىدى"
+                                  title={t('chat.dislikeAnswer')}
                                   className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'negative' ? 'text-red-500 bg-red-50 dark:bg-red-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-red-500/10'}`}
                                 >
                                   <ThumbsDown size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
@@ -532,8 +546,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                         content={streamingMessage}
                         isTocPage={false}
                         allowDashLists={true}
+                        dir={detectMessageDir(streamingMessage)}
+                        lang={detectMessageDir(streamingMessage) === 'ltr' ? 'en' : 'ug'}
                         onReferenceClick={handleReferenceClick}
-                        className="text-white/90 uyghur-text [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50"
+                        className={`text-white/90 ${detectMessageDir(streamingMessage) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                         style={{ fontSize: `${chatFontSize}px` }}
                       />
                       <div dir="ltr" className="flex gap-[3px] mt-1.5 items-end">
@@ -584,9 +600,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                       onKeyDown={(e) => e.key === 'Enter' && !isChatting && !usageStatus?.hasReachedLimit && onSendMessage()}
                       onFocus={(e) => { const el = e.target; setTimeout(() => el?.scrollIntoView({ block: 'nearest' }), 300); }}
                       ref={inputRef}
-                      className="w-full bg-transparent border-none py-2.5 sm:py-3.5 pl-[60px] sm:pl-[72px] pr-4 sm:pr-6 font-normal text-[#1a1a1a] dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-500 outline-none uyghur-text"
+                      className={`w-full bg-transparent border-none py-2.5 sm:py-3.5 pe-[60px] sm:pe-[72px] ps-4 sm:ps-6 font-normal text-[#1a1a1a] dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-500 outline-none ${uiTextClass}`}
                       style={{ fontSize: `${chatFontSize}px`, lineHeight: 'normal' }}
-                      dir="rtl"
+                      dir={dir}
                       disabled={usageStatus?.hasReachedLimit}
                       maxLength={500}
                     />
@@ -594,7 +610,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                       onClick={onSendMessage}
                       data-testid="send-button"
                       disabled={isChatting || !chatInput.trim() || usageStatus?.hasReachedLimit}
-                      className="absolute left-3.5 sm:left-5 top-1/2 -translate-y-1/2 flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 rounded-xl sm:rounded-2xl shadow-lg shadow-[#0369a1]/20 dark:shadow-[#38bdf8]/10 hover:scale-105 active:scale-90 transition-all disabled:opacity-30"
+                      className="absolute end-3.5 sm:end-5 top-1/2 -translate-y-1/2 flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 rounded-xl sm:rounded-2xl shadow-lg shadow-[#0369a1]/20 dark:shadow-[#38bdf8]/10 hover:scale-105 active:scale-90 transition-all disabled:opacity-30"
                     >
                       <Send size={18} strokeWidth={2.5} className="sm:w-5 sm:h-5" />
                     </button>
@@ -603,7 +619,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2 px-4 py-2.5 sm:py-3 min-h-[52px] sm:min-h-[60px]">
-                <p className="text-[#1a1a1a] dark:text-slate-200 font-normal text-[11px] sm:text-sm leading-relaxed text-right">{t('auth.signInToUseChat')}</p>
+                <p className="text-[#1a1a1a] dark:text-slate-200 font-normal text-[11px] sm:text-sm leading-relaxed text-start">{t('auth.signInToUseChat')}</p>
                 <OAuthButtonGroup align="up" side="left" className="shrink-0" />
               </div>
             )}
@@ -622,19 +638,19 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
         <div
           className={`flex flex-col overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-white/60 dark:border-slate-800/80 shrink-0 shadow-xl transition-all duration-300 ${
             isHistoryOpen
-              ? 'fixed top-[72px] sm:top-[88px] bottom-0 right-0 z-50 w-80 max-w-[85vw] rounded-none sm:rounded-l-[32px] border-y-0 border-r-0 lg:static lg:w-72 xl:w-80 lg:h-auto lg:rounded-[32px] lg:border animate-in slide-in-from-right'
+              ? `fixed top-[72px] sm:top-[88px] bottom-0 ${isEn ? 'left-0 sm:rounded-r-[32px] border-l-0' : 'right-0 sm:rounded-l-[32px] border-r-0'} z-50 w-80 max-w-[85vw] rounded-none border-y-0 lg:static lg:w-80 lg:h-auto lg:rounded-[32px] lg:border`
               : 'hidden lg:flex lg:w-16 lg:h-auto lg:rounded-[32px] lg:border'
           }`}
         >
           {/* Card Header */}
-          <div className="px-4 py-3 sm:px-6 sm:py-3.5 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-900/40 min-h-[58px] sm:min-h-[64px]">
+          <div className="px-3.5 py-3 sm:px-4 sm:py-3.5 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center justify-between gap-2 bg-slate-50/40 dark:bg-slate-900/40 min-h-[58px] sm:min-h-[64px]">
             {isHistoryOpen ? (
               <>
-                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                   <div className="p-2 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 rounded-xl shadow-lg shrink-0">
-                    <History size={20} />
+                    <History size={18} />
                   </div>
-                  <span className="font-semibold text-sm sm:text-base text-slate-800 dark:text-slate-100 truncate uyghur-text">
+                  <span className={`font-semibold text-sm sm:text-base text-slate-800 dark:text-slate-100 whitespace-nowrap truncate ${uiTextClass}`}>
                     {t('chat.historyTitle')}
                   </span>
                 </div>
@@ -642,7 +658,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                   {onStartNewChat && (
                     <button
                       onClick={handleStartNewChat}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 hover:opacity-90 rounded-xl text-xs font-medium transition-all shadow-sm uyghur-text"
+                      className={`flex items-center gap-1 px-2.5 py-1.5 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 hover:opacity-90 rounded-xl text-xs font-medium transition-all shadow-sm whitespace-nowrap ${uiTextClass}`}
                       title={t('chat.newChat')}
                     >
                       <Plus size={14} strokeWidth={2.5} />
@@ -706,7 +722,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                   const isReaderChat = !conv.isGlobal || Boolean(conv.bookId);
                   const displayTitle = conv.bookTitle
                     ? t('chat.bookAboutTitle', { title: conv.bookTitle })
-                    : (conv.title || 'سۆھبەت');
+                    : (conv.title || t('chat.conversationFallback'));
 
                   return (
                     <div
@@ -735,7 +751,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                           {isReaderChat ? <BookOpen size={14} /> : <Globe size={14} />}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className={`text-xs sm:text-sm font-normal truncate uyghur-text ${isActive ? 'font-medium text-[#0369a1] dark:text-[#38bdf8]' : 'text-slate-700 dark:text-slate-200'}`}>
+                          <p
+                            dir={detectMessageDir(displayTitle)}
+                            className={`text-xs sm:text-sm font-normal truncate text-start ${detectMessageDir(displayTitle) === 'ltr' ? '' : 'uyghur-text'} ${isActive ? 'font-medium text-[#0369a1] dark:text-[#38bdf8]' : 'text-slate-700 dark:text-slate-200'}`}
+                          >
                             {displayTitle}
                           </p>
                           <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-normal">
@@ -802,7 +821,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
 
   // Sidebar (Reader) Chat Version
   return (
-    <div ref={readerOuterRef} className="flex-1 min-h-0 flex flex-col relative overflow-hidden" dir="rtl" lang="ug">
+    <div ref={readerOuterRef} className="flex-1 min-h-0 flex flex-col relative overflow-hidden" dir={dir} lang={language}>
       {/* Reader Chat Header Toolbar — matches book content card header styling */}
       <div className="flex-shrink-0 px-3 sm:px-6 py-2 sm:py-4 border-b border-[#0369a1]/10 dark:border-[#38bdf8]/10 flex flex-row items-center justify-between gap-1 sm:gap-4 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm">
         {/* Right in RTL: Bot icon in blue badge + Assistant Title */}
@@ -925,8 +944,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                     content={msg.text}
                     isTocPage={false}
                     allowDashLists={true}
+                    dir={detectMessageDir(msg.text)}
+                    lang={detectMessageDir(msg.text) === 'ltr' ? 'en' : 'ug'}
                     onReferenceClick={handleReferenceClick}
-                    className="text-white uyghur-text [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50"
+                    className={`text-white ${detectMessageDir(msg.text) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                     style={{ fontSize: `${chatFontSize}px` }}
                   />
                 )}
@@ -961,12 +982,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                       href={DONATE_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title={t('chat.donateTooltip') || 'كىتابىم سىستېمىسىنى داۋاملىق ھەقسىز تەمىنلەشكە ياردەم بېرىڭ'}
-                      aria-label={t('chat.donate') || t('app.footer.donate') || 'ئىئانە قىلىڭ'}
+                      title={t('chat.donateTooltip')}
+                      aria-label={t('chat.donate')}
                       className="inline-flex items-center justify-center lg:gap-1.5 p-1.5 lg:px-3 lg:py-1 rounded-full text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 hover:border-rose-300 dark:hover:border-rose-700 transition-all shadow-xs active:scale-95 group shrink-0 whitespace-nowrap"
                     >
                       <Heart size={13} className="lg:w-[11px] lg:h-[11px] text-rose-500 fill-rose-500 group-hover:scale-110 transition-transform shrink-0" />
-                      <span className="hidden lg:inline uyghur-text whitespace-nowrap">{t('chat.donate') || t('app.footer.donate') || 'ئىئانە قىلىڭ'}</span>
+                      <span className={`hidden lg:inline ${uiTextClass} whitespace-nowrap`}>{t('chat.donate')}</span>
                     </a>
                   </div>
 
@@ -1024,7 +1045,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                           <button
                             onClick={() => submitFeedback(idx, 'positive')}
                             disabled={!!msg.feedback}
-                            title="جاۋاب ياقتى"
+                            title={t('chat.likeAnswer')}
                             className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'positive' ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'}`}
                           >
                             <ThumbsUp size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
@@ -1032,7 +1053,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                           <button
                             onClick={() => submitFeedback(idx, 'negative')}
                             disabled={!!msg.feedback}
-                            title="جاۋاب ياقمىدى"
+                            title={t('chat.dislikeAnswer')}
                             className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'negative' ? 'text-red-500 bg-red-50 dark:bg-red-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-red-500/10'}`}
                           >
                             <ThumbsDown size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
@@ -1078,8 +1099,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                     content={streamingMessage}
                     isTocPage={false}
                     allowDashLists={true}
+                    dir={detectMessageDir(streamingMessage)}
+                    lang={detectMessageDir(streamingMessage) === 'ltr' ? 'en' : 'ug'}
                     onReferenceClick={handleReferenceClick}
-                    className="text-white/90 uyghur-text [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50"
+                    className={`text-white/90 ${detectMessageDir(streamingMessage) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                     style={{ fontSize: `${chatFontSize}px` }}
                   />
                   <div dir="ltr" className="flex gap-[3px] mt-1.5 items-end">
@@ -1130,9 +1153,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                     onKeyDown={(e) => e.key === 'Enter' && !isChatting && !usageStatus?.hasReachedLimit && onSendMessage()}
                     onFocus={(e) => { const el = e.target; setTimeout(() => el?.scrollIntoView({ block: 'nearest' }), 300); }}
                     ref={inputRef}
-                    className="w-full bg-transparent border-none py-1.5 sm:py-2 pl-12 sm:pl-14 pr-3 sm:pr-4 font-normal text-[#1a1a1a] dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-500 outline-none uyghur-text"
+                    className={`w-full bg-transparent border-none py-1.5 sm:py-2 pe-12 sm:pe-14 ps-3 sm:ps-4 font-normal text-[#1a1a1a] dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-500 outline-none ${uiTextClass}`}
                     style={{ fontSize: `${chatFontSize}px`, lineHeight: 'normal' }}
-                    dir="rtl"
+                    dir={dir}
                     disabled={usageStatus?.hasReachedLimit}
                     maxLength={500}
                   />
@@ -1140,7 +1163,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                     onClick={onSendMessage}
                     data-testid="send-button"
                     disabled={isChatting || !chatInput.trim() || usageStatus?.hasReachedLimit}
-                    className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 rounded-xl sm:rounded-2xl shadow-lg shadow-[#0369a1]/20 dark:shadow-[#38bdf8]/10 hover:scale-105 active:scale-90 transition-all disabled:opacity-30"
+                    className="absolute end-2 sm:end-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 rounded-xl sm:rounded-2xl shadow-lg shadow-[#0369a1]/20 dark:shadow-[#38bdf8]/10 hover:scale-105 active:scale-90 transition-all disabled:opacity-30"
                   >
                     <Send size={16} strokeWidth={2.5} className="sm:w-4 sm:h-4" />
                   </button>
@@ -1149,7 +1172,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 px-4 py-2.5 sm:py-3 min-h-[52px] sm:min-h-[60px]">
-              <p className="text-[#1a1a1a] dark:text-slate-200 font-normal text-[11px] sm:text-sm leading-relaxed text-right">
+              <p className="text-[#1a1a1a] dark:text-slate-200 font-normal text-[11px] sm:text-sm leading-relaxed text-start">
                 {t('auth.signInToUseChat')}
               </p>
               <OAuthButtonGroup align="up" side="left" className="shrink-0" />

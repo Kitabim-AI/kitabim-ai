@@ -30,7 +30,8 @@ export const TagEditor: React.FC<TagEditorProps & { hideActions?: boolean }> = (
   placeholder,
   hideActions
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -76,7 +77,7 @@ export const TagEditor: React.FC<TagEditorProps & { hideActions?: boolean }> = (
 
   if (isOpen) {
     return (
-      <div className="flex flex-col gap-2 w-full" dir="rtl">
+      <div className="flex flex-col gap-2 w-full" dir={effectiveDir}>
         {/* Input with + button */}
         <div className="relative w-full">
           <div className="relative flex items-center w-full">

@@ -587,9 +587,10 @@ export const PersistenceService = {
     }
   },
 
-  async getFeaturedQuestions(limit: number = 20): Promise<FeaturedQuestionItem[]> {
+  async getFeaturedQuestions(limit: number = 20, language?: string): Promise<FeaturedQuestionItem[]> {
     try {
-      const response = await authFetch(`${API_BASE}/questions/featured?limit=${limit}`);
+      const langParam = language ? `&language=${encodeURIComponent(language)}` : '';
+      const response = await authFetch(`${API_BASE}/questions/featured?limit=${limit}${langParam}`);
       if (!response.ok) throw new Error("Failed to fetch featured questions");
       const data = await response.json();
       if (!Array.isArray(data)) return [];

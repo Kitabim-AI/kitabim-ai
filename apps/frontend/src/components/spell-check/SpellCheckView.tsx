@@ -25,7 +25,8 @@ interface BookMeta {
 const API_BASE = '/api';
 
 export const SpellCheckView: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { 
     fontSize, 
     selectedBook, 
@@ -318,7 +319,7 @@ export const SpellCheckView: React.FC = () => {
 
   if (!isEditor) {
     return (
-      <div className="h-[calc(100dvh-72px)] sm:h-[calc(100dvh-88px)] md:h-[calc(100dvh-88px)] lg:h-[calc(100dvh-96px)] w-full lg:max-w-5xl lg:mx-auto flex items-center justify-center px-3" dir="rtl">
+      <div className="h-[calc(100dvh-72px)] sm:h-[calc(100dvh-88px)] md:h-[calc(100dvh-88px)] lg:h-[calc(100dvh-96px)] w-full lg:max-w-5xl lg:mx-auto flex items-center justify-center px-3" dir={effectiveDir}>
         <div className="text-center text-slate-400 font-normal" style={{ fontSize: `${fontSize}px` }}>
           {t('auth.signInMessage')}
         </div>
@@ -329,8 +330,8 @@ export const SpellCheckView: React.FC = () => {
   return (
     <div
       className="w-full lg:max-w-5xl lg:mx-auto flex flex-col gap-3 md:gap-4 lg:gap-6 px-3 py-3 sm:px-6 md:px-0 lg:py-4 flex-grow min-h-0"
-      dir="rtl"
-      lang="ug"
+      dir={effectiveDir}
+      lang={language}
     >
       <div className="hidden lg:flex bg-white/60 dark:bg-slate-900/60 backdrop-blur-2xl px-8 py-4 items-center justify-between border border-[#0369a1]/10 dark:border-slate-800 shadow-sm group" style={{ borderRadius: '32px' }}>
         <div className="flex items-center gap-5 flex-1 min-w-0">
@@ -345,7 +346,7 @@ export const SpellCheckView: React.FC = () => {
                   className="font-normal text-[#1a1a1a] dark:text-slate-100 uyghur-text leading-tight flex items-center flex-wrap gap-2 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors group/title" 
                   style={{ fontSize: `${fontSize + 4}px` }}
                 >
-                  <span className="group-hover/title:underline underline-offset-4">{bookMeta.title}</span>
+                  <span className="group-hover/title:underline underline-offset-4" dir="auto">{bookMeta.title}</span>
                   {bookMeta.author && (
                     <span className="text-base text-slate-400 dark:text-slate-500 font-normal">({bookMeta.author})</span>
                   )}
@@ -415,7 +416,7 @@ export const SpellCheckView: React.FC = () => {
               className="relative p-2 bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 rounded-xl transition-all hover:bg-[#0284c7] dark:hover:bg-[#0284c7] active:scale-95 shadow-lg shadow-[#0369a1]/20 dark:shadow-[#38bdf8]/10"
             >
               <ClipboardList size={16} strokeWidth={2.5} />
-              <span className="absolute -top-1 -left-1 w-4 h-4 bg-white dark:bg-slate-900 text-[#0369a1] dark:text-[#38bdf8] text-[9px] font-bold rounded-full flex items-center justify-center border border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-sm">
+              <span className="absolute -top-1 -end-1 w-4 h-4 bg-white dark:bg-slate-900 text-[#0369a1] dark:text-[#38bdf8] text-[9px] font-bold rounded-full flex items-center justify-center border border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-sm">
                 {pendingCorrections.pending.length}
               </span>
             </button>

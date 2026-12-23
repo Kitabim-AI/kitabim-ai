@@ -1,11 +1,11 @@
 {
   "errors": {
-    "cannot_disable_self": "Cannot disable your own account.",
+    "cannot_disable_self": "You cannot disable your own account.",
     "oauth_not_configured": "Google OAuth is not configured",
     "oauth_login_failed": "Sign-in failed. Please try again.",
     "google_login_failed": "Google login failed: {error}",
     "missing_oauth_params": "Missing code or state parameter",
-    "oauth_cookie_missing": "OAuth state cookie missing",
+    "oauth_cookie_missing": "OAuth state cookie is missing.",
     "invalid_oauth_state": "Invalid OAuth state - possible CSRF attack",
     "no_access_token": "No access token in response",
     "email_not_verified": "Email not verified with Google",
@@ -31,7 +31,7 @@
     "guest_page_limit_reached": "Guest users can only read the first 20 pages. Please sign in or register to read the full book.",
     "daily_limit_reached": "Sorry, you have reached your daily chat limit. Please try again tomorrow.",
     "system_busy": "Sorry, the system is currently busy. Please try again in a moment.",
-    "system_busy_generic": "The system is currently busy, please try again in a moment.",
+    "system_busy_generic": "Zérekchaq is currently busy. Please try again in a moment.",
     "config_not_found": "Config key '{key}' not found",
     "config_already_exists": "Config key '{key}' already exists",
     "book_title_not_found": "Book with title '{title}' not found",
@@ -53,7 +53,7 @@
     "invalid_role": "Invalid role: {role}",
     "invalid_status": "Invalid status: {status}. Use 'active' or 'inactive'",
     "user_not_found": "User not found",
-    "cannot_change_own_role": "Cannot change your own role. Ask another admin.",
+    "cannot_change_own_role": "You cannot change your own role. Please ask another administrator.",
     "failed_update_role": "Failed to update user role",
     "failed_update_status": "Failed to update user status",
     "queue_unavailable": "Processing queue is temporarily unavailable. Please try again in a moment.",
@@ -63,7 +63,7 @@
     "history_entry_duplicate_term": "An entry for this term already exists",
     "history_entry_not_found": "History dictionary entry not found",
     "ai": {
-      "gemini_busy": "Oops, the book service is a bit busy. Would you like to try again in a moment?",
+      "gemini_busy": "Oops, Zérekchaq is a bit busy right now. Please try again in a moment.",
       "gemini_api_key_missing": "Gemini API key not configured",
       "invalid_base64_image": "Invalid base64 image: {error}",
       "ocr_failed": "OCR failed: {error}"
@@ -78,7 +78,7 @@
   },
   "messages": {
     "logged_out": "Logged out successfully",
-    "corrections_applied": "Corrections applied successfully. Embeddings will be regenerated.",
+    "corrections_applied": "Corrections applied successfully. The book will be reprocessed.",
     "new_conversation_title": "New conversation",
     "structure_reprocess_started": "Structure milestone reset. Worker will re-analyze book structure."
   },
@@ -93,13 +93,17 @@
     "pages_suffix": ", {pages} pages",
     "followup_context_prefix": "[Previous answer: {context}]",
     "exact_phrase_no_matches": "No exact matches found for \"{phrase}\".",
-    "exact_phrase_page_hits_header": "Found {count} exact match(es):",
+    "exact_phrase_page_hits_header": "Found this phrase on {count} page(s):",
     "exact_phrase_page_hit_line": "{title} — page {page}",
     "exact_phrase_page_hit_line_no_page": "{title}",
     "knowledge_graph_title": "Knowledge Graph",
     "short_work_intro": "The full text of the poem «{title}» is as follows:",
-    "short_work_truncated_note": "(Content truncated; the rest continues in the book.)",
+    "short_work_truncated_note": "(Excerpt truncated; the full text continues in the book.)",
     "short_work_other_matches": "Also found in other sources:",
-    "guardrail_refusal": "Sorry, I can only answer questions related to Uyghur literature, history, language and linguistics (dictionaries, spelling, proverbs, synonyms), all library catalog works, Islam, and the Quran. I cannot fulfill out-of-domain or unrelated requests."
+    "short_work_translation_heading": "English translation & summary:",
+    "source_label": "Source",
+    "page_label": "p. {page}",
+    "page_range_label": "pp. {start}–{end}",
+    "guardrail_refusal": "Sorry, I can only answer questions related to Uyghur literature, history, language and linguistics (dictionaries, spelling, proverbs, and synonyms), works in our library catalog, Islam, and the Quran. I cannot help with unrelated or out-of-scope requests."
   }
 }

@@ -20,7 +20,8 @@ import { submitContactForm } from '../../services/contactService';
 import { ProverbDisplay } from '../common/ProverbDisplay';
 
 const JoinUsView: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { setView } = useAppContext();
   const [showContactModal, setShowContactModal] = useState(false);
   const [contactForm, setContactForm] = useState({
@@ -104,7 +105,7 @@ const JoinUsView: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col items-center py-6 sm:py-8 md:py-12" dir="rtl" lang="ug">
+    <div className="flex flex-col items-center py-6 sm:py-8 md:py-12" dir={effectiveDir} lang={language}>
       <div className="w-full flex flex-col items-center animate-fade-in">
 
         {/* Hero Section */}
@@ -188,13 +189,13 @@ const JoinUsView: React.FC = () => {
                   <FileEdit size={28} className="sm:w-[32px] sm:h-[32px]" />
                 </div>
                 <h3 className="text-xl sm:text-2xl font-bold text-[#1a1a1a] dark:text-slate-100">{t('joinUs.howToHelp.editor.title')}</h3>
-                <p className="uyghur-text text-slate-600 dark:text-slate-300 leading-relaxed text-base sm:text-lg text-right w-full">
+                <p className="uyghur-text text-slate-600 dark:text-slate-300 leading-relaxed text-base sm:text-lg text-start w-full">
                   {t('joinUs.howToHelp.editor.description')}
                 </p>
-                <p className="uyghur-text text-slate-600 dark:text-slate-200 leading-relaxed text-base sm:text-lg text-right w-full font-bold">
+                <p className="uyghur-text text-slate-600 dark:text-slate-200 leading-relaxed text-base sm:text-lg text-start w-full font-bold">
                   {t('joinUs.howToHelp.editor.benefit1')}
                 </p>
-                <ul className="uyghur-text w-full text-right space-y-2 mb-4 opacity-80 text-sm sm:text-base text-slate-600 dark:text-slate-300">
+                <ul className="uyghur-text w-full text-start space-y-2 mb-4 opacity-80 text-sm sm:text-base text-slate-600 dark:text-slate-300">
                   <li>• {t('joinUs.howToHelp.editor.benefit2')}</li>
                   <li>• {t('joinUs.howToHelp.editor.benefit3')}</li>
                 </ul>
@@ -215,13 +216,13 @@ const JoinUsView: React.FC = () => {
                   <Code size={28} className="sm:w-[32px] sm:h-[32px]" />
                 </div>
                 <h3 className="text-xl sm:text-2xl font-bold text-[#1a1a1a] dark:text-slate-100">{t('joinUs.howToHelp.developer.title')}</h3>
-                <p className="uyghur-text text-slate-600 dark:text-slate-300 leading-relaxed text-base sm:text-lg text-right w-full">
+                <p className="uyghur-text text-slate-600 dark:text-slate-300 leading-relaxed text-base sm:text-lg text-start w-full">
                   {t('joinUs.howToHelp.developer.description')}
                 </p>
-                <p className="uyghur-text text-slate-600 dark:text-slate-200 leading-relaxed text-base sm:text-lg text-right w-full font-bold">
+                <p className="uyghur-text text-slate-600 dark:text-slate-200 leading-relaxed text-base sm:text-lg text-start w-full font-bold">
                   {t('joinUs.howToHelp.developer.benefit1')}
                 </p>
-                <ul className="uyghur-text w-full text-right space-y-2 mb-4 opacity-80 text-sm sm:text-base text-slate-600 dark:text-slate-300">
+                <ul className="uyghur-text w-full text-start space-y-2 mb-4 opacity-80 text-sm sm:text-base text-slate-600 dark:text-slate-300">
                   <li>• {t('joinUs.howToHelp.developer.benefit2')}</li>
                   <li>• {t('joinUs.howToHelp.developer.benefit3')}</li>
                 </ul>
@@ -242,13 +243,13 @@ const JoinUsView: React.FC = () => {
                   <Heart size={28} className="sm:w-[32px] sm:h-[32px]" />
                 </div>
                 <h3 className="text-xl sm:text-2xl font-bold text-[#1a1a1a] dark:text-slate-100">{t('joinUs.howToHelp.donate.title')}</h3>
-                <p className="uyghur-text text-slate-600 dark:text-slate-300 leading-relaxed text-base sm:text-lg text-right w-full">
+                <p className="uyghur-text text-slate-600 dark:text-slate-300 leading-relaxed text-base sm:text-lg text-start w-full">
                   {t('joinUs.howToHelp.donate.description')}
                 </p>
-                <p className="uyghur-text text-slate-600 dark:text-slate-200 leading-relaxed text-base sm:text-lg text-right w-full font-bold">
+                <p className="uyghur-text text-slate-600 dark:text-slate-200 leading-relaxed text-base sm:text-lg text-start w-full font-bold">
                   {t('joinUs.howToHelp.donate.benefit1')}
                 </p>
-                <ul className="uyghur-text w-full text-right space-y-2 mb-4 opacity-80 text-sm sm:text-base text-slate-600 dark:text-slate-300">
+                <ul className="uyghur-text w-full text-start space-y-2 mb-4 opacity-80 text-sm sm:text-base text-slate-600 dark:text-slate-300">
                   <li>• {t('joinUs.howToHelp.donate.benefit2')}</li>
                   <li>• {t('joinUs.howToHelp.donate.benefit3')}</li>
                 </ul>
@@ -268,7 +269,7 @@ const JoinUsView: React.FC = () => {
           {/* Sponsors Strip */}
           <div className="glass-panel rounded-[32px] sm:rounded-[40px] p-6 sm:p-8 md:p-12 border border-white/60 dark:border-slate-800/60 bg-white/60 dark:bg-slate-900/60 flex flex-col md:flex-row items-center justify-between gap-6 sm:gap-8 overflow-hidden relative group">
             <div className="absolute top-0 right-0 w-32 h-32 bg-[#0369a1]/5 rounded-full blur-3xl -mr-16 -mt-16 group-hover:bg-[#0369a1]/10 transition-colors" />
-            <div className="text-center md:text-right w-full md:w-auto z-10">
+            <div className="text-center md:text-start w-full md:w-auto z-10">
               <h2 className="text-2xl sm:text-3xl font-bold text-[#1a1a1a] dark:text-slate-100 mb-2">{t('joinUs.sponsors.title')}</h2>
               <p className="uyghur-text text-sm sm:text-base text-slate-500 dark:text-slate-400">{t('joinUs.sponsors.subtitle')}</p>
             </div>
@@ -302,7 +303,7 @@ const JoinUsView: React.FC = () => {
 
           {/* Contact Strip */}
           <div className="glass-panel rounded-[32px] sm:rounded-[40px] p-6 sm:p-8 md:p-12 border border-white/60 dark:border-slate-800/60 bg-white/60 dark:bg-slate-900/60 flex flex-col md:flex-row items-center justify-between gap-6 sm:gap-8">
-            <div className="text-center md:text-right w-full md:w-auto">
+            <div className="text-center md:text-start w-full md:w-auto">
               <h2 className="text-2xl sm:text-3xl font-bold text-[#1a1a1a] dark:text-slate-100 mb-2">{t('joinUs.contact.title')}</h2>
               <p className="uyghur-text text-sm sm:text-base text-slate-500 dark:text-slate-400 mb-3">{t('joinUs.contact.description')}</p>
               <p className="uyghur-text text-slate-500 dark:text-slate-400 font-medium text-base flex flex-wrap items-center justify-center md:justify-start gap-x-2 gap-y-1">
@@ -365,7 +366,7 @@ const JoinUsView: React.FC = () => {
 
                   <form onSubmit={handleSubmit} className="space-y-6" noValidate>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-2">{t('joinUs.contactModal.interest')}</label>
+                      <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider ms-2">{t('joinUs.contactModal.interest')}</label>
                       <div className="relative" ref={interestDropdownRef}>
                         <button
                           type="button"
@@ -407,7 +408,7 @@ const JoinUsView: React.FC = () => {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-2">
-                        <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-2">{t('joinUs.contactModal.name')}</label>
+                        <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider ms-2">{t('joinUs.contactModal.name')}</label>
                         <input
                           type="text"
                           className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-slate-800 rounded-2xl focus:border-[#0369a1] dark:focus:border-[#38bdf8] outline-none text-slate-800 dark:text-slate-100 transition-all"
@@ -417,7 +418,7 @@ const JoinUsView: React.FC = () => {
                         />
                       </div>
                       <div className="space-y-2">
-                        <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-2">{t('joinUs.contactModal.email')}</label>
+                        <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider ms-2">{t('joinUs.contactModal.email')}</label>
                         <input
                           type="email"
                           className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-slate-800 rounded-2xl focus:border-[#0369a1] dark:focus:border-[#38bdf8] outline-none text-slate-800 dark:text-slate-100 transition-all"
@@ -429,7 +430,7 @@ const JoinUsView: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-2">{t('joinUs.contactModal.message')}</label>
+                      <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider ms-2">{t('joinUs.contactModal.message')}</label>
                       <textarea
                         rows={4}
                         className="w-full p-4 bg-slate-50 dark:bg-slate-950 border-2 border-slate-100 dark:border-slate-800 rounded-2xl focus:border-[#0369a1] dark:focus:border-[#38bdf8] outline-none text-slate-800 dark:text-slate-100 transition-all resize-none uyghur-text"

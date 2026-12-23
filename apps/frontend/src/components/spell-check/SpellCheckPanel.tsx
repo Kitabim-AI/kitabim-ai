@@ -98,7 +98,8 @@ export const SpellCheckPanel: React.FC<SpellCheckPanelProps> = ({
   skippedIds,
   onToggleSkip,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { addNotification } = useNotification();
   const isAdmin = useIsAdmin();
 
@@ -459,9 +460,9 @@ export const SpellCheckPanel: React.FC<SpellCheckPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3 animate-fade-in" dir="rtl">
+    <div className="flex flex-col gap-3 animate-fade-in" dir={effectiveDir}>
       {renderPanelHeader()}
-      <div className="flex flex-col gap-3 pr-0.5">
+      <div className="flex flex-col gap-3 pe-0.5">
         {isScanning && issues.length === 0 && (
           <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16 animate-fade-in">
             <div className="relative">
@@ -499,7 +500,7 @@ export const SpellCheckPanel: React.FC<SpellCheckPanelProps> = ({
       </div>
 
       {showPageModal && createPortal(
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-4 md:p-8" dir="rtl" lang="ug">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-4 md:p-8" dir={effectiveDir} lang={language}>
           <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl animate-fade-in" onClick={() => setShowPageModal(false)} />
           <div
             className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl rounded-[24px] sm:rounded-[32px] md:rounded-[40px] shadow-[0_32px_128px_rgba(0,0,0,0.3)] w-full max-w-2xl max-h-[95vh] sm:max-h-[90vh] relative z-10 overflow-hidden animate-scale-up border border-white/40 dark:border-slate-800/40 flex flex-col"
@@ -512,8 +513,8 @@ export const SpellCheckPanel: React.FC<SpellCheckPanelProps> = ({
                   <BookOpen size={28} strokeWidth={2.5} className="hidden sm:block" />
                 </div>
                 <div>
-                  <h3 className="text-xl sm:text-2xl font-normal text-[#1a1a1a] dark:text-slate-100 mb-2 leading-tight flex items-center flex-wrap gap-2 text-right">
-                    <span>{bookTitle}</span>
+                  <h3 className="text-xl sm:text-2xl font-normal text-[#1a1a1a] dark:text-slate-100 mb-2 leading-tight flex items-center flex-wrap gap-2 text-start">
+                    <span dir="auto">{bookTitle}</span>
                     {bookAuthor && <span className="text-base sm:text-lg text-slate-400 dark:text-slate-500 font-normal">({bookAuthor})</span>}
                   </h3>
                   <div className="flex items-center gap-2">

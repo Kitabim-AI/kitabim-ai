@@ -112,7 +112,8 @@ const renderSummary = (text: string): React.ReactNode =>
   });
 
 export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [showSummary, setShowSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [summaryText, setSummaryText] = useState<string | null>(null);
@@ -202,7 +203,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
           </div>
 
           {/* Left side: Stats & Status (in RTL) */}
-          <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
+          <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium" dir={effectiveDir}>
             {book.status === 'ready' && (book.readCount ?? 0) > 0 && (
               <span className="flex items-center gap-1 text-[10px] sm:text-xs">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -224,7 +225,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
 
       {/* Summary modal */}
       {showSummary && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir="rtl" lang="ug">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir={effectiveDir} lang={language}>
           <div
             className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl animate-fade-in transition-all duration-500"
             onClick={() => setShowSummary(false)}
@@ -240,7 +241,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
                   <BookOpen size={20} />
                 </div>
                 <div className="min-w-0 flex flex-col justify-center">
-                  <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-right">
+                  <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-start">
                     <span className="truncate">{titleWithVolume}</span>
                     {displayAuthor && (
                       <span className="text-xs sm:text-sm text-[#64748b] dark:text-slate-400 font-normal">
@@ -278,7 +279,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
               ) : summaryText ? (
                 <div className="w-full max-w-4xl mx-auto">
                   <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[24px] shadow-xl border border-[#0369a1]/10 dark:border-[#38bdf8]/10 relative">
-                    <div className="text-[#1e293b] dark:text-slate-200 leading-[2] uyghur-text text-base sm:text-lg relative z-10">
+                    <div className="text-[#1e293b] dark:text-slate-200 leading-[2] uyghur-text text-base sm:text-lg relative z-10" dir="rtl" lang="ug">
                       {renderSummary(summaryText)}
                     </div>
                   </div>

@@ -152,8 +152,10 @@ function handleKeyDown(e: KeyboardEvent) {
   if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA')) return;
   if (target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'text' && (target as HTMLInputElement).type !== 'search') return;
 
-  // Skip Uyghur remapping for inputs that are explicitly marked as Latin/English
-  if (target.getAttribute('data-latin') === 'true' || target.getAttribute('lang') === 'en') return;
+  // Skip Uyghur remapping for inputs explicitly marked as Latin/English,
+  // and force Uyghur remapping for inputs explicitly marked data-uyghur="true".
+  const forceUyghur = target.getAttribute('data-uyghur') === 'true';
+  if (!forceUyghur && (target.getAttribute('data-latin') === 'true' || target.getAttribute('lang') === 'en')) return;
 
   // Ctrl+K to toggle Uyghur/English mode
   if (e.ctrlKey && e.key.toLowerCase() === 'k') {
@@ -164,7 +166,8 @@ function handleKeyDown(e: KeyboardEvent) {
 
   if (!inited) bedit_init();
 
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && imode === 0) {
+  const effectiveUyghurMode = forceUyghur || imode === 0;
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && effectiveUyghurMode) {
     const k = e.key;
     if (k.length !== 1) return; // Ignore modifier keys, arrows, etc.
 
@@ -183,7 +186,12 @@ function handleKeyDown(e: KeyboardEvent) {
   }
 }
 
-export function useUyghurInput() {
+export function useUyghurInput(language: 'ug' | 'en' = 'ug') {
+  useEffect(() => {
+    // Sync default typing mode with the active UI language (Ctrl+K still toggles).
+    imode = language === 'en' ? 1 : 0;
+  }, [language]);
+
   useEffect(() => {
     // Add event listener using capture phase to catch them before they reach the inputs
     document.addEventListener('keydown', handleKeyDown, true);

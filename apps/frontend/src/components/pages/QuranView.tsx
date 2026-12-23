@@ -36,7 +36,9 @@ interface SurahEntry {
 import { formatQuranAyahUg, normalizeArabicWithAyah } from '../../utils/quranUtils';
 
 export const QuranView: React.FC = () => {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isRtl = effectiveDir === 'rtl';
   const [suggestions, setSuggestions] = useState<QuranAyahEntry[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [surahs, setSurahs] = useState<SurahEntry[]>([]);
@@ -328,10 +330,10 @@ export const QuranView: React.FC = () => {
     nextDisabled = !nextSurahObj;
     
     prevLabel = prevSurahObj 
-      ? `${prevSurahObj.surah}. ${prevSurahObj.surah_name_ug}` 
+      ? `${prevSurahObj.surah}. ${language === 'ug' ? prevSurahObj.surah_name_ug : prevSurahObj.surah_name_en}` 
       : (t('common.previous') || 'ئالدىنقى');
     nextLabel = nextSurahObj 
-      ? `${nextSurahObj.surah}. ${nextSurahObj.surah_name_ug}` 
+      ? `${nextSurahObj.surah}. ${language === 'ug' ? nextSurahObj.surah_name_ug : nextSurahObj.surah_name_en}` 
       : (t('common.next') || 'كېيىنكى');
       
     handlePrevClick = () => {
@@ -347,7 +349,7 @@ export const QuranView: React.FC = () => {
   }
 
   return (
-    <div className="quran-page space-y-6 md:space-y-8 px-3 py-3 sm:px-6 md:px-0 animate-fade-in pb-20 relative" dir="rtl" lang="ug">
+    <div className="quran-page space-y-6 md:space-y-8 px-3 py-3 sm:px-6 md:px-0 animate-fade-in pb-20 relative" dir={effectiveDir} lang={language}>
       {/* Backdrop overlay for dropdown click-away */}
       {(isSurahFocused || isAyahFocused) && (
         <div 
@@ -380,7 +382,7 @@ export const QuranView: React.FC = () => {
         {/* Mobile: Search Box on top, Desktop: Search Box in middle */}
         <div className="order-1 md:order-2 flex-1 min-w-[280px]">
           <div className="relative w-full group">
-            <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
+            <div className="absolute inset-y-0 start-4 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
               {isSearching ? (
                 <RefreshCw className="animate-spin" size={16} />
               ) : (
@@ -395,13 +397,13 @@ export const QuranView: React.FC = () => {
                 setIsAyahFocused(false);
               }}
               onChange={(e) => setGlobalSearchQuery(e.target.value)}
-              className={`w-full pr-11 md:pr-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-300 dark:placeholder:text-slate-500 text-base md:pl-14 ${
-                globalSearchQuery ? 'pl-11' : 'pl-4'
+              className={`w-full ps-11 md:ps-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-300 dark:placeholder:text-slate-500 text-base md:pe-14 ${
+                globalSearchQuery ? 'pe-11' : 'pe-4'
               }`}
               placeholder={t('quran.searchKeyword') || 'ھالقىلىق سۆز بويىچە ئىزدەش...'}
-              dir="rtl"
+              dir={effectiveDir}
             />
-            <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
+            <div className="absolute inset-y-0 end-3 md:end-4 flex items-center gap-1 md:gap-2 z-10">
               {globalSearchQuery && (
                 <button 
                   type="button"
@@ -429,7 +431,7 @@ export const QuranView: React.FC = () => {
                 onKeyDown={handleSurahKeyDown}
                 placeholder={t('quran.selectSurah') || 'سۈرە تاللاڭ'}
                 className="w-full bg-transparent border-none outline-none text-slate-800 dark:text-slate-100 text-base md:text-sm font-semibold uyghur-text"
-                dir="rtl"
+                dir={effectiveDir}
               />
               <ChevronDown size={16} className="text-[#0369a1] dark:text-[#38bdf8] opacity-70 pointer-events-none" />
             </div>
@@ -442,7 +444,7 @@ export const QuranView: React.FC = () => {
                     <button
                       key={surah.surah}
                       onClick={() => handleSelectSurah(surah.surah)}
-                      className={`w-full text-right px-4 py-3 text-sm uyghur-text transition-all flex items-center justify-between hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 ${
+                      className={`w-full text-start px-4 py-3 text-sm uyghur-text transition-all flex items-center justify-between hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 ${
                         activeSurah === surah.surah 
                           ? 'bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] font-semibold' 
                           : 'text-slate-700 dark:text-slate-300'
@@ -476,7 +478,7 @@ export const QuranView: React.FC = () => {
                 disabled={activeSurah === null}
                 placeholder={t('quran.selectAyah') || 'ئايەت تاللاڭ'}
                 className="w-full bg-transparent border-none outline-none text-slate-800 dark:text-slate-100 text-base md:text-sm font-semibold uyghur-text"
-                dir="rtl"
+                dir={effectiveDir}
               />
               <ChevronDown size={16} className="text-[#0369a1] dark:text-[#38bdf8] opacity-70 pointer-events-none" />
             </div>
@@ -486,7 +488,7 @@ export const QuranView: React.FC = () => {
               <div className="absolute right-0 left-0 mt-2 max-h-[300px] overflow-y-auto bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-[#0369a1]/15 dark:border-[#38bdf8]/20 rounded-2xl shadow-xl z-40 divide-y divide-slate-50 dark:divide-slate-800 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden animate-fade-in animate-slide-down">
                 <button
                   onClick={() => handleSelectAyah(null)}
-                  className={`w-full text-right px-4 py-3 text-sm uyghur-text transition-all flex items-center justify-between hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 ${
+                  className={`w-full text-start px-4 py-3 text-sm uyghur-text transition-all flex items-center justify-between hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 ${
                     activeAyah === null 
                       ? 'bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] font-semibold' 
                       : 'text-slate-700 dark:text-slate-300'
@@ -499,7 +501,7 @@ export const QuranView: React.FC = () => {
                     <button
                       key={ayahNum}
                       onClick={() => handleSelectAyah(ayahNum)}
-                      className={`w-full text-right px-4 py-3 text-sm uyghur-text transition-all flex items-center justify-between hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 ${
+                      className={`w-full text-start px-4 py-3 text-sm uyghur-text transition-all flex items-center justify-between hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 ${
                         activeAyah === ayahNum 
                           ? 'bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] font-semibold' 
                           : 'text-slate-700 dark:text-slate-300'
@@ -618,7 +620,7 @@ export const QuranView: React.FC = () => {
                 disabled={prevDisabled}
                 className="flex-1 flex items-center gap-2 justify-center px-4 py-3 md:py-3.5 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl text-[#0369a1] dark:text-[#38bdf8] font-semibold text-sm hover:border-[#0369a1]/30 dark:hover:border-[#38bdf8]/30 transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none uyghur-text shadow-sm"
               >
-                <ChevronRight size={18} strokeWidth={2.5} />
+                {isRtl ? <ChevronRight size={18} strokeWidth={2.5} /> : <ChevronLeft size={18} strokeWidth={2.5} />}
                 <span className="truncate">{prevLabel}</span>
               </button>
               <button
@@ -627,7 +629,7 @@ export const QuranView: React.FC = () => {
                 className="flex-1 flex items-center gap-2 justify-center px-4 py-3 md:py-3.5 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl text-[#0369a1] dark:text-[#38bdf8] font-semibold text-sm hover:border-[#0369a1]/30 dark:hover:border-[#38bdf8]/30 transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none uyghur-text shadow-sm"
               >
                 <span className="truncate">{nextLabel}</span>
-                <ChevronLeft size={18} strokeWidth={2.5} />
+                {isRtl ? <ChevronLeft size={18} strokeWidth={2.5} /> : <ChevronRight size={18} strokeWidth={2.5} />}
               </button>
             </div>
           </>

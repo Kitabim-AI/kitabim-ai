@@ -62,7 +62,7 @@ export const ReaderView: React.FC = () => {
 
   if (!selectedBook) return null;
 
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const isEditor = useIsEditor();
   const { isAuthenticated, user } = useAuth();
   const { bookmarks, create: createBookmark, rename: renameBookmark, remove: removeBookmark } = useBookmarks(selectedBook.id);
@@ -524,7 +524,7 @@ export const ReaderView: React.FC = () => {
       <div className={isFullscreen
         ? 'fixed inset-0 z-50 flex flex-col bg-[#f0f4f8] dark:bg-slate-950 notranslate'
         : `h-[calc(100dvh-72px)] sm:h-[calc(100dvh-88px)] md:h-[calc(100dvh-120px)] xl:h-[calc(100dvh-96px)] flex flex-col xl:flex-row-reverse ${mobileTab === 'chat' ? 'gap-3' : 'gap-4'} xl:gap-6 py-0 md:py-4 notranslate`
-      } lang="ug" translate="no">
+      } lang={language} translate="no">
 
         {/* Main Content Area */}
         <div className={`flex-grow glass-panel flex-col overflow-hidden rounded-[32px] border border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-2xl relative ${mobileTab === 'reader' ? 'flex' : 'hidden xl:flex'}`}>

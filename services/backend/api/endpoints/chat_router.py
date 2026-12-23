@@ -19,7 +19,7 @@ from app.utils.errors import record_book_error
 from app.utils.observability import log_json
 from app.utils.citation_fixer import fix_malformed_citations
 from auth.dependencies import require_reader
-from app.core.i18n import t
+from app.core.i18n import get_current_lang, t
 
 router = APIRouter()
 logger = logging.getLogger("app.chat")
@@ -49,6 +49,7 @@ async def chat_with_book_api(
         user_id=current_user.id,
         book_id=req.book_id,
     )
+    response_lang = get_current_lang()
     # 1. Check if user is within their daily limit (allow cached sample question hits)
     usage_status = await chat_limit_service.get_user_usage_status(current_user, session)
     if usage_status["has_reached_limit"]:
@@ -59,6 +60,7 @@ async def chat_with_book_api(
             ).get_qualifying_sample_evaluation(
                 question=req.question,
                 eval_id=req.sample_eval_id,
+                language=response_lang,
             )
             can_use_cached_sample = cached_eval is not None
         if not can_use_cached_sample:
@@ -93,6 +95,7 @@ async def chat_with_book_api(
             is_staff=is_staff,
             from_sample_question=req.from_sample_question,
             sample_eval_id=req.sample_eval_id,
+            response_lang=response_lang,
         )
         adk_session_service = getattr(request.app.state, "adk_session_service", None)
         orchestrator = ChatOrchestrator(session_service=adk_session_service)
@@ -146,6 +149,7 @@ async def chat_with_book_stream(
         book_id=req.book_id,
     )
 
+    response_lang = get_current_lang()
     # Check if user is within their daily limit (allow cached sample question hits)
     usage_status = await chat_limit_service.get_user_usage_status(current_user, session)
     if usage_status["has_reached_limit"]:
@@ -156,6 +160,7 @@ async def chat_with_book_stream(
             ).get_qualifying_sample_evaluation(
                 question=req.question,
                 eval_id=req.sample_eval_id,
+                language=response_lang,
             )
             can_use_cached_sample = cached_eval is not None
         if not can_use_cached_sample:
@@ -199,6 +204,7 @@ async def chat_with_book_stream(
                 is_staff=is_staff,
                 from_sample_question=req.from_sample_question,
                 sample_eval_id=req.sample_eval_id,
+                response_lang=response_lang,
             )
 
             async for event in orchestrator.stream_response(dto, session):
@@ -335,6 +341,7 @@ async def submit_chat_feedback(
 @router.get("/recent-questions")
 async def get_recent_questions(
     limit: int = Query(10, ge=1, le=50),
+    language: Optional[str] = Query(None, pattern="^(ug|en)$"),
     session: AsyncSession = Depends(get_session),
 ):
     """Return recent distinct first-turn questions for the home page rotator.
@@ -344,7 +351,9 @@ async def get_recent_questions(
     from app.db.repositories.rag_evaluations_repository import RAGEvaluationsRepository
 
     repo = RAGEvaluationsRepository(session)
-    questions = await repo.get_recent_standalone_questions(limit=limit)
+    questions = await repo.get_recent_standalone_questions(
+        limit=limit, language=language or get_current_lang()
+    )
     return {"questions": questions}
 
 
