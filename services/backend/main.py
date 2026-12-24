@@ -570,7 +570,7 @@ def _is_valid_web_clearance(request: Request) -> bool:
 async def enforce_app_id(request: Request, call_next):
     """
     Verifies that /api/* requests originate from an authorized client channel:
-      1. iOS App: valid X-Kitabim-Client-Token (App Attest JWT) or non-prod debug token
+      1. Native App (iOS/Android): valid X-Kitabim-Client-Token (App Attest or Play Integrity JWT) or non-prod debug token
       2. Staff / kitabim-ocr CLI: valid admin/editor Bearer JWT or named X-Kitabim-CLI-Key
       3. Web Browser: X-Kitabim-Client: web + Origin/Sec-Fetch-Site (+ Turnstile cookie when enabled)
       4. Legacy transition fallback: X-Kitabim-App-Id == settings.security_app_id
@@ -606,12 +606,16 @@ async def enforce_app_id(request: Request, call_next):
         if not enforce_get:
             return await call_next(request)
 
-    # Channel 1: iOS App Attest JWT (or non-production Simulator debug token)
-    ios_token = request.headers.get("X-Kitabim-Client-Token")
-    if ios_token:
+    # Channel 1: native client JWT (or non-production Simulator debug token)
+    native_token = request.headers.get("X-Kitabim-Client-Token")
+    if native_token:
         try:
-            payload = decode_jwt(ios_token.strip(), expected_type="client_attest")
-            if payload.get("client") == "ios":
+            payload = decode_jwt(native_token.strip(), expected_type="client_attest")
+            if payload.get("client") == "ios" or (
+                payload.get("client") == "android"
+                and settings.android_package_name
+                and payload.get("sub") == settings.android_package_name
+            ):
                 return await call_next(request)
         except (TokenExpiredError, TokenInvalidError):
             pass

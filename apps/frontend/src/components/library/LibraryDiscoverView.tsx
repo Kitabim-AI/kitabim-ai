@@ -961,7 +961,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                         )}
 
                         {/* Title */}
-                        <h1 className={`text-lg sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 ${language === 'en' && heroBook.titleEn ? '' : 'uyghur-text'}`}>
+                        <h1 className={`text-lg sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 ${isConvertedUyghurScript(language) || (language === 'en' && heroBook.titleEn) ? '' : 'uyghur-text'}`}>
                           {(() => {
                             const ht = getBookDisplayTitle(heroBook, language);
                             return heroBook.volume !== null && heroBook.volume !== undefined
@@ -1237,9 +1237,13 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
             const titleEn = (matchedBook?.titleEn || prog.bookTitleEn || '').trim();
             const authorEn = (matchedBook?.authorEn || prog.bookAuthorEn || '').trim();
             const showingEnglishTitle = language === 'en' && Boolean(titleEn);
-            const baseTitle = showingEnglishTitle
+            const isConverted = isConvertedUyghurScript(language);
+            const rawBaseTitle = showingEnglishTitle
               ? titleEn
               : prog.bookTitle || matchedBook?.title || '';
+            const baseTitle = isConverted && rawBaseTitle
+              ? convertUyghurForDisplay(rawBaseTitle, language, { titleCase: true })
+              : rawBaseTitle;
             const titleWithVolume =
               bookVolume !== null && bookVolume !== undefined && baseTitle
                 ? `${baseTitle} (${t('book.volume', { volume: bookVolume })})`
@@ -1284,14 +1288,14 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     book={syntheticBook}
                     className="w-full aspect-[5/7] mb-2.5 sm:mb-3.5 rounded-lg sm:rounded-xl group-hover:scale-[1.03] group-hover:shadow-xl transition-all duration-300"
                   >
-                    <div className="absolute top-2 end-2 z-20 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/10 uyghur-text">
+                    <div className={`absolute top-2 end-2 z-20 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/10 ${isLtrLanguage(language) ? '' : 'uyghur-text'}`}>
                       {t('library.readingHistory.lastReadPage', { page: prog.pageNumber })}
                     </div>
                   </LibraryBookCover>
 
                   <h3
-                    dir={showingEnglishTitle || isConvertedUyghurScript(language) ? 'ltr' : 'rtl'}
-                    className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug text-start ${showingEnglishTitle || isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}
+                    dir={showingEnglishTitle || isConverted ? 'ltr' : 'rtl'}
+                    className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug text-start ${showingEnglishTitle || isConverted ? '' : 'uyghur-text'}`}
                   >
                     {titleWithVolume}
                   </h3>
@@ -1300,7 +1304,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                 <div className="space-y-2 pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
                   {pct !== null && (
                     <div className="space-y-1">
-                      <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 truncate uyghur-text">
+                      <p className={`text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 truncate ${isLtrLanguage(language) ? '' : 'uyghur-text'}`}>
                         {t('library.showcase.pageProgress', {
                           current: prog.pageNumber,
                           total: totalPages,
@@ -1324,7 +1328,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     className="w-full py-1.5 sm:py-2 px-2.5 rounded-xl bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-95 transition-opacity"
                   >
                     <Play size={11} className="fill-current" />
-                    <span className="uyghur-text">
+                    <span className={isLtrLanguage(language) ? '' : 'uyghur-text'}>
                       {t('library.showcase.resumeAtPage', { page: prog.pageNumber })}
                     </span>
                   </button>

@@ -248,6 +248,7 @@ class Settings:
     operator_token: str = os.getenv("OPERATOR_TOKEN", "")
 
     # Multi-Client Attestation & CLI Worker Auth
+    android_package_name: str = os.getenv("ANDROID_PACKAGE_NAME", "").strip()
     apple_team_id: str = os.getenv("APPLE_TEAM_ID", "").strip()
     ios_bundle_id: str = os.getenv("IOS_BUNDLE_ID", "ai.kitabim.app").strip()
     ios_allow_sandbox_attest: bool = os.getenv(
