@@ -19,7 +19,8 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   onBrowseBooks,
   booksPool = [],
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { isAuthenticated } = useAuth();
 
   const [items, setItems] = useState<ReadingProgressEntry[]>([]);
@@ -84,8 +85,13 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
-    return items.filter((item) => (item.bookTitle || '').toLowerCase().includes(q));
-  }, [items, query]);
+    return items.filter((item) => {
+      const matched = booksById.get(item.bookId);
+      const ug = (item.bookTitle || matched?.title || '').toLowerCase();
+      const en = (item.bookTitleEn || matched?.titleEn || '').toLowerCase();
+      return ug.includes(q) || en.includes(q);
+    });
+  }, [items, query, booksById]);
 
   if (!isAuthenticated) {
     return <GuestAuthWall />;
@@ -101,11 +107,11 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fade-in" dir="rtl">
+    <div className="space-y-6 sm:space-y-8 animate-fade-in" dir={effectiveDir}>
       {/* Search Header */}
       <div className="flex flex-col-reverse md:flex-row items-center justify-between w-full gap-3 md:gap-4">
         <div className="relative flex-1 lg:flex-none lg:w-[40%] group w-full">
-          <div className="absolute inset-y-0 right-4 md:right-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
+          <div className="absolute inset-y-0 start-4 md:start-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
             <Search size={18} strokeWidth={3} className="md:w-5 md:h-5" />
           </div>
           <input
@@ -116,13 +122,13 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('library.readingHistory.searchPlaceholder')}
-            className={`w-full pr-11 md:pr-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-400 dark:placeholder:text-slate-500 text-base md:pl-14 ${
-              query ? 'pl-11' : 'pl-4'
+            className={`w-full ps-11 md:ps-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-400 dark:placeholder:text-slate-500 text-base md:pe-14 ${
+              query ? 'pe-11' : 'pe-4'
             }`}
-            dir="rtl"
+            dir={effectiveDir}
           />
           {query && (
-            <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
+            <div className="absolute inset-y-0 end-3 md:end-4 flex items-center gap-1 md:gap-2 z-10">
               <button
                 type="button"
                 onClick={() => {
@@ -180,7 +186,16 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
         <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
           {filteredItems.map((item) => {
             const matchedBook = booksById.get(item.bookId);
-            const rawAuthor = matchedBook?.author || item.bookAuthor || '';
+            const titleEn = (matchedBook?.titleEn || item.bookTitleEn || '').trim();
+            const authorEn = (matchedBook?.authorEn || item.bookAuthorEn || '').trim();
+            const showingEnglishTitle = language === 'en' && Boolean(titleEn);
+            const displayTitle = showingEnglishTitle
+              ? titleEn
+              : item.bookTitle || matchedBook?.title || '';
+            const showingEnglishAuthor = language === 'en' && Boolean(authorEn);
+            const rawAuthor = showingEnglishAuthor
+              ? authorEn
+              : matchedBook?.author || item.bookAuthor || '';
             const displayAuthor =
               rawAuthor && rawAuthor.trim() && rawAuthor.trim() !== 'Unknown Author'
                 ? rawAuthor.trim()
@@ -208,7 +223,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
                     {showCoverImg ? (
                       <img
                         src={item.bookCoverUrl!}
-                        alt={item.bookTitle || ''}
+                        alt={displayTitle}
                         className="absolute inset-0 w-full h-full object-cover"
                         loading="lazy"
                         onError={() =>
@@ -238,16 +253,17 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                   {/* Book Title */}
                   <h3
-                    className="text-right font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] uyghur-text"
-                    title={item.bookTitle || ''}
+                    dir={showingEnglishTitle ? 'ltr' : 'rtl'}
+                    className={`text-start font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] ${showingEnglishTitle ? '' : 'uyghur-text'}`}
+                    title={displayTitle}
                   >
-                    {item.bookTitle}
+                    {displayTitle}
                   </h3>
                 </div>
 
                 {/* Footer Metadata */}
                 <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-                  <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] uyghur-text">
+                  <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] ${showingEnglishAuthor ? '' : 'uyghur-text'}`}>
                     {displayAuthor}
                   </div>
                   <div className="flex items-center gap-1.5 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">

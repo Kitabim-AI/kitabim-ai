@@ -7,9 +7,17 @@ import { PersistenceService } from '../../services/persistenceService';
 import { ProverbDisplay } from '../common/ProverbDisplay';
 import { QuestionRotator } from '../common/QuestionRotator';
 import { BookCard } from './BookCard';
+import { DictionaryScopeDropdown } from './DictionaryScopeDropdown';
 import { HomeSearchTabResults } from './HomeSearchTabResults';
 import { SearchTabBar } from './SearchTabBar';
-import { getTabNoResultsKey, getTabPlaceholderKey } from './searchTabsConfig';
+import {
+  SearchTabKey,
+  getSavedDictionarySubTab,
+  getTabNoResultsKey,
+  getTabPlaceholderKey,
+  isDictionarySubTab,
+  saveDictionarySubTab,
+} from './searchTabsConfig';
 
 interface KeyDef {
   latin: string;
@@ -79,9 +87,27 @@ export const HomeView: React.FC = () => {
     fontSize,
   } = useAppContext();
 
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const isEn = language === 'en';
   const isBookTab = activeTab === 'books';
   const isEnUg = activeTab === 'en-ug';
+  const isDictionaryTab = isDictionarySubTab(activeTab);
+
+  const handleTopTabChange = (tab: SearchTabKey) => {
+    if (tab === 'dictionary') {
+      setActiveTab(getSavedDictionarySubTab());
+      return;
+    }
+    setActiveTab(tab);
+  };
+
+  const handleSelectDictionarySubTab = (subTab: SearchTabKey) => {
+    saveDictionarySubTab(subTab);
+    setActiveTab(subTab);
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 0);
+  };
   // The typed query is persisted in `homeSearchText` (AppContext) for every tab, so it
   // survives HomeView unmounting (opening/closing the reader) and carries over when the
   // user switches tabs. Book tabs additionally commit into `searchQuery` to trigger the fetch.
@@ -306,7 +332,7 @@ export const HomeView: React.FC = () => {
 
 
   return (
-    <div className={`flex flex-col items-center transition-all duration-1000 ${hasSearch ? 'pt-4 sm:pt-6' : 'pt-8 sm:pt-12 md:pt-20'}`} dir="rtl" lang="ug">
+    <div className={`flex flex-col items-center transition-all duration-1000 ${hasSearch ? 'pt-4 sm:pt-6' : 'pt-8 sm:pt-12 md:pt-20'}`} dir={dir} lang={language}>
       {/* Brand & Hero Section */}
       <div className={`text-center mb-6 sm:mb-8 md:mb-10 transition-all duration-1000 ${hasSearch ? 'scale-75 opacity-70 mb-4' : 'scale-100 opacity-100'}`}>
         <div className="flex flex-col items-center gap-2 mb-4 sm:mb-6">
@@ -332,42 +358,50 @@ export const HomeView: React.FC = () => {
       </div>
 
       {/* Search Section */}
-      <div className="w-full max-w-[840px] px-4 relative mb-8 sm:mb-10 md:mb-12">
+      <div className={`w-full ${isEn ? 'max-w-[960px]' : 'max-w-[840px]'} px-4 relative mb-8 sm:mb-10 md:mb-12`}>
         <div className="mb-4">
-          <SearchTabBar activeTab={activeTab} onChange={setActiveTab} />
+          <SearchTabBar activeTab={activeTab} onChange={handleTopTabChange} />
         </div>
-        <div className="relative group">
-          <button
-            onClick={handleSearchSubmit}
-            className={`absolute inset-y-0 ${isEnUg ? 'left-0 pl-4 sm:pl-6' : 'right-0 pr-4 sm:pr-6'} flex items-center text-[#94a3b8] group-focus-within:text-[#0369a1] dark:group-focus-within:text-[#38bdf8] transition-colors z-10`}
-          >
-            {activeTab === 'ask' ? (
-              <Bot size={20} className="sm:w-[22px] sm:h-[22px] text-[#0369a1] dark:text-[#38bdf8]" strokeWidth={2.5} />
-            ) : isInitialLoading && localSearch ? (
-              <RefreshCw size={20} className="sm:w-[22px] sm:h-[22px] animate-spin" strokeWidth={3} />
-            ) : (
-              <Search size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={3} />
-            )}
-          </button>
+        {/* z-30 lifts the search pill's backdrop-blur stacking context above QuestionRotator, keyboard map (z-20), and results */}
+        <div
+          className="relative z-30 group flex items-center bg-white/60 dark:bg-slate-900/60 backdrop-blur-2xl border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-[32px] focus-within:border-[#0369a1] dark:focus-within:border-[#38bdf8] focus-within:ring-[12px] focus-within:ring-[#0369a1]/5 dark:focus-within:ring-[#38bdf8]/5 transition-all shadow-xl"
+          dir={dir}
+        >
+          {isDictionaryTab ? (
+            <DictionaryScopeDropdown
+              activeSubTab={activeTab}
+              onSelect={handleSelectDictionarySubTab}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={handleSearchSubmit}
+              className="ps-4 sm:ps-6 pe-2 flex items-center shrink-0 text-[#94a3b8] group-focus-within:text-[#0369a1] dark:group-focus-within:text-[#38bdf8] transition-colors"
+            >
+              {activeTab === 'ask' ? (
+                <Bot size={20} className="sm:w-[22px] sm:h-[22px] text-[#0369a1] dark:text-[#38bdf8]" strokeWidth={2.5} />
+              ) : isInitialLoading && localSearch ? (
+                <RefreshCw size={20} className="sm:w-[22px] sm:h-[22px] animate-spin" strokeWidth={3} />
+              ) : (
+                <Search size={20} className="sm:w-[22px] sm:h-[22px]" strokeWidth={3} />
+              )}
+            </button>
+          )}
           <input
             ref={searchInputRef}
             type="text"
-            className={`w-full py-4 sm:py-5 bg-white/60 dark:bg-slate-900/60 backdrop-blur-2xl border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-[32px] text-base sm:text-lg font-normal text-[#1a1a1a] dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-500 outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] focus:ring-[12px] focus:ring-[#0369a1]/5 dark:focus:ring-[#38bdf8]/5 transition-all shadow-xl ${
-              isEnUg ? '' : 'uyghur-text'
-            } ${
-              isEnUg
-                ? `pl-12 md:pl-16 ${localSearch ? 'pr-14' : 'pr-6'}`
-                : `pr-12 md:pr-16 md:pl-28 ${localSearch ? 'pl-14' : 'pl-6'}`
-            }`}
+            className={`flex-1 min-w-0 bg-transparent border-none py-4 sm:py-5 text-base sm:text-lg font-normal text-[#1a1a1a] dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-500 outline-none ${
+              isEnUg || isEn ? '' : 'uyghur-text'
+            } ${isDictionaryTab ? 'ps-1' : 'ps-1 sm:ps-2'} pe-2`}
             placeholder={t(getTabPlaceholderKey(activeTab))}
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') handleSearchSubmit(); }}
-            dir={isEnUg ? 'ltr' : 'rtl'}
-            lang={isEnUg ? 'en' : 'ug'}
+            dir={isEnUg ? 'ltr' : dir}
+            lang={isEnUg ? 'en' : language}
             data-latin={isEnUg ? 'true' : undefined}
           />
-          <div className={`absolute inset-y-0 ${isEnUg ? 'right-0 pr-4 sm:pr-6' : 'left-0 pl-4 sm:pl-6'} flex items-center gap-0.5 z-10`} dir="ltr">
+          <div className="pe-3 sm:pe-4 flex items-center gap-0.5 shrink-0">
             {localSearch && (
               <button
                 type="button"
@@ -406,7 +440,7 @@ export const HomeView: React.FC = () => {
             dir="ltr"
           >
             {/* Keyboard Header */}
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-800" dir="rtl">
+            <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-800" dir={dir}>
               <div className="flex flex-col gap-0.5">
                 <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200 uyghur-text">
                   {t('home.keyboardMapTitle')}
@@ -516,7 +550,7 @@ export const HomeView: React.FC = () => {
 
         {/* Chat hint when no books match the query */}
         {chatHint && (
-          <p className="mt-4 text-center text-sm text-[#94a3b8] uyghur-text" dir="rtl">
+          <p className={`mt-4 text-center text-sm text-[#94a3b8] ${isEn ? '' : 'uyghur-text'}`} dir={dir}>
             {t(isTouchDevice ? 'home.tapToChat' : isMac ? 'home.pressReturnToChat' : 'home.pressEnterToChat')}
           </p>
         )}

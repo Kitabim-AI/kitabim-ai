@@ -115,8 +115,10 @@ class PagesRepository(BaseRepository[Page]):
                     'MaxWords=75, MinWords=35, ShortWord=2, StartSel="", StopSel=""') AS snippet,
                 p.text AS full_text,
                 b.title,
+                b.title_en,
                 b.volume,
                 b.author,
+                b.author_en,
                 b.cover_url,
                 {rank_projection}
             FROM pages p
@@ -169,7 +171,9 @@ class PagesRepository(BaseRepository[Page]):
                     "id": f"{row.book_id}_{row.page_number}",
                     "book_id": str(row.book_id),
                     "book_title": row.title,
+                    "book_title_en": getattr(row, "title_en", None),
                     "book_author": row.author,
+                    "book_author_en": getattr(row, "author_en", None),
                     "book_volume": row.volume,
                     "book_cover_url": row.cover_url,
                     "page_number": row.page_number,

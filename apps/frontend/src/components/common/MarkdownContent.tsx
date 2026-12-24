@@ -10,6 +10,8 @@ type MarkdownContentProps = {
   onTocPageClick?: (targetPhysicalPage: number) => void;
   isTocPage?: boolean;
   allowDashLists?: boolean;
+  dir?: 'rtl' | 'ltr' | 'auto';
+  lang?: string;
 };
 
 export const isTocPageContent = (text: string): boolean => {
@@ -90,6 +92,32 @@ const applyInline = (
   render: (match: string, group1: string, group2: string | undefined, key: number) => React.ReactNode
 ) => nodes.flatMap(node => (typeof node === 'string' ? splitInline(node, regex, render) : [node]));
 
+const ARABIC_RUN_RE = /(\u00AB?[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+(?:[\s\u00AB\u00BB().,:؛،؟\-–—]+[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+)*[\u00BB)]*)/g;
+
+const isolateArabicRuns = (value: string): React.ReactNode => {
+  if (!ARABIC_SCRIPT_RE.test(value)) return value;
+  const parts: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let matchIndex = 0;
+  for (const match of value.matchAll(ARABIC_RUN_RE)) {
+    const start = match.index!;
+    if (start > lastIndex) {
+      parts.push(value.slice(lastIndex, start));
+    }
+    const seg = match[0];
+    parts.push(
+      <bdi key={`bdi-${matchIndex++}`} dir="rtl" lang="ug">
+        {seg}
+      </bdi>
+    );
+    lastIndex = start + seg.length;
+  }
+  if (lastIndex < value.length) {
+    parts.push(value.slice(lastIndex));
+  }
+  return parts;
+};
+
 const renderInline = (text: string, onReferenceClick?: (bookId: string, pageNums: number[], isGraph?: boolean, query?: string) => void) => {
   let nodes: React.ReactNode[] = [text];
 
@@ -160,7 +188,7 @@ const renderInline = (text: string, onReferenceClick?: (bookId: string, pageNums
           }}
           className="text-inherit hover:opacity-70 underline decoration-dotted underline-offset-4 font-normal transition-all"
         >
-          {cleanText}
+          {isolateArabicRuns(cleanText)}
         </button>
       );
     }
@@ -208,10 +236,10 @@ const renderInline = (text: string, onReferenceClick?: (bookId: string, pageNums
   ));
 };
 
-const renderParagraph = (text: string, key: string, onReferenceClick?: (bookId: string, pageNums: number[]) => void) => {
+const renderParagraph = (text: string, key: string, onReferenceClick?: (bookId: string, pageNums: number[]) => void, blockDir?: 'rtl' | 'ltr' | 'auto') => {
   const lines = text.split('\n');
   return (
-    <p key={key}>
+    <p key={key} dir={blockDir}>
       {lines.map((line, idx) => (
         <React.Fragment key={`${key}-line-${idx}`}>
           {renderInline(line, onReferenceClick)}
@@ -365,7 +393,8 @@ const resolveTargetPhysicalPage = (
   return null;
 };
 
-export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className, style, onReferenceClick, contentPageOffset, contentPageMap, onTocPageClick, isTocPage, allowDashLists = false }) => {
+export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className, style, onReferenceClick, contentPageOffset, contentPageMap, onTocPageClick, isTocPage, allowDashLists = false, dir = 'rtl', lang = 'ug' }) => {
+  const blockDir: 'rtl' | 'ltr' | 'auto' | undefined = dir === 'rtl' ? undefined : dir;
   const effectiveIsTocPage = isTocPage !== undefined ? isTocPage : isTocPageContent(content);
   const normalized = (content || '').replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = normalized
@@ -510,9 +539,16 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
         i += 1;
       }
       const quoteText = quoteLines.join('\n');
+      const quoteHasArabic = ARABIC_SCRIPT_RE.test(quoteText);
+      const quoteDir = quoteHasArabic ? 'rtl' : blockDir;
       blocks.push(
-        <blockquote key={`quote-${key++}`} className="border-r-2 border-slate-200 pr-4 text-slate-600">
-          {renderParagraph(quoteText, `quote-${key}`, onReferenceClick)}
+        <blockquote
+          key={`quote-${key++}`}
+          dir={quoteDir}
+          lang={quoteHasArabic ? 'ug' : undefined}
+          className={`border-s-2 border-slate-200 ps-4 text-slate-600 ${quoteHasArabic && dir === 'ltr' ? 'uyghur-text text-end' : ''}`}
+        >
+          {renderParagraph(quoteText, `quote-${key}`, onReferenceClick, quoteDir)}
         </blockquote>
       );
       continue;
@@ -530,9 +566,9 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
         i += 1;
       }
       blocks.push(
-        <ol key={`ol-${key++}`} start={startNum} className="list-decimal pr-6 space-y-1">
+        <ol key={`ol-${key++}`} start={startNum} className="list-decimal ps-6 space-y-1">
           {items.map((item, idx) => (
-            <li key={`ol-${key}-item-${idx}`}>{renderInline(item, onReferenceClick)}</li>
+            <li key={`ol-${key}-item-${idx}`} dir={blockDir}>{renderInline(item, onReferenceClick)}</li>
           ))}
         </ol>
       );
@@ -546,9 +582,9 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
         i += 1;
       }
       blocks.push(
-        <ul key={`ul-${key++}`} className="list-disc pr-6 space-y-1">
+        <ul key={`ul-${key++}`} className="list-disc ps-6 space-y-1">
           {items.map((item, idx) => (
-            <li key={`ul-${key}-item-${idx}`}>{renderInline(item, onReferenceClick)}</li>
+            <li key={`ul-${key}-item-${idx}`} dir={blockDir}>{renderInline(item, onReferenceClick)}</li>
           ))}
         </ul>
       );
@@ -576,12 +612,12 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
           const headers = parseRow(headerLine);
           const rows = bodyLines.map(parseRow);
           blocks.push(
-            <div key={`table-${key++}`} className="overflow-x-auto my-2" dir="rtl">
+            <div key={`table-${key++}`} className="overflow-x-auto my-2" dir={dir}>
               <table className="w-full border-collapse text-sm text-slate-800 dark:text-slate-200">
                 <thead>
                   <tr>
                     {headers.map((h, idx) => (
-                      <th key={idx} className="border border-slate-200 dark:border-slate-800 px-3 py-2 bg-slate-50 dark:bg-slate-900 font-bold text-right text-slate-900 dark:text-slate-100">
+                      <th key={idx} className="border border-slate-200 dark:border-slate-800 px-3 py-2 bg-slate-50 dark:bg-slate-900 font-bold text-start text-slate-900 dark:text-slate-100">
                         {renderInline(h, onReferenceClick)}
                       </th>
                     ))}
@@ -610,7 +646,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
                         `}
                       >
                         {row.map((cell, cellIdx) => (
-                          <td key={cellIdx} className={`border border-slate-200 dark:border-slate-800 px-3 py-2 text-right ${isClickable ? 'group-hover:underline' : ''}`}>
+                          <td key={cellIdx} className={`border border-slate-200 dark:border-slate-800 px-3 py-2 text-start ${isClickable ? 'group-hover:underline' : ''}`}>
                             {renderInline(cell, onReferenceClick)}
                           </td>
                         ))}
@@ -624,7 +660,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
         } else {
           const rows = dataLines.map(parseRow);
           blocks.push(
-            <div key={`table-${key++}`} className="overflow-x-auto my-2" dir="rtl">
+            <div key={`table-${key++}`} className="overflow-x-auto my-2" dir={dir}>
               <table className="w-full border-collapse text-sm text-slate-800 dark:text-slate-200">
                 <tbody>
                   {rows.map((row, rowIdx) => {
@@ -649,7 +685,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
                         `}
                       >
                         {row.map((cell, cellIdx) => (
-                          <td key={cellIdx} className={`px-3 py-1.5 text-right ${isClickable ? 'group-hover:underline' : ''}`}>
+                          <td key={cellIdx} className={`px-3 py-1.5 text-start ${isClickable ? 'group-hover:underline' : ''}`}>
                             {renderInline(cell, onReferenceClick)}
                           </td>
                         ))}
@@ -678,13 +714,13 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
       i += 1;
     }
     if (paragraphLines.length) {
-      blocks.push(renderParagraph(paragraphLines.join('\n'), `p-${key++}`, onReferenceClick));
+      blocks.push(renderParagraph(paragraphLines.join('\n'), `p-${key++}`, onReferenceClick, blockDir));
     }
   }
 
   const containerClass = [className, 'space-y-4'].filter(Boolean).join(' ');
   return (
-    <div className={containerClass} style={style} dir="rtl" lang="ug">
+    <div className={containerClass} style={style} dir={dir} lang={lang}>
       {blocks}
     </div>
   );

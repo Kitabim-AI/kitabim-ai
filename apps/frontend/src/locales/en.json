@@ -91,10 +91,10 @@
   },
   "app": {
     "name": "Kitabim.AI",
-    "tagline": "Powerful AI Library",
-    "welcome": "Welcome to Uyghur Library and Knowledge World",
+    "tagline": "Your AI-Powered Library",
+    "welcome": "Welcome to Kitabim.AI — The Uyghur Digital Library",
     "footer": {
-      "text": "Uyghur Electronic Library - Combining Knowledge and Culture with Artificial Intelligence",
+      "text": "Kitabim.AI — Combining Uyghur Knowledge and Culture with Artificial Intelligence",
       "copyright": "All Rights Reserved",
       "contactUs": "Contact Us",
       "donate": "Donate",
@@ -103,13 +103,13 @@
   },
   "nav": {
     "home": "Home",
-    "library": "Public Library",
-    "globalChat": "Global Assistant",
+    "library": "Library",
+    "globalChat": "Zérekchaq",
     "spellCheck": "Spell Check",
     "joinUs": "Join Us",
     "admin": "Admin",
     "addBook": "Add Book",
-    "graph": "Knowledge Graph",
+    "graph": "Graph",
     "dictionary": "Dictionary",
     "quran": "Quran",
     "switchLanguage": "Switch Language",
@@ -123,23 +123,23 @@
     "system": "System"
   },
   "home": {
-    "searchOrChatPlaceholder": "Ask questions or search books, authors or topics...",
-    "searchPlaceholder": "Search books, authors or topics...",
+    "searchOrChatPlaceholder": "Ask questions or search by book, author, or topic...",
+    "searchPlaceholder": "Search by book, author, or topic...",
     "placeholders": {
       "ask": "Ask questions about any book in our library...",
       "books": "Search by book title, author, or category...",
       "content": "Search for an exact phrase inside book content...",
       "history": "Search historical terms, figures, or events...",
-      "dictionary": "Search words and definitions in Uyghur dictionary...",
+      "dictionary": "Search words and definitions in the Uyghur dictionary...",
       "quran": "Search Quran verses, surahs, or translations...",
       "proverbs": "Search Uyghur proverbs and sayings...",
       "names": "Search Uyghur names and their meanings...",
       "spellCheck": "Enter a word to check its spelling...",
-      "synonyms": "Search words and synonyms in Uyghur synonym dictionary...",
+      "synonyms": "Search words and synonyms in the synonym dictionary...",
       "enUg": "Enter an English or Uyghur word to translate..."
     },
     "noResults": {
-      "ask": "Sorry, no matching answers found.",
+      "ask": "Sorry, Zérekchaq is currently busy. Please try again in a moment.",
       "books": "Sorry, no books found.",
       "content": "Sorry, no content found.",
       "history": "Sorry, no historical terms found.",
@@ -155,9 +155,9 @@
     "searchResults": "Search Results",
     "resultsFor": "Results for",
     "totalBooks": "books",
-    "pressEnterToChat": "Press Enter to ask the assistant",
-    "pressReturnToChat": "Press Return to ask the assistant",
-    "tapToChat": "Tap the search icon to ask the assistant",
+    "pressEnterToChat": "Press Enter to chat with Zérekchaq",
+    "pressReturnToChat": "Press Return to chat with Zérekchaq",
+    "tapToChat": "Tap the Zérekchaq icon to start chatting",
     "recentQuestions": "Recently answered questions",
     "keyboardMapTooltip": "Show Uyghur keyboard map",
     "keyboardMapTitle": "Uyghur Keyboard Layout Map",
@@ -180,18 +180,32 @@
     },
     "spellCheck": {
       "known": "\"{{word}}\" is spelled correctly.",
-      "unknown": "\"{{word}}\" was not found in the spelling word list.",
+      "unknown": "\"{{word}}\" was not found in the spell-check dictionary.",
       "suggestions": "Similar spellings"
+    },
+    "dictionaryMenu": {
+      "title": "Target dictionary",
+      "selectLabel": "Dictionary source",
+      "labels": {
+        "dictionary": "Explanatory"
+      },
+      "descriptions": {
+        "dictionary": "Words & definitions",
+        "names": "Uyghur names index",
+        "synonyms": "Related words",
+        "spell-check": "Verify word spelling",
+        "en-ug": "Bilingual translation (LTR)"
+      }
     },
     "backspaceKey": "Backspace"
   },
   "library": {
-    "title": "Public Library",
-    "subtitle": "All treasures in Kitabim system",
+    "title": "Kitabim Library",
+    "subtitle": "Explore every treasure in the Kitabim collection",
     "systemStatus": "System Status",
     "active": "Active",
     "empty": {
-      "title": "Library is currently empty",
+      "title": "The library is currently empty",
       "message": "There are no books here yet. Try exploring other pages."
     },
     "noResults": {
@@ -312,16 +326,16 @@
       "title": "Book Summary",
       "loading": "Loading summary...",
       "noSummary": "No summary available for this book.",
-      "aiBadge": "AI Generated"
+      "aiBadge": "AI-Generated"
     }
   },
   "chat": {
     "chat": "Chat",
-    "title": "Global Assistant",
+    "title": "Chat with Zérekchaq",
     "subtitle": "Ask questions about all books",
-    "globalAssistant": "Global Assistant",
+    "globalAssistant": "Chat with Zérekchaq",
     "sidebarSubtitle": "Chat by content",
-    "historyTitle": "Conversation History",
+    "historyTitle": "History",
     "newChat": "New Chat",
     "noHistory": "No conversation history yet",
     "loginToSaveHistory": "Log in to save and view your conversation history.",
@@ -334,26 +348,32 @@
     "allBooks": "All Books",
     "libraryBookCount": "There are {{count}} books in the library",
     "welcome": {
-      "title": "Welcome to AI Assistant",
-      "message": "I can compare all books in the library and provide the best answer to your question",
-      "disclaimer": "My answers are completely based on content of the books, if it doesn't match with your political view, please be patient with me."
+      "title": "Welcome to Zérekchaq",
+      "message": "Zérekchaq searches across all books in the library to give you the best possible answer.",
+      "disclaimer": "Note: Zérekchaq's answers are based solely on books in our library and are provided for informational purposes only. Please keep in mind that viewpoints and perspectives may vary across works."
     },
     "bookAssistant": "Chat About This Book",
     "bookAssistantWelcome": "Hello! I can help you with questions about this book. What would you like to ask?",
     "you": "You",
-    "ai": "Kitabim.AI",
+    "ai": "Zérekchaq",
     "inputPlaceholder": "Type your question here...",
     "inputPlaceholderBook": "Type your question...",
     "inputPlaceholderWithLimit": "Type your question... ({{usage}}/{{limit}} used)",
     "limitReached": "Daily chat limit reached. Please try again tomorrow.",
-    "invalidLanguage": "Please write your question in Uyghur.",
+    "invalidLanguage": "Please write your question in English or Uyghur.",
     "textTooLong": "Your question is too long. The maximum length is 500 characters.",
     "usageInfo": "Messages used: {{usage}} of {{limit}}",
     "answerCost": "Answer cost: {{cost}}, {{tokens}} tokens",
     "donate": "Donate",
-    "donateTooltip": "Support Kitabim to keep the service free and running",
-    "costTooltip": "AI model cost spent on this answer",
-    "costBreakdownTooltip": "Chat: {chatCost} + Voice: {ttsCost}",
+    "donateTooltip": "Support Kitabim.AI to help keep the service free and running",
+    "costTooltip": "AI model cost for this answer",
+    "costBreakdownTooltip": "Chat: {{chatCost}} + Voice: {{ttsCost}}",
+    "likeAnswer": "Helpful answer",
+    "dislikeAnswer": "Not helpful",
+    "errorFallback": "Sorry, I couldn't generate an answer. Please try again.",
+    "conversationFallback": "Conversation",
+    "volumeLabel": "Vol. {{volume}}",
+    "pageShortLabel": "p. {{page}}",
     "tts": {
       "listen": "Listen to answer",
       "play": "Play",
@@ -372,11 +392,11 @@
     "noContentFound": "No content found.",
     "partialResultsWarning": "Warning: Some sources could not be searched due to a temporary system error. The answer below may be incomplete.",
     "thinkingPhrases": [
-      "I understand your question",
-      "Let me think about this",
-      "Searching through the books",
-      "Looking a bit deeper",
-      "I will find an answer to this"
+      "Good question...",
+      "Thinking it through...",
+      "Searching through the library...",
+      "Looking a bit deeper...",
+      "Checking the sources..."
     ],
     "agent": {
       "analyzing": "Analyzing your question",
@@ -394,16 +414,16 @@
       "readingPage": "Reading current page",
       "grading": "Selecting best context",
       "decomposing": "Splitting into {{count}} questions",
-      "foundContent": "Found {{count}}",
+      "foundContent": "Found {{count}} excerpts",
       "noContentFound": "No content found",
-      "foundBooks": "Found {{count}} books",
+      "foundBooks": "Found {{count}} book(s)",
       "noBooksFound": "No books found",
-      "foundRecord": "Found {{count}} record",
+      "foundRecord": "Found {{count}} record(s)",
       "noRecordFound": "No record found",
-      "keptContent": "{{kept}} of {{total}} content kept",
+      "keptContent": "Kept {{kept}} of {{total}} excerpts",
       "keptBooks": "{{kept}} of {{total}} books kept",
       "queryingGraph": "Querying knowledge graph",
-      "foundRelations": "Found {{count}} relations",
+      "foundRelations": "Found {{count}} relation(s)",
       "noRelationsFound": "No relations found"
     }
   },
@@ -445,7 +465,7 @@
     "unmarkAsTocTitle": "Remove Table of Contents flag from this page",
     "reprocess": {
       "title": "Reprocess Page",
-      "message": "This page has your edits. Reprocessing will lose them. Are you sure?",
+      "message": "This page has saved edits that will be lost if you reprocess it. Are you sure?",
       "confirm": "Reprocess"
     },
     "guestLimitTitle": "Sign in or register to keep reading",
@@ -710,7 +730,7 @@
         "opensFor": "Opens for",
         "openedFor": "Opened for",
         "reset": "Restore",
-        "forceOpen": "Break",
+        "forceOpen": "Force Open",
         "confirmForceOpen": "Are you sure you want to manually open the circuit breaker? This will stop all LLM processing.",
         "states": {
           "closed": "Closed",
@@ -753,7 +773,7 @@
       "deleteError": "Failed to delete word."
     },
     "dictionary": {
-      "title": "Dictionary Management",
+      "title": "Explanatory Dictionary",
       "searchPlaceholder": "Search dictionary...",
       "totalWords": "Total {{count}} entries",
       "wordNotFound": "Word not found in dictionary.",
@@ -1150,7 +1170,7 @@
     },
     "delete": {
       "title": "Confirm Deletion",
-      "message": "Are you sure you want to delete this book? This will permanently remove it from the global library platform.",
+      "message": "Are you sure you want to delete this book? This will permanently remove it from the library.",
       "confirm": "Delete Permanently"
     },
     "visibilityError": {
@@ -1160,23 +1180,23 @@
   },
   "auth": {
     "signIn": "Sign In",
-    "loginWithGoogle": "Login with Google",
+    "loginWithGoogle": "Sign in with Google",
     "loginWith": "with",
-    "loginWithFacebook": "Login with Facebook",
-    "loginWithTwitter": "Login with X",
-    "loggingIn": "Logging in...",
-    "logout": "Logout",
+    "loginWithFacebook": "Sign in with Facebook",
+    "loginWithTwitter": "Sign in with X",
+    "loggingIn": "Signing in...",
+    "logout": "Sign Out",
     "yourRole": "Your Role:",
     "signInMessage": "You need to sign in to use this feature.",
     "errors": {
       "signup_email_domain_rejected": "Temporary or unroutable email domains cannot be used to register. Please sign in with a standard email address.",
-      "signup_verification_unavailable": "Sign-up verification is temporarily busy. Please try again in a moment.",
+      "signup_verification_unavailable": "Sign-up verification is temporarily unavailable. Please try again in a moment.",
       "oauth_login_failed": "Sign-in failed. Please try again.",
       "email_not_verified": "Your email address is not verified with the sign-in provider.",
       "email_already_exists": "An account with this email already exists. Please sign in with your original provider.",
       "account_disabled": "Your account has been disabled."
     },
-    "signInToUseChat": "Sign in to chat with Zerekchaq..."
+    "signInToUseChat": "Sign in to chat with Zérekchaq..."
   },
   "joinUs": {
     "hero": {
@@ -1186,7 +1206,7 @@
     },
     "whoWeAre": {
       "title": "Who We Are",
-      "paragraph1": "Kitabim.AI is a community-driven platform dedicated to preserving, digitizing, and making accessible Uyghur books and literature. We combine cutting-edge AI technology with human expertise to create the largest digital Uyghur library.",
+      "paragraph1": "Kitabim.AI is a community-driven platform dedicated to preserving, digitizing, and making Uyghur books and literature accessible. We combine modern AI technology with human expertise to build the first AI-powered digital Uyghur library.",
       "paragraph2": "Our mission is to ensure that Uyghur culture, knowledge, and literary heritage are preserved for future generations. We believe that access to knowledge in one's native language is a fundamental right."
     },
     "spellingMistakes": {
@@ -1196,8 +1216,8 @@
     },
     "smartLibrary": {
       "title": "Smart Library & Chat",
-      "paragraph1": "Our platform is not just for reading books. We have implemented a Retrieval-Augmented Generation (RAG) based knowledge system that can answer any questions based on the factual knowledge within the books.",
-      "paragraph2": "With our 'Smart Chat' feature, you can search for information across all books in the library and chat directly with an intelligent AI assistant in your native language."
+      "paragraph1": "Our platform is not just for reading books. We have built a Retrieval-Augmented Generation (RAG) knowledge system that answers your questions directly from the books in our library.",
+      "paragraph2": "With Zérekchaq, you can search across all books in the library and chat directly about their contents in Uyghur or English."
     },
     "howToHelp": {
       "title": "How You Can Help",
@@ -1225,7 +1245,7 @@
         "benefit2": "Support faster book digitization",
         "benefit3": "Help us scale to more books",
         "button": "Make a Donation",
-        "comingSoon": "Donation system coming soon! Thank you for your interest in supporting Kitabim.AI"
+        "comingSoon": "Donation system coming soon! Thank you for your interest in supporting Kitabim.AI."
       }
     },
     "contact": {
@@ -1288,7 +1308,7 @@
     "questionLabel": "Question",
     "answerLabel": "Answer",
     "textCopied": "Text Copied!",
-    "pasteHint": "Full text copied — press Cmd+V / Ctrl+V in post window to paste full content"
+    "pasteHint": "Full text copied — press Cmd+V (Ctrl+V on Windows) in the post window to paste it."
   },
   "bookmarks": {
     "bookmarkPage": "Bookmark this page",
@@ -1307,7 +1327,7 @@
   },
   "graph": {
     "title": "Knowledge Graph",
-    "subtitle": "Interactive visualization of entities and relations extracted from digitized books",
+    "subtitle": "Interactive visualization of entities and relationships extracted from digitized books",
     "searchPlaceholder": "Search entities (e.g. names, places)...",
     "loading": "Loading knowledge graph...",
     "noData": "No nodes found matching your search.",

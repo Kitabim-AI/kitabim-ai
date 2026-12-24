@@ -6,6 +6,7 @@ export interface PendingCorrection {
   issueId: number;
   bookId: string;
   bookTitle?: string;
+  bookTitleEn?: string | null;
   pageNum: number;
   originalWord: string;
   correctedWord: string;

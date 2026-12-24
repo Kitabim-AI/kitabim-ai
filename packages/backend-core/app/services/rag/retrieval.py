@@ -355,9 +355,11 @@ async def vector_search(
             bm25_top_k = rag_top_k
 
         active_q = getattr(ctx, "_active_search_query", None)
+        retrieval_q = getattr(ctx, "retrieval_query", None)
         effective_q_text = (
             query_text
             or (active_q if isinstance(active_q, str) else None)
+            or (retrieval_q if isinstance(retrieval_q, str) else None)
             or (
                 ctx.enriched_question
                 if isinstance(getattr(ctx, "enriched_question", None), str)
@@ -370,6 +372,13 @@ async def vector_search(
             )
             or ""
         ).strip()
+        if (
+            effective_q_text
+            and isinstance(retrieval_q, str)
+            and retrieval_q.strip()
+            and not any("\u0600" <= ch <= "\u06ff" for ch in effective_q_text)
+        ):
+            effective_q_text = retrieval_q.strip()
         if effective_q_text:
             from app.services.uyghur_bm25 import lemmatize_bm25_query_async
 

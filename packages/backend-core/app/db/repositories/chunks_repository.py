@@ -1022,8 +1022,10 @@ class ChunksRepository(BaseRepository[Chunk]):
                 km.content_page_number,
                 km.text,
                 b.title,
+                b.title_en,
                 b.volume,
                 b.author,
+                b.author_en,
                 sec.section_id,
                 sec.section_title,
                 km.rank
@@ -1080,8 +1082,10 @@ class ChunksRepository(BaseRepository[Chunk]):
                 ),
                 "text": row.text,
                 "title": row.title,
+                "title_en": _opt_str(getattr(row, "title_en", None)),
                 "volume": row.volume,
                 "author": row.author,
+                "author_en": _opt_str(getattr(row, "author_en", None)),
                 "rank": float(row.rank),
             }
             for row in rows

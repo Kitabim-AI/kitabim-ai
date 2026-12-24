@@ -132,7 +132,8 @@ const UserRow: React.FC<UserRowProps> = ({
   isSaving,
   isOwnRecord
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [showRoleDropdown, setShowRoleDropdown] = useState(false);
   const [showStatusDropdown, setShowStatusDropdown] = useState(false);
 
@@ -193,7 +194,7 @@ const UserRow: React.FC<UserRowProps> = ({
                 )}
 
                 {isEditing && showRoleDropdown && (
-                  <div className="absolute top-full right-0 mt-2 w-32 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl glass-panel shadow-2xl z-[100] overflow-hidden py-1.5 border border-[#0369a1]/10 dark:border-[#38bdf8]/15 rounded-xl" dir="rtl">
+                  <div className="absolute top-full start-0 mt-2 w-32 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl glass-panel shadow-2xl z-[100] overflow-hidden py-1.5 border border-[#0369a1]/10 dark:border-[#38bdf8]/15 rounded-xl" dir={effectiveDir}>
                     {(['admin', 'editor', 'reader'] as const).map((role) => (
                       <button
                         key={role}
@@ -228,7 +229,7 @@ const UserRow: React.FC<UserRowProps> = ({
                 )}
 
                 {isEditing && showStatusDropdown && (
-                  <div className="absolute top-full right-0 mt-2 w-32 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl glass-panel shadow-2xl z-[100] overflow-hidden py-1.5 border border-[#0369a1]/10 dark:border-[#38bdf8]/15 rounded-xl" dir="rtl">
+                  <div className="absolute top-full start-0 mt-2 w-32 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl glass-panel shadow-2xl z-[100] overflow-hidden py-1.5 border border-[#0369a1]/10 dark:border-[#38bdf8]/15 rounded-xl" dir={effectiveDir}>
                     {([
                       { value: true, key: 'active' },
                       { value: false, key: 'inactive' }
@@ -382,7 +383,8 @@ const UserRow: React.FC<UserRowProps> = ({
 }
 
 export function UserManagementPanel() {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const isAdmin = useIsAdmin();
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<UserPublic[]>([]);
@@ -550,7 +552,7 @@ export function UserManagementPanel() {
   }
 
   return (
-    <div className="space-y-6 md:space-y-8 animate-fade-in" dir="rtl" lang="ug">
+    <div className="space-y-6 md:space-y-8 animate-fade-in" dir={effectiveDir} lang={language}>
 
 
       {/* Search and Filters Bar */}
@@ -600,12 +602,12 @@ export function UserManagementPanel() {
 
       <div className="glass-panel dark:bg-slate-900/60 shadow-xl border border-[#0369a1]/10 dark:border-slate-800 rounded-[16px] md:rounded-[24px]" style={{ padding: 0, overflow: 'visible' }}>
         <div className="overflow-x-auto rounded-[16px] md:rounded-[24px]" style={{ overflow: 'hidden' }}>
-          <table className="w-full text-right lg:min-w-[700px]" dir="rtl">
+          <table className="w-full text-start lg:min-w-[700px]" dir={effectiveDir}>
             <thead>
               <tr className="bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 text-[12px] md:text-[14px] lg:text-[16px] font-normal text-[#0369a1] dark:text-[#38bdf8] uppercase border-b border-[#0369a1]/10 dark:border-slate-800">
-                <th scope="col" className="px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.user')}</th>
+                <th scope="col" className="px-4 md:px-8 py-3 md:py-5 text-start font-normal">{t('admin.users.user')}</th>
                 <th scope="col" className="hidden lg:table-cell px-4 md:px-6 py-3 md:py-5 text-center font-normal">{t('admin.users.provider')}</th>
-                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-start font-normal">
                   <div className="flex items-center gap-1 md:gap-2 relative">
                     {t('admin.users.role')}
                     <button
@@ -643,7 +645,7 @@ export function UserManagementPanel() {
                     )}
                   </div>
                 </th>
-                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-start font-normal">
                   <div className="flex items-center gap-1 md:gap-2 relative">
                     {t('admin.users.status')}
                     <button
@@ -680,8 +682,8 @@ export function UserManagementPanel() {
                     )}
                   </div>
                 </th>
-                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.joinedDate')}</th>
-                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-right font-normal">{t('admin.users.lastLogin')}</th>
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-start font-normal">{t('admin.users.joinedDate')}</th>
+                <th scope="col" className="hidden lg:table-cell px-4 md:px-8 py-3 md:py-5 text-start font-normal">{t('admin.users.lastLogin')}</th>
                 <th scope="col" className="px-4 md:px-8 py-3 md:py-5 text-left font-normal">{t('admin.table.actions')}</th>
               </tr>
             </thead>

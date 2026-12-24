@@ -137,9 +137,10 @@ interface AgentThinkingStepsProps {
 }
 
 export const AgentThinkingSteps: React.FC<AgentThinkingStepsProps> = React.memo(({ steps, fontSize, compact = false, className = '' }) => {
-  const { t } = useI18n();
+  const { t, dir, language } = useI18n();
   const isAdmin = useIsAdmin();
   const textSize = fontSize ? Math.max(fontSize - 2, 11) : 12;
+  const textClass = language === 'en' ? '' : 'uyghur-text';
 
   return (
     <div
@@ -156,8 +157,8 @@ export const AgentThinkingSteps: React.FC<AgentThinkingStepsProps> = React.memo(
         return (
           <div
             key={step.id}
-            dir="rtl"
-            className={`flex items-center gap-2 uyghur-text transition-opacity duration-300 ${
+            dir={dir}
+            className={`flex items-center gap-2 ${textClass} transition-opacity duration-300 ${
               isActive ? 'opacity-100' : 'opacity-50'
             }`}
             style={{ fontSize: `${textSize}px` }}
@@ -170,9 +171,9 @@ export const AgentThinkingSteps: React.FC<AgentThinkingStepsProps> = React.memo(
               <span className="w-3 h-3 rounded-full border border-current shrink-0" />
             )}
 
-            <span className="text-[#0369a1] dark:text-[#38bdf8] font-normal uyghur-text">
+            <span className={`text-[#0369a1] dark:text-[#38bdf8] font-normal ${textClass}`}>
               {label}{isActive ? '...' : ''}
-              {sublabel && <span className="opacity-80 mx-1 uyghur-text">— {sublabel}</span>}
+              {sublabel && <span className={`opacity-80 mx-1 ${textClass}`}>— {sublabel}</span>}
             </span>
 
             {isAdmin && step.tool && (

@@ -20,6 +20,7 @@ import { GuestAuthWall } from '../reader/GuestAuthWall';
 export interface BookWithBookmarks {
   bookId: string;
   bookTitle: string;
+  bookTitleEn?: string | null;
   bookCoverUrl: string | null;
   pageNumber?: number;
   updatedAt: string;
@@ -37,7 +38,8 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   onOpenBookmark,
   onCountChange,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { isAuthenticated } = useAuth();
 
   const [books, setBooks] = useState<BookWithBookmarks[]>([]);
@@ -95,6 +97,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
             if (!existing.bookTitle && bm.bookTitle) {
               existing.bookTitle = bm.bookTitle;
             }
+            if (!existing.bookTitleEn && bm.bookTitleEn) {
+              existing.bookTitleEn = bm.bookTitleEn;
+            }
             if (bm.createdAt > existing.updatedAt) {
               existing.updatedAt = bm.createdAt;
             }
@@ -103,6 +108,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
             bookMap.set(bm.bookId, {
               bookId: bm.bookId,
               bookTitle: bm.bookTitle || prog?.bookTitle || '',
+              bookTitleEn: bm.bookTitleEn || prog?.bookTitleEn || null,
               bookCoverUrl: prog?.bookCoverUrl || null,
               pageNumber: prog?.pageNumber,
               updatedAt: bm.createdAt,
@@ -151,7 +157,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
 
     return books
       .map((book) => {
-        const titleMatches = book.bookTitle.toLowerCase().includes(q);
+        const titleMatches =
+          book.bookTitle.toLowerCase().includes(q) ||
+          (book.bookTitleEn || '').toLowerCase().includes(q);
         const matchingBookmarks = book.bookmarks.filter(
           (bm) =>
             bm.name.toLowerCase().includes(q) ||
@@ -224,11 +232,11 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   }
 
   return (
-    <div className="space-y-8 animate-fade-in" dir="rtl">
+    <div className="space-y-8 animate-fade-in" dir={effectiveDir}>
       {/* Search Header */}
       <div className="flex flex-col-reverse md:flex-row items-center justify-between w-full gap-3 md:gap-4">
         <div className="relative flex-1 lg:flex-none lg:w-[40%] group w-full">
-          <div className="absolute inset-y-0 right-4 md:right-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
+          <div className="absolute inset-y-0 start-4 md:start-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
             <Search size={18} strokeWidth={3} className="md:w-5 md:h-5" />
           </div>
           <input
@@ -245,13 +253,13 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
               t('library.readingBookmarks.searchPlaceholder') ||
               'خەتكۈشلېرىڭىزدىن ئىزدەڭ...'
             }
-            className={`w-full pr-11 md:pr-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-400 dark:placeholder:text-slate-500 text-base md:pl-14 ${
-              query ? 'pl-11' : 'pl-4'
+            className={`w-full ps-11 md:ps-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-400 dark:placeholder:text-slate-500 text-base md:pe-14 ${
+              query ? 'pe-11' : 'pe-4'
             }`}
-            dir="rtl"
+            dir={effectiveDir}
           />
           {query && (
-            <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
+            <div className="absolute inset-y-0 end-3 md:end-4 flex items-center gap-1 md:gap-2 z-10">
               <button
                 type="button"
                 onClick={() => {
@@ -331,7 +339,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   >
                     <img
                       src={coverSrc}
-                      alt={book.bookTitle}
+                      alt={language === 'en' && book.bookTitleEn ? book.bookTitleEn : book.bookTitle}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
@@ -358,19 +366,28 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                     {book.pageNumber !== undefined && (
                       <div className="absolute top-2 start-2 px-2 py-0.5 bg-slate-950/75 dark:bg-slate-900/85 backdrop-blur-md text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-md border border-white/10">
                         <History size={11} className="text-[#38bdf8]" />
-                        <span className="uyghur-text">{book.pageNumber}-بەت</span>
+                        <span className={language === 'en' ? '' : 'uyghur-text'}>
+                          {t('library.readingHistory.lastReadPage', { page: book.pageNumber })}
+                        </span>
                       </div>
                     )}
                   </div>
 
                   {/* Book Title */}
-                  <h3
-                    onClick={() => onOpenBook(book.bookId, book.pageNumber)}
-                    className="font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 uyghur-text line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full"
-                    title={book.bookTitle}
-                  >
-                    {book.bookTitle || t('common.untitled') || 'نامسىز كىتاب'}
-                  </h3>
+                  {(() => {
+                    const showingEnglish = language === 'en' && Boolean(book.bookTitleEn);
+                    const displayTitle = showingEnglish ? book.bookTitleEn! : book.bookTitle;
+                    return (
+                      <h3
+                        dir={showingEnglish ? 'ltr' : 'rtl'}
+                        onClick={() => onOpenBook(book.bookId, book.pageNumber)}
+                        className={`font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 ${showingEnglish ? '' : 'uyghur-text'} line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full`}
+                        title={displayTitle}
+                      >
+                        {displayTitle || t('common.untitled')}
+                      </h3>
+                    );
+                  })()}
 
                   {/* Continue Reading Action Button */}
                   <button
@@ -385,7 +402,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                 </div>
 
                 {/* Left Side (RTL End): Bookmarks List for This Book */}
-                <div className="flex-1 flex flex-col justify-start border-t md:border-t-0 md:border-r border-slate-200/80 dark:border-slate-800/80 pt-4 md:pt-0 md:pr-6 lg:pr-8 min-w-0">
+                <div className="flex-1 flex flex-col justify-start border-t md:border-t-0 md:border-s border-slate-200/80 dark:border-slate-800/80 pt-4 md:pt-0 md:ps-6 lg:ps-8 min-w-0">
                   {/* Bookmarks Section Header */}
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/60 mb-3">
                     <div className="flex items-center gap-2">

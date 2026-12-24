@@ -29,6 +29,18 @@
       }
       var meta = document.querySelector('meta[name="color-scheme"]');
       if (meta) meta.setAttribute('content', t);
+      var lang = 'ug';
+      try {
+        if (/^\/en(\/|$)/i.test(window.location.pathname)) {
+          lang = 'en';
+          localStorage.setItem('kitabim_language', 'en');
+        } else {
+          var savedLang = localStorage.getItem('kitabim_language');
+          if (savedLang === 'en' || savedLang === 'ug') lang = savedLang;
+        }
+      } catch (e) {}
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
     })();
   </script>
   <style>
@@ -121,7 +133,7 @@
   <link rel="stylesheet" href="/index.css">
 </head>
 
-<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 notranslate" dir="rtl" translate="no">
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 notranslate" translate="no">
   <div id="root"></div>
   <script type="module" src="/index.tsx"></script>
 </body>

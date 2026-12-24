@@ -111,7 +111,9 @@ class IgnoreIssuesRequest(BaseModel):
 class RandomBookOut(BaseModel):
     book_id: str
     title: str
+    title_en: Optional[str] = None
     author: Optional[str]
+    author_en: Optional[str] = None
     volume: Optional[int]
     total_pages: int
     total_issues: int
@@ -183,7 +185,9 @@ async def get_random_book_with_issues(
             SELECT
                 b.id as book_id,
                 b.title,
+                b.title_en,
                 b.author,
+                b.author_en,
                 b.volume,
                 b.total_pages,
                 COALESCE(ic.total, 0) as total_issues,
@@ -211,7 +215,9 @@ async def get_random_book_with_issues(
     return RandomBookOut(
         book_id=row.book_id,
         title=row.title,
+        title_en=getattr(row, "title_en", None),
         author=row.author,
+        author_en=getattr(row, "author_en", None),
         volume=row.volume,
         total_pages=row.total_pages,
         total_issues=row.total_issues,

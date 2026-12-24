@@ -158,6 +158,50 @@ def cmd_backfill(
     )
 
 
+def cmd_batch_new(
+    *,
+    input_dir: str | Path,
+    limit: int | None = None,
+    max_server_backlog: int = 8,
+    dry_run: bool = False,
+    audit_log: str | None = None,
+    engine: str | None = None,
+    concurrency: int | None = None,
+    base_url: str | None = None,
+    token_path: str | Path | None = None,
+):
+    load_dotenv(DOTENV_PATH)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    from batch_ocr import run_batch_new_books
+
+    work_root = _resolve_work_root()
+    effective_base_url = base_url or os.environ.get("KITABIM_BASE_URL")
+    if not effective_base_url:
+        raise SystemExit("KITABIM_BASE_URL environment variable is required")
+    client = KitabimClient(
+        base_url=effective_base_url,
+        config_path=_resolve_config_path(token_path),
+        headless=True,
+    )
+    audit_path = Path(audit_log).expanduser() if audit_log else None
+    return asyncio.run(
+        run_batch_new_books(
+            Path(input_dir).expanduser(),
+            client,
+            work_root,
+            limit=limit,
+            max_server_backlog=max_server_backlog,
+            dry_run=dry_run,
+            engine=engine,
+            concurrency=concurrency,
+            audit_log_path=audit_path,
+        )
+    )
+
+
 def cmd_heal(
     *,
     book_id: str | None = None,
@@ -520,6 +564,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional path to token.json (or set KITABIM_TOKEN_PATH)",
     )
 
+    batch_new_parser = sub.add_parser(
+        "batch-new",
+        help="Headless Surya-2.5 + Pütük ONNX + Gemini Decision 2 OCR for a folder of PDFs, uploading each as a new book",
+    )
+    batch_new_parser.add_argument(
+        "--input-dir",
+        required=True,
+        help="Directory containing local PDF files to OCR and upload as new books",
+    )
+    batch_new_parser.add_argument("--limit", type=int, default=None)
+    batch_new_parser.add_argument("--max-server-backlog", type=int, default=8)
+    batch_new_parser.add_argument("--dry-run", action="store_true")
+    batch_new_parser.add_argument("--audit-log", default=None)
+    batch_new_parser.add_argument("--base-url", default=None)
+    batch_new_parser.add_argument(
+        "--token-path",
+        default=None,
+        help="Optional path to token.json (or set KITABIM_TOKEN_PATH)",
+    )
+    batch_new_parser.add_argument(
+        "--engine",
+        choices=["surya"],
+        default=argparse.SUPPRESS,
+        help="OCR engine to use (default: configured in .env or 'surya')",
+    )
+    batch_new_parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=argparse.SUPPRESS,
+        help="Number of pages to process concurrently (default: configured in .env or 4; max 8 for Surya)",
+    )
+
     return parser
 
 
@@ -594,6 +670,20 @@ def main() -> None:
         if token_path is not None:
             heal_kwargs["token_path"] = token_path
         cmd_heal(**heal_kwargs)
+    elif command == "batch-new":
+        batch_kwargs: dict = {
+            "input_dir": args.input_dir,
+            "limit": args.limit,
+            "max_server_backlog": args.max_server_backlog,
+            "dry_run": args.dry_run,
+            "audit_log": args.audit_log,
+            "engine": engine,
+            "concurrency": concurrency,
+            "base_url": args.base_url,
+        }
+        if token_path is not None:
+            batch_kwargs["token_path"] = token_path
+        cmd_batch_new(**batch_kwargs)
 
 
 if __name__ == "__main__":

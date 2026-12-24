@@ -11,9 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { getCategoryLabel } from '../../constants/categories';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
 import { getBookPalette, LibraryBookCover } from './LibraryBookCover';
 
@@ -123,10 +125,14 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [summaryText, setSummaryText] = useState<string | null>(null);
+  const [summaryEnText, setSummaryEnText] = useState<string | null>(null);
   const [summaryGeneratedAt, setSummaryGeneratedAt] = useState<string | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [hydratedBook, setHydratedBook] = useState<Book | null>(null);
+
+  const showingEnglishSummary = language === 'en' && Boolean(summaryEnText);
+  const displayedSummary = showingEnglishSummary ? summaryEnText : summaryText;
 
   // Open native modal dialog and attach light-dismiss fallback where closedBy is absent
   useEffect(() => {
@@ -178,6 +184,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
     if (!book) return;
     let active = true;
     setSummaryText(null);
+    setSummaryEnText(null);
     setSummaryGeneratedAt(null);
     setIsLoadingSummary(true);
     setHydratedBook(null);
@@ -197,6 +204,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
       .then((res) => {
         if (!active) return;
         setSummaryText(res?.summary ?? null);
+        setSummaryEnText(res?.summaryEn ?? null);
         setSummaryGeneratedAt(res?.generatedAt ?? null);
       })
       .finally(() => {
@@ -214,16 +222,14 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
   const resolvedTotalPages =
     displayBook.totalPages || (displayBook as any).total_pages || 0;
   const [c1, c2] = getBookPalette(displayBook.id);
+  const rawDisplayTitle = getBookDisplayTitle(displayBook, language);
   const titleWithVolume =
     displayBook.volume !== null && displayBook.volume !== undefined
-      ? `${displayBook.title} (${t('book.volume', { volume: displayBook.volume })})`
-      : displayBook.title;
+      ? `${rawDisplayTitle} (${t('book.volume', { volume: displayBook.volume })})`
+      : rawDisplayTitle;
+  const rawDisplayAuthor = getBookDisplayAuthor(displayBook, language).trim();
   const displayAuthor =
-    displayBook.author &&
-    displayBook.author.trim() &&
-    displayBook.author.trim() !== 'Unknown Author'
-      ? displayBook.author.trim()
-      : '';
+    rawDisplayAuthor && rawDisplayAuthor !== 'Unknown Author' ? rawDisplayAuthor : '';
 
   const closeDialog = () => {
     const el = dialogRef.current;
@@ -261,9 +267,9 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                       {(displayBook.categories || []).slice(0, 4).map((cat) => (
                         <span
                           key={cat}
-                          className="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs bg-white/15 text-amber-200 font-semibold uyghur-text"
+                          className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs bg-white/15 text-amber-200 font-semibold ${language === 'en' ? '' : 'uyghur-text'}`}
                         >
-                          {cat}
+                          {getCategoryLabel(cat, language)}
                         </span>
                       ))}
                     </div>
@@ -272,7 +278,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                   {/* Level-1 heading per modern-web-guidance dialog accessibility rule */}
                   <h1
                     id={titleId}
-                    className="text-base sm:text-2xl md:text-3xl font-bold leading-snug text-white uyghur-text"
+                    className={`text-base sm:text-2xl md:text-3xl font-bold leading-snug text-white ${language === 'en' && displayBook.titleEn ? '' : 'uyghur-text'}`}
                   >
                     {titleWithVolume}
                   </h1>
@@ -420,10 +426,14 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
                   {t('bookCard.summary.loading')}
                 </p>
               </div>
-            ) : summaryText ? (
+            ) : displayedSummary ? (
               <div className="space-y-4">
-                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 uyghur-text leading-[1.95]">
-                  {renderStructuredSummary(summaryText)}
+                <div
+                  dir={showingEnglishSummary ? 'ltr' : 'rtl'}
+                  lang={showingEnglishSummary ? 'en' : 'ug'}
+                  className={`p-4 sm:p-5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 ${showingEnglishSummary ? 'leading-[1.75]' : 'uyghur-text leading-[1.95]'}`}
+                >
+                  {renderStructuredSummary(displayedSummary)}
                 </div>
                 {summaryGeneratedAt && (
                   <div className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500">

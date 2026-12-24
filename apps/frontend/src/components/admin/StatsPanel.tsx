@@ -130,7 +130,7 @@ function StatCard({ label, count, total, status, showBar }: StatCardProps) {
           <div className="w-full bg-white/60 dark:bg-slate-950/20 rounded-full h-1.5 overflow-hidden">
             <div className={`${s.bar} h-full rounded-full transition-all duration-700`} style={{ width: `${pct}%` }} />
           </div>
-          <div className={`text-xs ${s.text} mt-1 text-right opacity-75`}>{pct.toFixed(1)}%</div>
+          <div className={`text-xs ${s.text} mt-1 text-end opacity-75`}>{pct.toFixed(1)}%</div>
         </>
       )}
     </div>
@@ -139,7 +139,8 @@ function StatCard({ label, count, total, status, showBar }: StatCardProps) {
 
 // ---- Component ----
 export const StatsPanel: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [ragQuality, setRagQuality] = useState<RAGQualityStats | null>(null);
   const [ragQualityError, setRagQualityError] = useState<string | null>(null);
@@ -188,7 +189,7 @@ export const StatsPanel: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="space-y-8 animate-fade-in" dir="rtl" lang="ug">
+      <div className="space-y-8 animate-fade-in" dir={effectiveDir} lang={language}>
         <div className="glass-panel dark:bg-slate-900/60 border border-[#0369a1]/10 dark:border-slate-800 p-20 flex flex-col items-center justify-center text-center animate-pulse shadow-xl rounded-[24px]">
           <BarChart3 className="w-16 h-16 text-[#0369a1] dark:text-[#38bdf8] mb-6 animate-bounce" />
           <h3 className="text-xl font-normal text-[#1a1a1a] dark:text-slate-100">{t('common.loading')}</h3>
@@ -199,7 +200,7 @@ export const StatsPanel: React.FC = () => {
 
   if (error) {
     return (
-      <div className="space-y-8 animate-fade-in" dir="rtl" lang="ug">
+      <div className="space-y-8 animate-fade-in" dir={effectiveDir} lang={language}>
         <div className="glass-panel dark:bg-slate-900/60 border border-[#0369a1]/10 dark:border-slate-800 p-20 flex flex-col items-center justify-center text-center shadow-xl rounded-[24px]">
           <div className="p-4 bg-red-50 dark:bg-red-950/20 text-red-500 rounded-3xl mb-6"><XCircle size={48} className="text-red-500" /></div>
           <h3 className="text-xl font-normal text-[#1a1a1a] dark:text-slate-100 mb-2">{t('admin.stats.loadError') || 'Failed to load statistics'}</h3>
@@ -252,7 +253,7 @@ export const StatsPanel: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8 animate-fade-in" dir="rtl" lang="ug">
+    <div className="space-y-8 animate-fade-in" dir={effectiveDir} lang={language}>
       {/* Header */}
 
 
@@ -321,7 +322,7 @@ export const StatsPanel: React.FC = () => {
               <div className="w-full bg-white/60 dark:bg-slate-955/20 rounded-full h-1.5 overflow-hidden">
                 <div className="bg-green-500 dark:bg-emerald-500 h-full rounded-full transition-all duration-700" style={{ width: `${stats.page_stats.percentage_indexed}%` }} />
               </div>
-              <div className="text-xs text-green-700 dark:text-emerald-400 mt-1 text-right opacity-75">{stats.page_stats.percentage_indexed.toFixed(1)}%</div>
+              <div className="text-xs text-green-700 dark:text-emerald-400 mt-1 text-end opacity-75">{stats.page_stats.percentage_indexed.toFixed(1)}%</div>
             </div>
 
             {/* Dynamic page status breakdown (excluding ocr_done/indexed which is above) */}

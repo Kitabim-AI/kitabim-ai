@@ -60,3 +60,25 @@ test('OAuthButtonGroup renders options in normal flow when inline is true', () =
   expect(googleButton?.parentElement).not.toHaveClass('absolute');
   expect(googleButton?.parentElement).toHaveClass('w-full');
 });
+
+test('UserMenu dropdown aligns to inline-end so it stays in viewport in LTR and RTL', () => {
+  renderMenu();
+  fireEvent.click(screen.getByRole('button'));
+
+  const dropdown = screen.getByText('nav.bookmarks').closest('div.absolute');
+  expect(dropdown).toHaveClass('end-0');
+  expect(dropdown).not.toHaveClass('left-0');
+});
+
+test('OAuthButtonGroup dropdown aligns to inline-end by default and inline-start when side="right"', () => {
+  const { rerender } = render(<OAuthButtonGroup />);
+  fireEvent.click(screen.getByRole('button'));
+  let dropdown = screen.getByText(/Google/i).closest('button')?.parentElement;
+  expect(dropdown).toHaveClass('end-0');
+  expect(dropdown).not.toHaveClass('left-0');
+
+  rerender(<OAuthButtonGroup side="right" />);
+  dropdown = screen.getByText(/Google/i).closest('button')?.parentElement;
+  expect(dropdown).toHaveClass('start-0');
+  expect(dropdown).not.toHaveClass('right-0');
+});

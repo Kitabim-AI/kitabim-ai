@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { GraphView } from '../graph/GraphView';
 
@@ -25,12 +26,14 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
   isGraph = false,
   graphQuery,
 }) => {
-  const { t } = useI18n();
+  const { t, dir, language } = useI18n();
   const isGraphMode = isGraph || bookId === 'graph' || bookId === 'knowledge_graph';
   const isSummaryMode = !isGraphMode && pageNumbers.length === 0;
   const [currentPageNum, setCurrentPageNum] = useState<number>(pageNumbers[0] ?? 1);
   const [currentPageData, setCurrentPageData] = useState<any | null>(null);
-  const [summaryData, setSummaryData] = useState<{ summary: string; generatedAt: string | null } | null>(null);
+  const [summaryData, setSummaryData] = useState<{ summary: string; summaryEn: string | null; generatedAt: string | null } | null>(null);
+  const showingEnglishSummary = language === 'en' && Boolean(summaryData?.summaryEn);
+  const displayedSummary = showingEnglishSummary ? summaryData?.summaryEn : summaryData?.summary;
   const [bookData, setBookData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageLoading, setPageLoading] = useState(false);
@@ -137,7 +140,7 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
   const isContentLoading = loading || pageLoading;
 
   const modalContent = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir="rtl" lang="ug">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir={dir} lang={language}>
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl animate-fade-in transition-all duration-500"
@@ -158,26 +161,26 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
               )}
             </div>
             <div className="min-w-0 flex flex-col justify-center">
-              <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-right">
+              <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-start">
                 {loading ? t('common.loading') : isGraphMode ? (
                   <>
                     <span className="truncate">{t('graph.title')}</span>
                     {bookData?.title && (
                       <span className="text-xs sm:text-sm text-[#64748b] dark:text-slate-400 font-normal">
-                        («{bookData.title}»)
+                        ({getBookDisplayTitle(bookData, language)})
                       </span>
                     )}
                   </>
                 ) : (
                   <>
-                    <span className="truncate">{bookData?.title || t('chat.referenceTitle')}</span>
+                    <span className="truncate">{getBookDisplayTitle(bookData, language) || t('chat.referenceTitle')}</span>
                     {bookData?.volume ? ` (${t('book.volume', { volume: bookData.volume })})` : ''}
                   </>
                 )}
               </h2>
               {bookData?.author && (
                 <p className="text-[#64748b] dark:text-slate-400 text-xs sm:text-sm mt-0.5 truncate hidden sm:block">
-                  {bookData.author}
+                  {getBookDisplayAuthor(bookData, language)}
                 </p>
               )}
             </div>
@@ -207,7 +210,7 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
               <p className="text-sm text-slate-400 dark:text-slate-500 font-normal uppercase tracking-widest">{t('common.loading')}</p>
             </div>
           ) : isSummaryMode ? (
-            summaryData?.summary ? (
+            displayedSummary ? (
               <div className="w-full max-w-4xl mx-auto">
                 <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[24px] shadow-xl border border-[#0369a1]/10 dark:border-[#38bdf8]/10 relative">
                   <div className="flex items-center justify-between mb-4 border-b border-[#0369a1]/5 dark:border-slate-800 pb-3">
@@ -217,9 +220,11 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
                     </span>
                   </div>
                   <MarkdownContent
-                    content={summaryData.summary}
-                    className="uyghur-text text-[#1a1a1a] dark:text-slate-100"
-                    style={{ fontSize: '18px' }}
+                    content={displayedSummary}
+                    dir={showingEnglishSummary ? 'ltr' : 'rtl'}
+                    lang={showingEnglishSummary ? 'en' : 'ug'}
+                    className={`${showingEnglishSummary ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100`}
+                    style={{ fontSize: showingEnglishSummary ? '16px' : '18px' }}
                   />
                 </div>
               </div>

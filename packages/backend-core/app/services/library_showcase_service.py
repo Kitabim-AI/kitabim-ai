@@ -367,7 +367,9 @@ def serialize_showcase_book(
             "id": bid,
             "content_hash": b.content_hash,
             "title": b.title,
+            "title_en": getattr(b, "title_en", None),
             "author": b.author or "",
+            "author_en": getattr(b, "author_en", None),
             "volume": b.volume,
             "total_pages": b.total_pages or 0,
             "content_page_offset": getattr(b, "content_page_offset", 0) or 0,
@@ -1015,14 +1017,18 @@ async def build_library_showcase_with_pools(
         }
     )
     featured_summaries: Dict[str, str] = {}
+    featured_summaries_en: Dict[str, str] = {}
     if pool_book_ids:
         f_sum_res = await session.execute(
-            select(BookSummary.book_id, BookSummary.summary).where(
-                BookSummary.book_id.in_(pool_book_ids)
-            )
+            select(
+                BookSummary.book_id, BookSummary.summary, BookSummary.summary_en
+            ).where(BookSummary.book_id.in_(pool_book_ids))
         )
-        for bid, s_text in f_sum_res.fetchall():
-            featured_summaries[str(bid)] = s_text or ""
+        for row in f_sum_res.fetchall():
+            bid = str(row[0])
+            featured_summaries[bid] = row[1] or ""
+            if len(row) > 2 and row[2]:
+                featured_summaries_en[bid] = row[2]
 
     # 8. Curated Collections: Multi-Volume Sets & Prolific Authors
     collections_out: List[CuratedCollectionItem] = []
@@ -1135,6 +1141,7 @@ async def build_library_showcase_with_pools(
         item = FeaturedBookSpotlight(
             book=serialize_showcase_book(fb, summary_ids=summary_ids),
             synopsis=extract_book_synopsis(featured_summaries.get(bid)),
+            synopsis_en=extract_book_synopsis(featured_summaries_en.get(bid)) or None,
             sample_question=(
                 best_eval_by_book[bid][1] if bid in best_eval_by_book else None
             ),

@@ -24,7 +24,9 @@ interface Tab {
 }
 
 export function AdminTabs({ bookManagementPanel }: AdminTabsProps) {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isRtl = effectiveDir === 'rtl';
   const { activeTab, setActiveTab } = useAppContext();
   const { isLoading: authLoading, isAuthenticated } = useAuth();
   const isEditor = useIsEditor();
@@ -66,7 +68,7 @@ export function AdminTabs({ bookManagementPanel }: AdminTabsProps) {
   }, [activeTab, visibleTabs, currentTab, setActiveTab]);
 
   return (
-    <div className="space-y-0 px-3 py-3 sm:px-6 md:px-0 w-full max-w-full min-w-0" dir="rtl" lang="ug">
+    <div className="space-y-0 px-3 py-3 sm:px-6 md:px-0 w-full max-w-full min-w-0" dir={effectiveDir} lang={language}>
       {/* Tab Navigation */}
       <div className="border-b border-slate-200 dark:border-slate-800 w-full max-w-full min-w-0">
         <div className="flex items-end overflow-x-auto overflow-y-hidden gap-1 w-full max-w-full min-w-0" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
@@ -87,7 +89,7 @@ export function AdminTabs({ bookManagementPanel }: AdminTabsProps) {
               <span className="transition-all duration-200 flex items-center">
                 {React.cloneElement(tab.icon as React.ReactElement<any>, { size: 16, className: 'md:w-[17px] md:h-[17px]' })}
               </span>
-              <span className="hidden lg:inline mt-[3px]">
+              <span className={`hidden lg:inline ${isRtl ? 'mt-[3px]' : 'mt-0'}`}>
                 {tab.label}
               </span>
             </button>

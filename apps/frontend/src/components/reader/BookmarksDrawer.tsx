@@ -19,7 +19,8 @@ export const BookmarksDrawer: React.FC<BookmarksDrawerProps> = ({
   onDelete,
   onClose,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const sorted = [...bookmarks].sort((a, b) => a.pageNumber - b.pageNumber);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [editingName, setEditingName] = React.useState('');
@@ -41,7 +42,7 @@ export const BookmarksDrawer: React.FC<BookmarksDrawerProps> = ({
     <div
       className="fixed inset-0 z-[300] flex justify-start bg-slate-900/60 backdrop-blur-sm transition-opacity"
       onClick={onClose}
-      dir="rtl"
+      dir={effectiveDir}
     >
       <div
         className="h-full w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl shadow-2xl p-5 sm:p-6 overflow-y-auto flex flex-col border-s border-slate-200 dark:border-slate-800"

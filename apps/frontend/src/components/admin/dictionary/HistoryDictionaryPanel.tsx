@@ -45,7 +45,8 @@ const UYGHUR_TO_LATIN_GROUP: Record<string, string> = {
 };
 
 export const HistoryDictionaryPanel: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const isAdmin = useIsAdmin();
   const { setModal } = useAppContext();
   const { addNotification } = useNotification();
@@ -346,11 +347,11 @@ export const HistoryDictionaryPanel: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 md:space-y-8 animate-fade-in pb-20" dir="rtl" lang="ug">
+    <div className="space-y-6 md:space-y-8 animate-fade-in pb-20" dir={effectiveDir} lang={language}>
       {/* Search + Stats row */}
       <div className="flex flex-col-reverse md:flex-row items-center justify-between w-full gap-3 md:gap-4">
         <div className="relative flex-1 lg:flex-none lg:w-[40%] group w-full">
-          <div className="absolute inset-y-0 right-4 md:right-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
+          <div className="absolute inset-y-0 start-4 md:start-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
             {isSearching ? (
               <RefreshCw className="animate-spin" size={16} />
             ) : (
@@ -362,13 +363,13 @@ export const HistoryDictionaryPanel: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             ref={inputRef}
-            className={`w-full pr-11 md:pr-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-300 dark:placeholder:text-slate-500 text-base md:pl-14 ${searchQuery ? 'pl-11' : 'pl-4'
+            className={`w-full ps-11 md:ps-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-300 dark:placeholder:text-slate-500 text-base md:pe-14 ${searchQuery ? 'pe-11' : 'pe-4'
               }`}
             placeholder={t('admin.historyDictionary.searchPlaceholder')}
-            dir="rtl"
+            dir={effectiveDir}
           />
           {searchQuery && (
-            <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
+            <div className="absolute inset-y-0 end-3 md:end-4 flex items-center gap-1 md:gap-2 z-10">
               <button
                 onClick={() => setSearchQuery('')}
                 className="p-1.5 md:p-2 text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 transition-colors"
@@ -381,7 +382,7 @@ export const HistoryDictionaryPanel: React.FC = () => {
         </div>
 
         {(isAdmin || stats) && (
-          <div className="flex items-center gap-2 md:gap-3 shrink-0 self-end md:self-auto md:mr-auto">
+          <div className="flex items-center gap-2 md:gap-3 shrink-0 self-end md:self-auto md:ms-auto">
             {isAdmin && (
               <button
                 onClick={openAddModal}

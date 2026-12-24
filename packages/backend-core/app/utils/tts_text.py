@@ -74,12 +74,15 @@ def prepare_answer_for_tts(
     text = _ITALIC_RE.sub(r"\1", text)
     text = _STRIKE_RE.sub(r"\1", text)
 
-    # Convert table cell pipes into natural comma pauses
+    # Convert table cell pipes into natural comma pauses (language-aware punctuation)
+    arabic_chars = sum(1 for ch in text if "\u0600" <= ch <= "\u06ff")
+    latin_chars = sum(1 for ch in text if "a" <= ch.lower() <= "z")
+    table_sep = ", " if latin_chars > arabic_chars else "، "
     cleaned_lines: list[str] = []
     for line in text.split("\n"):
         if "|" in line:
             cells = [c.strip() for c in line.strip().strip("|").split("|") if c.strip()]
-            line = "، ".join(cells)
+            line = table_sep.join(cells)
         cleaned_lines.append(line.strip())
     text = "\n".join(cleaned_lines)
 

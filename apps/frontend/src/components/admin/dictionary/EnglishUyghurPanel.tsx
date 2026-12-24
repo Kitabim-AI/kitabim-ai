@@ -33,7 +33,8 @@ const ENGLISH_ALPHABET = [
 ];
 
 export const EnglishUyghurPanel: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const isAdmin = useIsAdmin();
   const { setModal } = useAppContext();
   const { addNotification } = useNotification();
@@ -210,7 +211,7 @@ export const EnglishUyghurPanel: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 md:space-y-8 animate-fade-in pb-20" dir="rtl">
+    <div className="space-y-6 md:space-y-8 animate-fade-in pb-20" dir={effectiveDir}>
       {/* Search + Stats row */}
       <div className="flex flex-col-reverse md:flex-row items-center justify-between w-full gap-3 md:gap-4">
         <div className="relative flex-1 lg:flex-none lg:w-[40%] group w-full">

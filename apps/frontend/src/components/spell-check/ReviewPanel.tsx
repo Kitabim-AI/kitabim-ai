@@ -30,7 +30,8 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
   onToggleDictionary,
   onToggleAutoCorrection,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
 
   // Sort by addedAt (insertion order)
   const sorted = [...pending].sort((a, b) => a.addedAt - b.addedAt);
@@ -112,10 +113,10 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
         }`}
       >
         {/* Page Info */}
-        <div className="flex lg:flex-col lg:w-40 flex-shrink-0 flex-row items-center lg:items-start justify-start lg:justify-center gap-2 lg:gap-1 pr-1 lg:border-l lg:border-slate-100/50 dark:lg:border-slate-800/50 pl-2 border-b lg:border-b-0 pb-1.5 lg:pb-0 mb-1 lg:mb-0 border-slate-100/30 dark:border-slate-800/30">
+        <div className="flex lg:flex-col lg:w-40 flex-shrink-0 flex-row items-center lg:items-start justify-start lg:justify-center gap-2 lg:gap-1 ps-1 lg:border-e lg:border-slate-100/50 dark:lg:border-slate-800/50 pe-2 border-b lg:border-b-0 pb-1.5 lg:pb-0 mb-1 lg:mb-0 border-slate-100/30 dark:border-slate-800/30">
           <div className="flex items-center gap-1.5">
             <span className="inline-block px-2 py-0.5 bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] text-[10px] sm:text-xs font-bold rounded-lg whitespace-nowrap shrink-0">
-              {correction.pageNum}-بەت
+              {t('chat.pageShortLabel', { page: correction.pageNum })}
             </span>
             {count && count > 1 && (
               <span className="flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-slate-400 dark:bg-slate-700 text-white dark:text-slate-200 text-[9px] font-bold rounded-full shadow-sm">
@@ -123,11 +124,18 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
               </span>
             )}
           </div>
-          {correction.bookTitle && (
-            <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-bold uyghur-text leading-tight w-full break-words lg:truncate">
-              {correction.bookTitle}
-            </span>
-          )}
+          {correction.bookTitle && (() => {
+            const hasEnTitle = language === 'en' && Boolean(correction.bookTitleEn?.trim());
+            const displayBookTitle = hasEnTitle ? correction.bookTitleEn!.trim() : correction.bookTitle;
+            return (
+              <span
+                dir={hasEnTitle ? 'ltr' : 'rtl'}
+                className={`block text-[10px] text-slate-400 dark:text-slate-500 font-bold leading-tight w-full break-words lg:truncate ${hasEnTitle ? '' : 'uyghur-text'}`}
+              >
+                {displayBookTitle}
+              </span>
+            );
+          })()}
         </div>
 
         {/* Action Content wrapper for mobile alignment */}
@@ -246,7 +254,7 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col gap-3 animate-fade-in" dir="rtl">
+    <div className="h-full flex flex-col gap-3 animate-fade-in" dir={effectiveDir}>
       {/* Top bar */}
       <div className="flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-2">

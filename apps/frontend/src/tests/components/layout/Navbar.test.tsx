@@ -105,7 +105,7 @@ test('Navbar mobile menu panel is scrollable within the viewport', () => {
   vi.mocked(AppContextModule.useAppContext).mockReturnValue(context as any);
 
   const { container } = renderNavbar();
-  const menuToggle = container.querySelector('button[aria-expanded]') as HTMLButtonElement;
+  const menuToggle = screen.getByTestId('mobile-menu-toggle');
   expect(menuToggle).toBeInTheDocument();
 
   fireEvent.click(menuToggle);
