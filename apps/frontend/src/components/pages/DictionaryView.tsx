@@ -8,6 +8,7 @@ import { WordsPanel } from '../admin/words/WordsPanel';
 import { SynonymsPanel } from '../admin/synonyms/SynonymsPanel';
 import { ProverbsPanel } from '../admin/dictionary/ProverbsPanel';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
 
 type TabId = 'words' | 'dictionary' | 'synonyms' | 'history' | 'names' | 'english-uyghur' | 'proverbs';
 
@@ -19,7 +20,7 @@ interface Tab {
 
 const DictionaryView: React.FC = () => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const isRtl = effectiveDir === 'rtl';
   const [activeTab, setActiveTab] = useState<TabId>('dictionary');
 
@@ -34,7 +35,7 @@ const DictionaryView: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-0 px-3 py-3 sm:px-6 md:px-0 animate-fade-in" dir={effectiveDir} lang={language}>
+    <div className="space-y-0 px-3 py-3 sm:px-6 md:px-0 animate-fade-in" dir={effectiveDir} lang={toHtmlLang(language)}>
       {/* Tab Navigation */}
       <div className="border-b border-slate-200">
         <div className="flex items-end overflow-x-auto overflow-y-hidden gap-1" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>

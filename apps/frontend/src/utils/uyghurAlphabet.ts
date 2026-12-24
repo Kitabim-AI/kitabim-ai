@@ -1,8 +1,16 @@
+import { ueyToUly } from './uyghurTranslit';
+
 export const UYGHUR_ALPHABET = [
   'ئا', 'ئە', 'ب', 'پ', 'ت', 'ج', 'چ', 'خ', 'د', 'ر', 'ز', 'ژ', 'س', 'ش',
   'غ', 'ف', 'ق', 'ك', 'گ', 'ڭ', 'ل', 'م', 'ن', 'ھ', 'ئو', 'ئۇ', 'ئۆ', 'ئۈ',
   'ۋ', 'ئې', 'ئى', 'ي'
 ];
+
+export function getAlphabetLabel(letter: string, language: string): string {
+  if (language !== 'uly') return letter;
+  const converted = ueyToUly(letter);
+  return converted ? converted.charAt(0).toUpperCase() + converted.slice(1) : letter;
+}
 
 export function sortByUyghurAlphabet(letters: string[]): string[] {
   return [...letters].sort((a, b) => {

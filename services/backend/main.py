@@ -358,8 +358,12 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 @app.middleware("http")
 async def add_language_header(request: Request, call_next):
-    lang = request.headers.get("Accept-Language", "ug").split(",")[0].split("-")[0]
-    if lang not in ["ug", "en"]:
+    lang = (
+        request.headers.get("Accept-Language", "ug").split(",")[0].split("-")[0].lower()
+    )
+    if lang == "uly":
+        lang = "ug"
+    elif lang not in ["ug", "en"]:
         lang = "ug"
     set_current_lang(lang)
     response = await call_next(request)

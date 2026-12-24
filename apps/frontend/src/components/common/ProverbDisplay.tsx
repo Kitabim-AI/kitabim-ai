@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/I18nContext';
+import { toHtmlLang } from '../../i18n/i18n';
 import { PersistenceService } from '../../services/persistenceService';
+import { ueyToUly } from '../../utils/uyghurTranslit';
 
 interface ProverbDisplayProps {
   fontSize?: number;
@@ -24,6 +27,7 @@ export const ProverbDisplay: React.FC<ProverbDisplayProps> = ({
   className = "",
   defaultText
 }) => {
+  const { language } = useI18n();
   const [proverb, setProverb] = useState<{ text: string; volume: number; pageNumber: number } | null>(null);
 
   useEffect(() => {
@@ -40,14 +44,17 @@ export const ProverbDisplay: React.FC<ProverbDisplayProps> = ({
 
   if (!proverb && !defaultText) return null;
 
-  const displayText = proverb?.text || defaultText || '';
+  const rawText = proverb?.text || defaultText || '';
+  const displayText = language === 'uly'
+    ? ueyToUly(rawText, { sentenceCase: true })
+    : rawText;
   const isArabicText = /[\u0600-\u06FF]/.test(displayText);
 
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
       <p
         dir={isArabicText ? 'rtl' : 'ltr'}
-        lang={isArabicText ? 'ug' : 'en'}
+        lang={isArabicText ? 'ug' : toHtmlLang(language)}
         className={`${isArabicText ? 'uyghur-text' : ''} font-normal text-[#1a1a1a] dark:text-slate-300 leading-relaxed ${isArabicText ? '' : 'italic'} transition-all duration-700
           ${size ? sizeClasses[size] : (!fontSize ? sizeClasses.sm : '')}
         `}

@@ -765,7 +765,7 @@ export function SystemConfigPanel() {
                   <th className="px-3 md:px-6 py-3 md:py-5 font-normal w-[35%] text-left">{t('admin.systemConfig.key')}</th>
                   <th className="px-3 md:px-6 py-3 md:py-5 font-normal w-[20%] text-left">{t('admin.systemConfig.value')}</th>
                   <th className="hidden lg:table-cell px-3 md:px-6 py-3 md:py-5 font-normal w-[28.3%] text-left">{t('admin.systemConfig.description')}</th>
-                  <th className="px-3 md:px-6 py-3 md:py-5 font-normal w-1/6 text-right">{t('admin.systemConfig.actions')}</th>
+                  <th className="px-3 md:px-6 py-3 md:py-5 font-normal w-1/6 text-end">{t('admin.systemConfig.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#75C5F0]/5 dark:divide-slate-800/30">

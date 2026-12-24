@@ -21,8 +21,10 @@ import { useAppContext } from '../../../context/AppContext';
 import { useNotification } from '../../../context/NotificationContext';
 import { useIsAdmin } from '../../../hooks/useAuth';
 import { useI18n } from '../../../i18n/I18nContext';
+import { isLtrLanguage } from '../../../i18n/i18n';
 import { authFetch } from '../../../services/authService';
-import { UYGHUR_ALPHABET, sortByUyghurAlphabet, parseDefinition } from '../../../utils/uyghurAlphabet';
+import { UYGHUR_ALPHABET, getAlphabetLabel, sortByUyghurAlphabet, parseDefinition } from '../../../utils/uyghurAlphabet';
+import { ueyToUly, ulyToUey } from '../../../utils/uyghurTranslit';
 
 interface HistoryEntry {
   id: number;
@@ -46,7 +48,7 @@ const UYGHUR_TO_LATIN_GROUP: Record<string, string> = {
 
 export const HistoryDictionaryPanel: React.FC = () => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const isAdmin = useIsAdmin();
   const { setModal } = useAppContext();
   const { addNotification } = useNotification();
@@ -151,7 +153,7 @@ export const HistoryDictionaryPanel: React.FC = () => {
     setIsSearching(true);
     try {
       const resp = await authFetch(
-        `/api/history-dictionary/search?q=${encodeURIComponent(trimmed)}&limit=30`,
+        `/api/history-dictionary/search?q=${encodeURIComponent(language === 'uly' ? ulyToUey(trimmed) : trimmed)}&limit=30`,
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
@@ -409,7 +411,7 @@ export const HistoryDictionaryPanel: React.FC = () => {
       {/* Alphabet Selector */}
       <div className="glass-panel p-4 sm:p-6 rounded-3xl border border-slate-200/60 dark:border-slate-800">
         {/* Letter chips */}
-        <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start" dir="rtl">
+        <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start" dir={effectiveDir}>
           <button
             onClick={() => handleGroupSelect(null)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all uyghur-text ${activeGroup === null
@@ -423,12 +425,12 @@ export const HistoryDictionaryPanel: React.FC = () => {
             <button
               key={g}
               onClick={() => handleGroupSelect(g)}
-              className={`w-9 h-9 rounded-xl text-sm font-bold transition-all uyghur-text flex items-center justify-center ${activeGroup === g
+              className={`w-9 h-9 rounded-xl text-sm font-bold transition-all ${language === 'uly' ? '' : 'uyghur-text '}flex items-center justify-center ${activeGroup === g
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 shadow-sm'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
             >
-              {g}
+              {getAlphabetLabel(g, language)}
             </button>
           ))}
         </div>
@@ -452,10 +454,10 @@ export const HistoryDictionaryPanel: React.FC = () => {
                 <div key={entry.id} className="py-4 flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 md:gap-3">
-                      <span className="uyghur-text text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100">
-                        {entry.term}
+                      <span className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100`}>
+                        {language === 'uly' ? ueyToUly(entry.term, { titleCase: true }) : entry.term}
                       </span>
-                      {entry.transliteration && (
+                      {entry.transliteration && language !== 'uly' && (
                         <span className="text-sm sm:text-lg text-slate-400 dark:text-slate-500 font-mono tracking-wide" dir="ltr">
                           {entry.transliteration}
                         </span>
@@ -482,8 +484,8 @@ export const HistoryDictionaryPanel: React.FC = () => {
                       </div>
                     )}
                     {entry.definition && (
-                      <p className="uyghur-text text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap">
-                        {parseDefinition(entry.definition).map((chunk, idx) => {
+                      <p className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap`}>
+                        {parseDefinition(language === 'uly' ? ueyToUly(entry.definition, { sentenceCase: true }) : entry.definition).map((chunk, idx) => {
                           if (chunk.type === 'br') {
                             return <br key={idx} />;
                           }
@@ -530,10 +532,10 @@ export const HistoryDictionaryPanel: React.FC = () => {
               <div key={entry.id} className="py-4 flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 md:gap-3">
-                    <span className="uyghur-text text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100">
-                      {entry.term}
+                    <span className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100`}>
+                      {language === 'uly' ? ueyToUly(entry.term, { titleCase: true }) : entry.term}
                     </span>
-                    {entry.transliteration && (
+                    {entry.transliteration && language !== 'uly' && (
                       <span className="text-sm sm:text-lg text-slate-400 dark:text-slate-500 font-mono tracking-wide" dir="ltr">
                         {entry.transliteration}
                       </span>
@@ -560,8 +562,8 @@ export const HistoryDictionaryPanel: React.FC = () => {
                     </div>
                   )}
                   {entry.definition && (
-                    <p className="uyghur-text text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap">
-                      {parseDefinition(entry.definition).map((chunk, idx) => {
+                    <p className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap`}>
+                      {parseDefinition(language === 'uly' ? ueyToUly(entry.definition, { sentenceCase: true }) : entry.definition).map((chunk, idx) => {
                         if (chunk.type === 'br') {
                           return <br key={idx} />;
                         }

@@ -17,7 +17,8 @@ import { useNotification } from '../../../context/NotificationContext';
 import { useIsAdmin } from '../../../hooks/useAuth';
 import { useI18n } from '../../../i18n/I18nContext';
 import { authFetch } from '../../../services/authService';
-import { UYGHUR_ALPHABET, sortByUyghurAlphabet } from '../../../utils/uyghurAlphabet';
+import { UYGHUR_ALPHABET, getAlphabetLabel, sortByUyghurAlphabet } from '../../../utils/uyghurAlphabet';
+import { ueyToUly, ulyToUey } from '../../../utils/uyghurTranslit';
 
 interface NameEntry {
   id: number;
@@ -109,7 +110,7 @@ export const NamesDictionaryPanel: React.FC = () => {
     setIsSearching(true);
     try {
       const resp = await authFetch(
-        `/api/names-dictionary/search?q=${encodeURIComponent(trimmed)}&limit=10`,
+        `/api/names-dictionary/search?q=${encodeURIComponent(language === 'uly' ? ulyToUey(trimmed) : trimmed)}&limit=10`,
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
@@ -267,13 +268,13 @@ export const NamesDictionaryPanel: React.FC = () => {
             <button
               key={group}
               onClick={() => handleGroupSelect(group)}
-              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] uyghur-text transition-all border ${
+              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] ${language === 'uly' ? '' : 'uyghur-text '}transition-all border ${
                 activeGroup === group
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 border-[#0369a1] dark:border-[#38bdf8]'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/40 hover:text-[#0369a1] dark:hover:text-[#38bdf8]'
               }`}
             >
-              {group}
+              {getAlphabetLabel(group, language)}
             </button>
           ))}
         </div>
@@ -312,12 +313,12 @@ export const NamesDictionaryPanel: React.FC = () => {
                     key={entry.id}
                     className="flex items-center justify-between gap-3 px-4 md:px-6 py-3 md:py-4 rounded-2xl transition-all group hover:bg-slate-50/50 dark:hover:bg-slate-800/30"
                   >
-                    <span className="uyghur-text text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100">
-                      {entry.name}
+                    <span className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100`}>
+                      {language === 'uly' ? ueyToUly(entry.name, { titleCase: true }) : entry.name}
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="uyghur-text text-sm sm:text-lg text-[#0369a1]/60 dark:text-[#38bdf8]/60 bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 px-2.5 py-0.5 rounded-full border border-[#0369a1]/10 dark:border-[#38bdf8]/10">
-                        {entry.letter_group}
+                      <span className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg text-[#0369a1]/60 dark:text-[#38bdf8]/60 bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 px-2.5 py-0.5 rounded-full border border-[#0369a1]/10 dark:border-[#38bdf8]/10`}>
+                        {getAlphabetLabel(entry.letter_group, language)}
                       </span>
                       {isAdmin && (
                         <button

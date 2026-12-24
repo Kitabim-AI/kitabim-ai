@@ -1,5 +1,12 @@
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
-import { defaultLanguage, getNestedTranslation, Language, translations } from './i18n';
+import {
+  defaultLanguage,
+  getNestedTranslation,
+  isLtrLanguage,
+  Language,
+  toHtmlLang,
+  translations,
+} from './i18n';
 import { getLocaleFromPath, withLocalePrefix } from './localePath';
 
 interface I18nContextType {
@@ -13,8 +20,8 @@ export const I18nContext = createContext<I18nContextType | undefined>(undefined)
 
 function applyDocumentLanguage(lang: Language) {
   if (typeof document === 'undefined') return;
-  const dir = lang === 'en' ? 'ltr' : 'rtl';
-  document.documentElement.lang = lang;
+  const dir = isLtrLanguage(lang) ? 'ltr' : 'rtl';
+  document.documentElement.lang = toHtmlLang(lang);
   document.documentElement.dir = dir;
   if (document.body) {
     document.body.dir = dir;
@@ -25,7 +32,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const pathLang = typeof window !== 'undefined' ? getLocaleFromPath(window.location.pathname) : null;
   const savedRaw = localStorage.getItem('kitabim_language');
   const savedLang: Language =
-    pathLang ?? (savedRaw === 'en' || savedRaw === 'ug' ? savedRaw : defaultLanguage);
+    pathLang ?? (savedRaw === 'en' || savedRaw === 'ug' || savedRaw === 'uly' ? savedRaw : defaultLanguage);
   const [language, setLanguageState] = useState<Language>(savedLang);
 
   useEffect(() => {
@@ -78,7 +85,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return translation;
   };
 
-  const dir: 'rtl' | 'ltr' = language === 'en' ? 'ltr' : 'rtl';
+  const dir: 'rtl' | 'ltr' = isLtrLanguage(language) ? 'ltr' : 'rtl';
 
   return (
     <I18nContext.Provider value={{ language, dir, setLanguage, t }}>

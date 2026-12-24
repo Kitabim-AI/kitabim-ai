@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 
 /**
  * Enables click-and-drag horizontal scrolling for mouse pointers while leaving
@@ -130,7 +131,7 @@ export const LibraryShelfCarousel: React.FC<LibraryShelfCarouselProps> = ({
   children,
 }) => {
   const { t, language } = useI18n();
-  const isRtl = language !== 'en';
+  const isRtl = !isLtrLanguage(language);
   const trackRef = useRef<HTMLDivElement>(null);
   const prevBtnRef = useRef<HTMLButtonElement>(null);
   const nextBtnRef = useRef<HTMLButtonElement>(null);

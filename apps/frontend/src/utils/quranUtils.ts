@@ -81,3 +81,10 @@ export const formatQuranAyahUg = (text: string): string => {
 
   return t + '.';
 };
+
+import { ueyToUly } from './uyghurTranslit';
+
+/** Formats a Quran ayah translation in standard 2008 ULY (keeps Arabic script untouched). */
+export const formatQuranAyahUly = (text: string): string => {
+  return ueyToUly(formatQuranAyahUg(text), { sentenceCase: true, preserveArabic: true });
+};

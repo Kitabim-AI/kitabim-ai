@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import { withLocalePrefix } from '../../i18n/localePath';
 import { cleanShareText, buildSafeTweetText, formatShareSource, DEFAULT_SHARE_HASHTAGS } from '../../utils/shareText';
+import { ueyToUly } from '../../utils/uyghurTranslit';
 import { FacebookIcon, XIcon } from './ShareIcons';
 
 interface ShareChatModalProps {
@@ -18,21 +19,25 @@ interface ShareChatModalProps {
 export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer, bookId, bookTitle, bookAuthor, onClose }) => {
   const { t, dir, language } = useI18n();
   const isEnglish = language === 'en';
-  const uiTextClass = isEnglish ? '' : 'uyghur-text';
+  const isUly = language === 'uly';
+  const isLtr = isEnglish || isUly;
+  const uiTextClass = isLtr ? '' : 'uyghur-text';
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
 
-  const safeQ = cleanShareText(question || '');
-  const safeA = cleanShareText(answer || '');
+  const safeQ = isUly ? ueyToUly(cleanShareText(question || ''), { sentenceCase: true }) : cleanShareText(question || '');
+  const safeA = isUly ? ueyToUly(cleanShareText(answer || ''), { sentenceCase: true }) : cleanShareText(answer || '');
 
   const shareUrl = `${window.location.origin}${withLocalePrefix('/', language)}`;
-  const sourceLine = formatShareSource({ bookTitle, bookAuthor });
+  const sourceLine = formatShareSource({ bookTitle, bookAuthor, language });
 
-  const questionPrefix = isEnglish ? 'Question: ' : 'سوئال: ';
-  const answerPrefix = isEnglish ? 'Zérekchaq: ' : 'زېرەكچاق: ';
+  const questionPrefix = isEnglish ? 'Question: ' : isUly ? "So'al: " : 'سوئال: ';
+  const answerPrefix = isEnglish ? 'Zérekchaq: ' : isUly ? 'Zërekchaq: ' : 'زېرەكچاق: ';
   const footerText = isEnglish
     ? `-- Kitabim.AI\n${shareUrl}`
-    : `-- كىتابىم تورى\n${window.location.origin}`;
+    : isUly
+      ? `-- Kitabim tori\n${shareUrl}`
+      : `-- كىتابىم تورى\n${window.location.origin}`;
   const qaText = [
     safeQ ? `${questionPrefix}${safeQ}` : '',
     safeA ? `${answerPrefix}${safeA}` : '',
@@ -63,8 +68,9 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
 
   const handleFacebook = async () => {
     await navigator.clipboard.writeText(qaText).catch(() => { });
+    const langQuery = isEnglish ? '?lang=en' : isUly ? '?lang=uly' : '';
     const fbUrl = bookId
-      ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${window.location.origin}/api/share/book/${bookId}${isEnglish ? '?lang=en' : ''}`)}`
+      ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${window.location.origin}/api/share/book/${bookId}${langQuery}`)}`
       : `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
 
     window.open(fbUrl, '_blank', 'noopener,noreferrer,width=620,height=560');

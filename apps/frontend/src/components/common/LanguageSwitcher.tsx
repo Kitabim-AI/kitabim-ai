@@ -1,7 +1,7 @@
 import { Globe } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
-import { Language } from '../../i18n/i18n';
+import { isLtrLanguage, Language, toHtmlLang } from '../../i18n/i18n';
 
 interface LanguageSwitcherProps {
   inline?: boolean;
@@ -16,9 +16,10 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const languages: { code: Language; label: string; shortLabel: string }[] = [
-    { code: 'ug', label: 'ئۇيغۇرچە', shortLabel: 'UG' },
-    { code: 'en', label: 'English', shortLabel: 'EN' },
+  const languages: { code: Language; label: string; shortLabel: string; inlineLabel: string }[] = [
+    { code: 'ug', label: 'ئۇيغۇرچە', shortLabel: 'UG', inlineLabel: 'ئۇيغۇرچە' },
+    { code: 'uly', label: 'Uyghurche', shortLabel: 'ULY', inlineLabel: 'ULY' },
+    { code: 'en', label: 'English', shortLabel: 'EN', inlineLabel: 'EN' },
   ];
 
   useEffect(() => {
@@ -46,13 +47,13 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
             key={lang.code}
             type="button"
             onClick={() => handleChoose(lang.code)}
-            className={`flex-1 px-4 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+            className={`flex-1 px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
               language === lang.code
                 ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 shadow-sm'
                 : 'bg-slate-100/80 dark:bg-slate-800/80 text-[#4a5568] dark:text-slate-300 hover:bg-[#0369a1]/10 dark:hover:bg-[#38bdf8]/10'
             }`}
           >
-            {lang.label}
+            {lang.inlineLabel}
           </button>
         ))}
       </div>
@@ -80,14 +81,14 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
       </button>
 
       {open && (
-        <div className="absolute end-0 top-full mt-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl shadow-xl border border-[#0369a1]/20 dark:border-[#38bdf8]/20 overflow-hidden min-w-[136px] z-[110]">
+        <div className="absolute end-0 top-full mt-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl rounded-2xl shadow-xl border border-[#0369a1]/20 dark:border-[#38bdf8]/20 overflow-hidden min-w-[164px] z-[110]">
           {languages.map((lang) => (
             <button
               key={lang.code}
               type="button"
               onClick={() => handleChoose(lang.code)}
-              lang={lang.code}
-              dir={lang.code === 'en' ? 'ltr' : 'rtl'}
+              lang={toHtmlLang(lang.code)}
+              dir={isLtrLanguage(lang.code) ? 'ltr' : 'rtl'}
               className={`w-full px-4 py-2.5 text-sm transition-colors text-start flex items-center justify-between gap-2 ${
                 language === lang.code
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 font-semibold'

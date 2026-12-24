@@ -1,4 +1,5 @@
 import type { Book } from '@shared/types';
+import { ueyToUly } from './uyghurTranslit';
 
 type LocalizableBook = Pick<Partial<Book>, 'title' | 'author' | 'titleEn' | 'authorEn'> & {
   title_en?: string | null;
@@ -14,7 +15,11 @@ export function getBookDisplayTitle(
     const en = (book.titleEn ?? book.title_en ?? '').trim();
     if (en) return en;
   }
-  return book.title || '';
+  const raw = book.title || '';
+  if (language === 'uly') {
+    return ueyToUly(raw, { titleCase: true });
+  }
+  return raw;
 }
 
 export function getBookDisplayAuthor(
@@ -26,5 +31,9 @@ export function getBookDisplayAuthor(
     const en = (book.authorEn ?? book.author_en ?? '').trim();
     if (en) return en;
   }
-  return book.author || '';
+  const raw = book.author || '';
+  if (language === 'uly') {
+    return ueyToUly(raw, { titleCase: true });
+  }
+  return raw;
 }

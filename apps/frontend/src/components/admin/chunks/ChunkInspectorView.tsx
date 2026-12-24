@@ -507,11 +507,13 @@ export const ChunkInspectorView: React.FC = () => {
               const displayTitle = getBookDisplayTitle(selectedBook, language);
               const displayAuthor = getBookDisplayAuthor(selectedBook, language).trim();
               const hasEnTitle =
-                language === 'en' &&
-                Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim());
+                language === 'uly' ||
+                (language === 'en' &&
+                  Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim()));
               const hasEnAuthor =
-                language === 'en' &&
-                Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim());
+                language === 'uly' ||
+                (language === 'en' &&
+                  Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim()));
               return (
                 <>
                   <h1

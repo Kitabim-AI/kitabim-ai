@@ -6,6 +6,7 @@ import { useContentSearch } from '../../hooks/useContentSearch';
 import { useLookupSearch } from '../../hooks/useLookupSearch';
 import { useSpellingCheck } from '../../hooks/useSpellingCheck';
 import { useI18n } from '../../i18n/I18nContext';
+import { ueyToUly, ulyToUey } from '../../utils/uyghurTranslit';
 import {
   DictionaryEntry,
   EnglishUyghurEntry,
@@ -33,45 +34,63 @@ interface HomeSearchTabResultsProps {
 const queryFor = (tab: SearchTabKey, activeTab: SearchTabKey, query: string) =>
   tab === activeTab ? query : '';
 
-const mapDictionary = (e: DictionaryEntry): LookupItem => ({ id: e.id, primary: e.word, secondary: e.definition });
-const mapName = (e: NameEntry): LookupItem => ({ id: e.id, primary: e.name });
-const mapHistory = (e: HistoryTermEntry): LookupItem => ({
-  id: e.id,
-  primary: e.transliteration ? `${e.term} (${e.transliteration})` : e.term,
-  secondary: e.definition,
-  badge: e.isAiGenerated !== undefined ? {
-    text: e.isAiGenerated ? 'AI' : 'Web',
-    variant: e.isAiGenerated ? 'ai' : 'web',
-  } : undefined,
-});
-const mapSynonyms = (e: SynonymEntry): LookupItem => ({
-  id: e.id,
-  primary: e.word,
-  secondary: Array.isArray(e.synonyms) ? e.synonyms.join('، ') : '',
-});
-const mapEnUg = (e: EnglishUyghurEntry): LookupItem => ({
-  id: e.id,
-  primary: e.english,
-  secondary: e.uyghur,
-  primaryClassName: 'text-base font-bold text-[#1a1a1a] dark:text-slate-100',
-  secondaryClassName: 'mt-1 text-base text-slate-500 dark:text-slate-400 uyghur-text',
-  primaryDir: 'ltr',
-  secondaryDir: 'rtl',
-});
-
 export const HomeSearchTabResults: React.FC<HomeSearchTabResultsProps> = ({ activeTab, query, pageSize, onOpenBook }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const isUly = language === 'uly';
   const isEditor = useIsEditor();
 
-  const dictionary = useLookupSearch(SearchTabsService.searchDictionary, queryFor('dictionary', activeTab, query), 1);
-  const names = useLookupSearch(SearchTabsService.searchNames, queryFor('names', activeTab, query), 1);
-  const history = useLookupSearch(SearchTabsService.searchHistoryTerms, queryFor('history', activeTab, query), 1);
-  const proverbs = useLookupSearch(SearchTabsService.searchProverbs, queryFor('proverbs', activeTab, query), 1);
-  const synonyms = useLookupSearch(SearchTabsService.searchSynonyms, queryFor('synonyms', activeTab, query), 1);
+  // Convert ULY queries back to canonical UEY for Uyghur search endpoints (keep en-ug in English).
+  const apiQuery = isUly && activeTab !== 'en-ug' ? ulyToUey(query) : query;
+
+  const conv = (text?: string | null, opts?: { titleCase?: boolean; sentenceCase?: boolean }) =>
+    isUly && text ? ueyToUly(text, opts) : (text ?? '');
+
+  const mapDictionary = (e: DictionaryEntry): LookupItem => ({
+    id: e.id,
+    primary: conv(e.word, { sentenceCase: true }),
+    secondary: conv(e.definition, { sentenceCase: true }),
+  });
+  const mapName = (e: NameEntry): LookupItem => ({
+    id: e.id,
+    primary: conv(e.name, { titleCase: true }),
+  });
+  const mapHistory = (e: HistoryTermEntry): LookupItem => ({
+    id: e.id,
+    primary: isUly
+      ? conv(e.term, { titleCase: true })
+      : (e.transliteration ? `${e.term} (${e.transliteration})` : e.term),
+    secondary: conv(e.definition, { sentenceCase: true }),
+    badge: e.isAiGenerated !== undefined ? {
+      text: e.isAiGenerated ? 'AI' : 'Web',
+      variant: e.isAiGenerated ? 'ai' : 'web',
+    } : undefined,
+  });
+  const mapSynonyms = (e: SynonymEntry): LookupItem => ({
+    id: e.id,
+    primary: conv(e.word, { sentenceCase: true }),
+    secondary: Array.isArray(e.synonyms)
+      ? e.synonyms.map((s) => conv(s)).join(isUly ? ', ' : '، ')
+      : '',
+  });
+  const mapEnUg = (e: EnglishUyghurEntry): LookupItem => ({
+    id: e.id,
+    primary: e.english,
+    secondary: conv(e.uyghur),
+    primaryClassName: 'text-base font-bold text-[#1a1a1a] dark:text-slate-100',
+    secondaryClassName: `mt-1 text-base text-slate-500 dark:text-slate-400 ${isUly ? '' : 'uyghur-text'}`,
+    primaryDir: 'ltr',
+    secondaryDir: isUly ? 'ltr' : 'rtl',
+  });
+
+  const dictionary = useLookupSearch(SearchTabsService.searchDictionary, queryFor('dictionary', activeTab, apiQuery), 1);
+  const names = useLookupSearch(SearchTabsService.searchNames, queryFor('names', activeTab, apiQuery), 1);
+  const history = useLookupSearch(SearchTabsService.searchHistoryTerms, queryFor('history', activeTab, apiQuery), 1);
+  const proverbs = useLookupSearch(SearchTabsService.searchProverbs, queryFor('proverbs', activeTab, apiQuery), 1);
+  const synonyms = useLookupSearch(SearchTabsService.searchSynonyms, queryFor('synonyms', activeTab, apiQuery), 1);
   const enUg = useLookupSearch(SearchTabsService.searchEnglishUyghur, queryFor('en-ug', activeTab, query), 1);
-  const quran = useLookupSearch(SearchTabsService.searchQuran, queryFor('quran', activeTab, query), 2);
-  const content = useContentSearch(queryFor('content', activeTab, query), pageSize);
-  const spelling = useSpellingCheck(queryFor('spell-check', activeTab, query));
+  const quran = useLookupSearch(SearchTabsService.searchQuran, queryFor('quran', activeTab, apiQuery), 2);
+  const content = useContentSearch(queryFor('content', activeTab, apiQuery), pageSize);
+  const spelling = useSpellingCheck(queryFor('spell-check', activeTab, apiQuery));
 
   const loaderRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -90,7 +109,7 @@ export const HomeSearchTabResults: React.FC<HomeSearchTabResultsProps> = ({ acti
 
   const mapProverb = (e: ProverbEntry): LookupItem => ({
     id: e.id,
-    primary: e.text,
+    primary: conv(e.text, { sentenceCase: true }),
     secondary: isEditor && (e.volume != null || e.pageNumber != null)
       ? t('home.tabs.proverbVolumePage', { volume: e.volume ?? '-', page: e.pageNumber ?? '-' })
       : undefined,

@@ -1,7 +1,9 @@
 import { FeaturedQuestionItem } from '@shared/types';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { PersistenceService } from '../../services/persistenceService';
+import { ueyToUly } from '../../utils/uyghurTranslit';
 
 interface QuestionRotatorProps {
   className?: string;
@@ -17,6 +19,7 @@ export const QuestionRotator: React.FC<QuestionRotatorProps> = ({
   onQuestionClick,
 }) => {
   const { t, language } = useI18n();
+  const isLtr = isLtrLanguage(language);
   const [questions, setQuestions] = useState<FeaturedQuestionItem[]>([]);
   const [current, setCurrent] = useState(0);
   const [visible, setVisible] = useState(true);
@@ -27,7 +30,9 @@ export const QuestionRotator: React.FC<QuestionRotatorProps> = ({
     setCurrent(0);
     setVisible(true);
 
-    PersistenceService.getFeaturedQuestions(20, language).then((featured) => {
+    // ULY shares the Uyghur featured questions pool; display is converted to ULY client-side.
+    const fetchLang = language === 'uly' ? 'ug' : language;
+    PersistenceService.getFeaturedQuestions(20, fetchLang).then((featured) => {
       if (cancelled || !Array.isArray(featured)) return;
       const normalized: FeaturedQuestionItem[] = featured
         .map((entry: string | FeaturedQuestionItem): FeaturedQuestionItem | null => {
@@ -66,18 +71,22 @@ export const QuestionRotator: React.FC<QuestionRotatorProps> = ({
   const item = questions[current];
   if (!item?.question) return null;
 
+  const displayQuestion = language === 'uly'
+    ? ueyToUly(item.question, { sentenceCase: true })
+    : item.question;
+
   return (
-    <div className={`flex flex-col items-center gap-2 ${className}`} dir={language === 'en' ? 'ltr' : 'rtl'}>
+    <div className={`flex flex-col items-center gap-2 ${className}`} dir={isLtr ? 'ltr' : 'rtl'}>
       <span className="text-xs sm:text-sm font-normal tracking-widest uppercase text-[#94a3b8] dark:text-slate-500">
         {t('home.recentQuestions')}
       </span>
       <p
-        className={`${language === 'en' ? '' : 'uyghur-text'} text-sm sm:text-base font-normal text-[#94a3b8] dark:text-slate-400 text-center transition-opacity duration-300 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] px-4`}
+        className={`${isLtr ? '' : 'uyghur-text'} text-sm sm:text-base font-normal text-[#94a3b8] dark:text-slate-400 text-center transition-opacity duration-300 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] px-4`}
         style={{ opacity: visible ? 1 : 0 }}
-        dir="auto"
+        dir={isLtr ? 'ltr' : 'auto'}
         onClick={() => onQuestionClick?.(item.question, item.id)}
       >
-        {item.question}
+        {displayQuestion}
       </p>
     </div>
   );

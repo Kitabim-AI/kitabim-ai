@@ -6,7 +6,9 @@ import { useAuth, useIsEditor } from '../../hooks/useAuth';
 import { useQuoteHighlight } from '../../hooks/useQuoteHighlight';
 import { useTextSelectionShare } from '../../hooks/useTextSelectionShare';
 import { useI18n } from '../../i18n/I18nContext';
+import { toHtmlLang } from '../../i18n/i18n';
 import { cleanShareText } from '../../utils/shareText';
+import { ueyToUly } from '../../utils/uyghurTranslit';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ShareSearchResultModal } from '../share/ShareSearchResultModal';
 import { BookmarkPrompt } from './BookmarkPrompt';
@@ -55,7 +57,7 @@ export const PageItem: React.FC<PageItemProps> = React.memo(({
   bookId, bookTitle, bookAuthor, highlightQuote, onHighlightApplied,
   bookmarks = [], onCreateBookmark, onRenameBookmark, onDeleteBookmark,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { isAuthenticated } = useAuth();
   const isEditor = useIsEditor();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
@@ -198,6 +200,8 @@ export const PageItem: React.FC<PageItemProps> = React.memo(({
               className={`flex-1 w-full h-full p-4 uyghur-text border-2 border-[#0369a1] dark:border-[#38bdf8] rounded-xl outline-none resize-none bg-white dark:bg-slate-800 text-[#1a1a1a] dark:text-slate-100 relative z-10 custom-scrollbar leading-relaxed ${contentFontClassName || ''}`}
               style={contentStyle}
               dir="rtl"
+              lang="ug"
+              data-uyghur="true"
             />
           </div>
           <div className="flex items-center gap-3 flex-wrap">
@@ -225,7 +229,10 @@ export const PageItem: React.FC<PageItemProps> = React.memo(({
           <div ref={contentRef}>
             <MarkdownContent
               content={displayText}
-              className={`uyghur-text text-[#1a1a1a] dark:text-slate-100 ${contentFontClassName || ''}`}
+              dir={language === 'uly' ? 'ltr' : 'rtl'}
+              lang={language === 'uly' ? toHtmlLang('uly') : 'ug'}
+              transliterateToUly={language === 'uly'}
+              className={`${language === 'uly' ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100 ${contentFontClassName || ''}`}
               style={contentStyle}
               contentPageOffset={contentPageOffset}
               contentPageMap={contentPageMap}

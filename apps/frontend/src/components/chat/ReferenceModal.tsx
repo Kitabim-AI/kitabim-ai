@@ -16,7 +16,8 @@ interface ReferenceModalProps {
   graphQuery?: string;
 }
 
-import { formatQuranAyahUg, normalizeArabicWithAyah } from '../../utils/quranUtils';
+import { formatQuranAyahUg, formatQuranAyahUly, normalizeArabicWithAyah } from '../../utils/quranUtils';
+import { toHtmlLang } from '../../i18n/i18n';
 
 export const ReferenceModal: React.FC<ReferenceModalProps> = ({
   isOpen,
@@ -221,10 +222,11 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
                   </div>
                   <MarkdownContent
                     content={displayedSummary}
-                    dir={showingEnglishSummary ? 'ltr' : 'rtl'}
-                    lang={showingEnglishSummary ? 'en' : 'ug'}
-                    className={`${showingEnglishSummary ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100`}
-                    style={{ fontSize: showingEnglishSummary ? '16px' : '18px' }}
+                    dir={showingEnglishSummary || language === 'uly' ? 'ltr' : 'rtl'}
+                    lang={showingEnglishSummary ? 'en' : toHtmlLang(language)}
+                    transliterateToUly={language === 'uly' && !showingEnglishSummary}
+                    className={`${showingEnglishSummary || language === 'uly' ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100`}
+                    style={{ fontSize: showingEnglishSummary || language === 'uly' ? '16px' : '18px' }}
                   />
                 </div>
               </div>
@@ -271,9 +273,12 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
                       </p>
                     </div>
                     {/* Uyghur & English Translations */}
-                    <div className="space-y-3 border-t border-slate-50 dark:border-slate-800/60 pt-4 text-right">
-                      <p className="uyghur-text text-base sm:text-lg leading-[1.8] text-[#1e293b] dark:text-slate-200 font-normal" dir="rtl">
-                        <span className="text-slate-400 dark:text-slate-500 font-normal ml-1">تەرجىمىسى:</span> {formatQuranAyahUg(v.text_ug)}
+                    <div className={`space-y-3 border-t border-slate-50 dark:border-slate-800/60 pt-4 ${language === 'uly' ? 'text-left' : 'text-right'}`}>
+                      <p className={`${language === 'uly' ? '' : 'uyghur-text'} text-base sm:text-lg leading-[1.8] text-[#1e293b] dark:text-slate-200 font-normal`} dir={language === 'uly' ? 'ltr' : 'rtl'}>
+                        <span className={`text-slate-400 dark:text-slate-500 font-normal ${language === 'uly' ? 'me-1' : 'ml-1'}`}>
+                          {language === 'uly' ? 'Terjimisi:' : 'تەرجىمىسى:'}
+                        </span>{' '}
+                        {language === 'uly' ? formatQuranAyahUly(v.text_ug) : formatQuranAyahUg(v.text_ug)}
                       </p>
                       <p className="text-sm text-slate-500 dark:text-slate-400 font-sans leading-relaxed text-left" dir="ltr" lang="en">
                         <span className="text-slate-400 dark:text-slate-500 font-normal mr-1">English:</span> {v.text_en}
@@ -309,8 +314,11 @@ export const ReferenceModal: React.FC<ReferenceModalProps> = ({
                 </div>
                 <MarkdownContent
                   content={currentPageData.text}
-                  className="uyghur-text text-[#1a1a1a] dark:text-slate-100"
-                  style={{ fontSize: '18px' }}
+                  dir={language === 'uly' ? 'ltr' : 'rtl'}
+                  lang={toHtmlLang(language)}
+                  transliterateToUly={language === 'uly'}
+                  className={`${language === 'uly' ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100`}
+                  style={{ fontSize: language === 'uly' ? '16px' : '18px' }}
                 />
               </div>
             </div>

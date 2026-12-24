@@ -1,4 +1,5 @@
 import React from 'react';
+import { ueyToUlyMarkdown } from '../../utils/uyghurTranslit';
 
 type MarkdownContentProps = {
   content: string;
@@ -12,6 +13,7 @@ type MarkdownContentProps = {
   allowDashLists?: boolean;
   dir?: 'rtl' | 'ltr' | 'auto';
   lang?: string;
+  transliterateToUly?: boolean;
 };
 
 export const isTocPageContent = (text: string): boolean => {
@@ -393,10 +395,14 @@ const resolveTargetPhysicalPage = (
   return null;
 };
 
-export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className, style, onReferenceClick, contentPageOffset, contentPageMap, onTocPageClick, isTocPage, allowDashLists = false, dir = 'rtl', lang = 'ug' }) => {
-  const blockDir: 'rtl' | 'ltr' | 'auto' | undefined = dir === 'rtl' ? undefined : dir;
+export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className, style, onReferenceClick, contentPageOffset, contentPageMap, onTocPageClick, isTocPage, allowDashLists = false, dir = 'rtl', lang = 'ug', transliterateToUly = false }) => {
+  const effectiveDir: 'rtl' | 'ltr' | 'auto' = transliterateToUly || lang === 'ug-Latn' ? 'ltr' : dir;
+  const blockDir: 'rtl' | 'ltr' | 'auto' | undefined = effectiveDir === 'rtl' ? undefined : effectiveDir;
   const effectiveIsTocPage = isTocPage !== undefined ? isTocPage : isTocPageContent(content);
-  const normalized = (content || '').replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const rawNormalized = (content || '').replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const normalized = (transliterateToUly || lang === 'ug-Latn')
+    ? ueyToUlyMarkdown(rawNormalized, { preserveArabic: true, sentenceCase: true })
+    : rawNormalized;
   const lines = normalized
     .split('\n')
     .map(line => line.replace(/\[(Header|Footer)\]/g, '').trim())

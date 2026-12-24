@@ -15,7 +15,8 @@ import { useNotification } from '../../../context/NotificationContext';
 import { useI18n } from '../../../i18n/I18nContext';
 import { useIsAdmin, useIsEditor } from '../../../hooks/useAuth';
 import { authFetch } from '../../../services/authService';
-import { UYGHUR_ALPHABET } from '../../../utils/uyghurAlphabet';
+import { UYGHUR_ALPHABET, getAlphabetLabel } from '../../../utils/uyghurAlphabet';
+import { ueyToUly, ulyToUey } from '../../../utils/uyghurTranslit';
 
 interface ProverbEntry {
   id: number;
@@ -111,7 +112,7 @@ export const ProverbsPanel: React.FC = () => {
 
     setIsSearching(true);
     try {
-      const resp = await authFetch(`/api/proverbs/search?q=${encodeURIComponent(trimmed)}&limit=10`, {
+      const resp = await authFetch(`/api/proverbs/search?q=${encodeURIComponent(language === 'uly' ? ulyToUey(trimmed) : trimmed)}&limit=10`, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -308,13 +309,13 @@ export const ProverbsPanel: React.FC = () => {
             <button
               key={group}
               onClick={() => handleGroupSelect(group)}
-              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] uyghur-text transition-all border ${
+              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] ${language === 'uly' ? '' : 'uyghur-text '}transition-all border ${
                 activeGroup === group
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 border-[#0369a1] dark:border-[#38bdf8]'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/40 hover:text-[#0369a1] dark:hover:text-[#38bdf8]'
               }`}
             >
-              {group}
+              {getAlphabetLabel(group, language)}
             </button>
           ))}
         </div>
@@ -363,8 +364,8 @@ export const ProverbsPanel: React.FC = () => {
                           </div>
                         ) : (
                           <div className="w-full">
-                            <span className="uyghur-text text-sm sm:text-lg font-normal text-slate-800 dark:text-slate-100 italic leading-relaxed block">
-                              {entry.text}
+                            <span className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg font-normal text-slate-800 dark:text-slate-100 italic leading-relaxed block`}>
+                              {language === 'uly' ? ueyToUly(entry.text, { sentenceCase: true }) : entry.text}
                             </span>
                           </div>
                         )}

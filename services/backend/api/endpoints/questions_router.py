@@ -31,7 +31,7 @@ async def get_admin_questions(
     limit: int = Query(20, ge=1, le=200),
     offset: int = Query(0, ge=0),
     query: Optional[str] = None,
-    language: Optional[str] = Query(None, pattern="^(ug|en)$"),
+    language: Optional[str] = Query(None, pattern="^(ug|en|uly)$"),
     current_user=Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ):
@@ -41,8 +41,9 @@ async def get_admin_questions(
     Admin-only endpoint.
     """
     repo = RAGEvaluationsRepository(session)
+    normalized_lang = "ug" if language == "uly" else language
     items, total = await repo.get_questions_paginated(
-        limit=limit, offset=offset, query=query, language=language
+        limit=limit, offset=offset, query=query, language=normalized_lang
     )
     try:
         cached_tts = await tts_service.find_cached_entries_for_answers(
@@ -95,7 +96,7 @@ async def toggle_featured_question(
 @router.get("/featured", response_model=List[FeaturedQuestionItem])
 async def get_featured_questions(
     limit: int = Query(20, ge=1, le=100),
-    language: Optional[str] = Query(None, pattern="^(ug|en)$"),
+    language: Optional[str] = Query(None, pattern="^(ug|en|uly)$"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -104,8 +105,9 @@ async def get_featured_questions(
     Public endpoint — no auth required.
     """
     repo = RAGEvaluationsRepository(session)
+    normalized_lang = "ug" if language == "uly" else language
     rows = await repo.get_featured_question_items(
-        limit=limit, language=language or get_current_lang()
+        limit=limit, language=normalized_lang or get_current_lang()
     )
     return [FeaturedQuestionItem.model_validate(row) for row in rows]
 
@@ -114,7 +116,7 @@ async def get_featured_questions(
 async def get_featured_question_answer(
     question: str = Query(..., min_length=1, max_length=500),
     eval_id: Optional[int] = Query(None),
-    language: Optional[str] = Query(None, pattern="^(ug|en)$"),
+    language: Optional[str] = Query(None, pattern="^(ug|en|uly)$"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -124,10 +126,11 @@ async def get_featured_question_answer(
     Public endpoint — only inspects rows with show_on_homepage=True.
     """
     repo = RAGEvaluationsRepository(session)
+    normalized_lang = "ug" if language == "uly" else language
     cached_eval = await repo.get_qualifying_sample_evaluation(
         question=question,
         eval_id=eval_id,
-        language=language or get_current_lang(),
+        language=normalized_lang or get_current_lang(),
     )
     if cached_eval is None or not cached_eval.answer:
         return FeaturedQuestionAnswerResponse(cached=False, question=question)

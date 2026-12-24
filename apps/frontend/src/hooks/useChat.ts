@@ -11,6 +11,7 @@ import {
   submitChatFeedback,
 } from '../services/geminiService';
 import { PersistenceService } from '../services/persistenceService';
+import { ulyToUey } from '../utils/uyghurTranslit';
 import { useNotification } from '../context/NotificationContext';
 import { useAuth } from './useAuth';
 
@@ -405,10 +406,13 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
 
       const bookId = (view === 'global-chat') ? 'global' : selectedBook!.id;
       const historyToSend = [...chatMessages, userMsg];
+      const activeUiLang =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('kitabim_language') : null;
+      const apiQuestion = activeUiLang === 'uly' ? ulyToUey(userMsg.text) : userMsg.text;
 
       await chatWithBookStream(
         {
-          question: userMsg.text,
+          question: apiQuestion,
           bookId,
           currentPage: view === 'reader' ? (currentPage || undefined) : undefined,
           history: historyToSend,
