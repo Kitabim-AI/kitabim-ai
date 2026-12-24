@@ -626,3 +626,287 @@ async def test_submit_batch_summary_job_skips_books_already_in_latest_format():
         lines = [json.loads(ln) for ln in jsonl_bytes.decode("utf-8").splitlines()]
         assert len(lines) == 1
         assert lines[0]["custom_id"] == "book_book_legacy"
+
+
+def test_build_summary_editor_response_schema_orders_ug_before_en():
+    from app.services.batch_summary_service import build_summary_editor_response_schema
+
+    schema = build_summary_editor_response_schema()
+    assert list(schema.properties.keys()) == ["summary_ug", "summary_en"]
+    assert schema.property_ordering == ["summary_ug", "summary_en"]
+    assert schema.required == ["summary_ug", "summary_en"]
+
+
+def test_parse_polished_summary_payload_handles_valid_and_fenced_json():
+    from app.services.batch_summary_service import parse_polished_summary_payload
+
+    long_ug = "1. ئومۇمىي بايان:\n" + ("راۋان ئۇيغۇرچە خۇلاسە. " * 15)
+    long_en = "1. Overview:\n" + ("Smooth polished English summary. " * 10)
+    fenced = (
+        "```json\n"
+        + json.dumps(
+            {
+                "summary_ug": long_ug,
+                "summary_en": long_en,
+            },
+            ensure_ascii=False,
+        )
+        + "\n```"
+    )
+    ug, en = parse_polished_summary_payload(fenced)
+    assert ug == long_ug.strip()
+    assert en == long_en.strip()
+
+    ug2, en2 = parse_polished_summary_payload(json.dumps({"summary_ug": long_ug}))
+    assert ug2 == long_ug.strip()
+    assert en2 is None
+
+    # Reject placeholder ellipses and reasoning leaks
+    assert parse_polished_summary_payload(
+        '{"summary_ug": "...", "summary_en": "..."}'
+    ) == (None, None)
+    assert parse_polished_summary_payload(
+        json.dumps(
+            {
+                "summary_ug": "...Wait no! Do not include any extra text outside of the JSON "
+                + long_ug,
+                "summary_en": long_en,
+            }
+        )
+    ) == (None, long_en.strip())
+
+    assert parse_polished_summary_payload("not json") == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_submit_batch_summary_polish_job_uses_editor_model_and_stage_polish():
+    from app.services.batch_summary_service import submit_batch_summary_polish_job
+
+    mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.commit = AsyncMock()
+
+    book = MagicMock(spec=Book)
+    book.id = "book_p1"
+    book.title = "ئانا يۇرت"
+    book.author = "زوردۇن سابىر"
+    book.volume = 1
+
+    async def _fake_execute(stmt, *args, **kwargs):
+        if "from books" in str(stmt).lower():
+            res = MagicMock()
+            res.scalar_one_or_none.return_value = book
+            return res
+        return MagicMock()
+
+    mock_session.execute.side_effect = _fake_execute
+
+    with (
+        patch(
+            "app.services.batch_summary_service.SystemConfigsRepository"
+        ) as mock_cfg_cls,
+        patch("app.services.batch_summary_service.storage") as mock_storage,
+        patch("app.services.batch_summary_service._get_genai_client") as mock_client_fn,
+    ):
+        mock_cfg = AsyncMock()
+        mock_cfg.get_value.side_effect = lambda key, default=None: {
+            "summary_editor_model": "gemini-4-carbon",
+        }.get(key, default)
+        mock_cfg_cls.return_value = mock_cfg
+
+        mock_storage.upload_bytes = AsyncMock()
+        mock_storage.get_gs_uri.return_value = "gs://bucket/polish/in.jsonl"
+
+        mock_client = MagicMock()
+        mock_uploaded = MagicMock()
+        mock_uploaded.name = "files/polish_req_1"
+        mock_client.files.upload.return_value = mock_uploaded
+        mock_batch = MagicMock()
+        mock_batch.name = "batches/polish_1"
+        mock_client.batches.create.return_value = mock_batch
+        mock_client_fn.return_value = mock_client
+
+        jobs = await submit_batch_summary_polish_job(
+            mock_session, [("book_p1", "1. ئومۇمىي بايان:\nدەسلەپكى خۇلاسە.")]
+        )
+
+        assert len(jobs) == 1
+        assert jobs[0].stage == "polish"
+        assert jobs[0].book_ids == ["book_p1"]
+        assert mock_client.batches.create.call_args.kwargs["model"] == "gemini-4-carbon"
+
+        jsonl_bytes = mock_storage.upload_bytes.call_args.args[0]
+        entry = json.loads(jsonl_bytes.decode("utf-8"))
+        gen_cfg = entry["request"]["generationConfig"]
+        assert gen_cfg["responseMimeType"] == "application/json"
+        assert gen_cfg["responseSchema"]["propertyOrdering"] == [
+            "summary_ug",
+            "summary_en",
+        ]
+        assert gen_cfg["thinkingConfig"]["thinkingLevel"] == "LOW"
+
+
+@pytest.mark.asyncio
+async def test_poll_draft_chains_to_polish_when_editor_enabled():
+    mock_session = AsyncMock()
+    mock_session.commit = AsyncMock()
+
+    job = MagicMock(spec=BatchSummaryJob)
+    job.id = "draft-job-1"
+    job.gemini_batch_id = "batches/draft_1"
+    job.book_ids = ["book_c1"]
+    job.status = "submitted"
+    job.stage = "draft"
+    job.created_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+
+    mock_session.execute.return_value = _make_scalars_result([job])
+
+    output_jsonl = json.dumps(
+        {
+            "custom_id": "book_book_c1",
+            "response": {
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {
+                            "parts": [{"text": "1. ئومۇمىي بايان:\nدەسلەپكى قوليازما."}]
+                        },
+                    }
+                ]
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    with (
+        patch(
+            "app.services.batch_summary_service.SystemConfigsRepository"
+        ) as mock_cfg_cls,
+        patch("app.services.batch_summary_service._get_genai_client") as mock_client_fn,
+        patch(
+            "app.services.batch_summary_service.submit_batch_summary_polish_job",
+            new_callable=AsyncMock,
+        ) as mock_submit_polish,
+        patch("app.services.batch_summary_service.GeminiEmbeddings") as mock_embed_cls,
+        patch(
+            "app.services.batch_summary_service.BookSummariesRepository"
+        ) as mock_repo_cls,
+    ):
+        mock_cfg = AsyncMock()
+        mock_cfg.get_value.side_effect = lambda key, default=None: {
+            "summary_batch_timeout_hours": "24",
+            "embed_gemini_model": "gemini-embedding-2",
+            "summary_editor_enabled": "true",
+        }.get(key, default)
+        mock_cfg_cls.return_value = mock_cfg
+
+        mock_client = MagicMock()
+        mock_info = MagicMock()
+        mock_info.state = "JOB_STATE_SUCCEEDED"
+        mock_info.dest = MagicMock(file_name="files/draft_out_1", gcs_uri=None)
+        mock_client.batches.get.return_value = mock_info
+        mock_client.files.download.return_value = output_jsonl
+        mock_client_fn.return_value = mock_client
+
+        mock_submit_polish.return_value = [MagicMock(id="polish-job-1")]
+
+        processed = await poll_and_process_batch_summary_jobs(mock_session)
+
+        assert processed == 1
+        assert job.status == "succeeded"
+        mock_submit_polish.assert_awaited_once_with(
+            mock_session, [("book_c1", "1. ئومۇمىي بايان:\nدەسلەپكى قوليازما.")]
+        )
+        # Should NOT waste an embedding call on the unpolished draft
+        mock_embed_cls.assert_not_called()
+        mock_repo_cls.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_poll_polish_embeds_ug_and_upserts_both_languages():
+    mock_session = AsyncMock()
+    mock_session.commit = AsyncMock()
+
+    job = MagicMock(spec=BatchSummaryJob)
+    job.id = "polish-job-1"
+    job.gemini_batch_id = "batches/polish_1"
+    job.book_ids = ["book_p1"]
+    job.status = "submitted"
+    job.stage = "polish"
+    job.created_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+
+    mock_session.execute.return_value = _make_scalars_result([job])
+
+    polished_ug = "1. ئومۇمىي بايان:\n" + ("تەھرىرلەنگەن ئۇيغۇرچە خۇلاسە. " * 12)
+    polished_en = "1. Overview:\n" + ("Polished English summary paragraph. " * 10)
+    polished_json = json.dumps(
+        {
+            "summary_ug": polished_ug,
+            "summary_en": polished_en,
+        },
+        ensure_ascii=False,
+    )
+    output_jsonl = json.dumps(
+        {
+            "custom_id": "book_book_p1",
+            "response": {
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {"parts": [{"text": polished_json}]},
+                    }
+                ]
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    with (
+        patch(
+            "app.services.batch_summary_service.SystemConfigsRepository"
+        ) as mock_cfg_cls,
+        patch("app.services.batch_summary_service._get_genai_client") as mock_client_fn,
+        patch("app.services.batch_summary_service.GeminiEmbeddings") as mock_embed_cls,
+        patch(
+            "app.services.batch_summary_service.BookSummariesRepository"
+        ) as mock_repo_cls,
+        patch(
+            "app.services.batch_summary_service.cache_service.delete_pattern",
+            new_callable=AsyncMock,
+        ) as mock_cache_del,
+    ):
+        mock_cfg = AsyncMock()
+        mock_cfg.get_value.side_effect = lambda key, default=None: {
+            "summary_batch_timeout_hours": "24",
+            "embed_gemini_model": "gemini-embedding-2",
+        }.get(key, default)
+        mock_cfg_cls.return_value = mock_cfg
+
+        mock_client = MagicMock()
+        mock_info = MagicMock()
+        mock_info.state = "JOB_STATE_SUCCEEDED"
+        mock_info.dest = MagicMock(file_name="files/polish_out_1", gcs_uri=None)
+        mock_client.batches.get.return_value = mock_info
+        mock_client.files.download.return_value = output_jsonl
+        mock_client_fn.return_value = mock_client
+
+        mock_embed = AsyncMock()
+        mock_embed.aembed_documents.return_value = [[0.11, 0.22]]
+        mock_embed_cls.return_value = mock_embed
+
+        mock_repo = AsyncMock()
+        mock_repo_cls.return_value = mock_repo
+
+        processed = await poll_and_process_batch_summary_jobs(mock_session)
+
+        assert processed == 1
+        assert job.status == "succeeded"
+        assert job.processed_books == 1
+        mock_embed.aembed_documents.assert_awaited_once_with([polished_ug.strip()])
+        mock_repo.upsert.assert_awaited_once_with(
+            book_id="book_p1",
+            summary=polished_ug.strip(),
+            summary_en=polished_en.strip(),
+            embedding=[0.11, 0.22],
+        )
+        mock_cache_del.assert_awaited_once_with("rag:summary_search:*")

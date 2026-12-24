@@ -228,7 +228,9 @@ class Book(BaseModel):
     id: str
     content_hash: str  # DB: content_hash, API: contentHash (auto-converted)
     title: str
+    title_en: Optional[str] = None
     author: str
+    author_en: Optional[str] = None
     volume: Optional[int] = None
     content_page_offset: int = 0  # DB: content_page_offset, API: contentPageOffset
     total_pages: int  # DB: total_pages, API: totalPages (auto-converted)
@@ -315,11 +317,11 @@ class ChatRequest(BaseModel):
         if len(v) > 500:
             raise ValueError("Question is too long (maximum 500 characters)")
 
-        # 2. Enforce Uyghur/Arabic script check
+        # 2. Allow Uyghur (Arabic script) or English/Latin questions; reject blank/non-letter input
         import re
 
-        if not re.search(r"[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]", v):
-            raise ValueError("Question must be in Uyghur (Arabic script)")
+        if not re.search(r"[A-Za-z\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]", v):
+            raise ValueError("Question must be in Uyghur or English")
 
         return v
 
@@ -400,10 +402,14 @@ class RagQuestionAdmin(BaseModel):
     is_global: bool
     book_id: Optional[str] = None
     book_title: Optional[str] = None
+    book_title_en: Optional[str] = None
+    book_author: Optional[str] = None
+    book_author_en: Optional[str] = None
     user_id: Optional[str] = None
     user_display_name: Optional[str] = None
     is_first_turn: bool
     show_on_homepage: bool
+    language: Optional[str] = "ug"
     user_feedback: Optional[str] = None
     ts: datetime
     eval_status: str
@@ -491,7 +497,9 @@ class ContentSearchHit(BaseModel):
     id: str
     book_id: str
     book_title: str
+    book_title_en: Optional[str] = None
     book_author: Optional[str] = None
+    book_author_en: Optional[str] = None
     book_volume: Optional[int] = None
     book_cover_url: Optional[str] = None
     page_number: int
@@ -528,6 +536,7 @@ class FeaturedBookSpotlight(BaseModel):
 
     book: Book
     synopsis: str = ""
+    synopsis_en: Optional[str] = None
     sample_question: Optional[str] = None
     sample_eval_id: Optional[int] = None
 

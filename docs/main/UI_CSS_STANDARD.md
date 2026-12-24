@@ -1,7 +1,7 @@
 # Kitabim AI — UI CSS Standard
 
 > **Status:** Proposed standard, not yet adopted — `apps/frontend/tailwind.config.js` currently has an empty `theme.extend`, so none of the semantic tokens below exist as Tailwind utilities yet. Components use arbitrary values (`text-[30px]`, `bg-[#0369a1]/10`, `rounded-[28px]`) and hardcoded hex colors directly.
-> **Stack:** Tailwind CSS 3.4, React 19, RTL (Uyghur), glass morphism design language, class-based dark mode
+> **Stack:** Tailwind CSS 3.4, React 19, Bilingual RTL (Uyghur at `/`) & LTR (English at `/en/`), glass morphism design language, class-based dark mode
 
 ---
 
@@ -78,7 +78,14 @@ To be added to `tailwind.config.js` under `theme.extend.fontSize`.
 
 **Line height conventions:**
 - Uyghur content text: `1.8` (`.uyghur-text` class)
-- UI / chrome text: `1.5` (Tailwind default `leading-normal`)
+- UI / chrome text: `1.5` (Tailwind default `leading-normal`; never apply `leading-none overflow-hidden` to English nav labels or descenders like `y`, `q`, `p`, `g` clip)
+
+**Bilingual RTL / LTR & Mixed-Script Rules:**
+- Root `<html lang="..." dir="...">` is set pre-paint by `apps/frontend/index.html` (`en`/`ltr` for `/en/...`, `ug`/`rtl` otherwise) and kept in sync by `I18nContext.tsx` and `localePath.ts`.
+- Always use Tailwind **logical properties** (`ps-*`/`pe-*`, `ms-*`/`me-*`, `start-*`/`end-*`, `text-start`/`text-end`, `border-s`/`border-e`) instead of physical `pl-*`/`pr-*`/`left-*`/`right-*`/`text-left`/`text-right` on shared chrome, dropdowns, modals, and toolbars.
+- Apply `.uyghur-text` conditionally for Uyghur UI/content only — omit it on English chrome so Latin text uses clean system typography.
+- Wrap mixed-script values (book titles, authors, questions, answers, and parenthesized volumes) in `<bdi dir="auto">` or explicit `dir`/`lang` attributes so English answers render LTR even inside Uyghur Admin modals (and vice versa).
+- Keep SVG icons inside compact flex action buttons marked with `shrink-0` and avoid rigid `grid-cols-3` when button labels differ widely in English length (prefer `flex flex-wrap sm:flex-nowrap` with `flex-auto` and `whitespace-nowrap`).
 
 **Mobile input font-size:** `index.css` forces `font-size: 16px !important` on `input`, `select`, and `textarea` below 768px viewport width (`@media screen and (max-width: 767px)`), to prevent iOS Safari from auto-zooming on focus. This already matches the `text-ui-base` (16px) target above, independent of token adoption.
 

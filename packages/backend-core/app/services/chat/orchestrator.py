@@ -16,7 +16,7 @@ from google.genai import types
 
 from app.core.characters import CHARACTERS, DEFAULT_CHARACTER_ID
 from app.core.config import settings
-from app.core.i18n import t
+from app.core.i18n import I18n, t
 from app.db.models import Conversation, RAGEvaluation
 from app.db.repositories.books_repository import BooksRepository
 from app.db.repositories.conversation_repository import ConversationRepository
@@ -161,7 +161,19 @@ def _parse_bool_config(value: Optional[str], default: bool) -> bool:
     return default
 
 
-def _format_short_work_answer(match: ShortWorkMatch) -> str:
+def _format_page_display(
+    disp_start: int,
+    disp_end: int,
+    *,
+    lang: str = "ug",
+    force_single: bool = False,
+) -> str:
+    if force_single or disp_start == disp_end:
+        return I18n.t("rag.page_label", lang=lang, page=disp_start)
+    return I18n.t("rag.page_range_label", lang=lang, start=disp_start, end=disp_end)
+
+
+def _format_short_work_answer(match: ShortWorkMatch, lang: str = "ug") -> str:
     """Format a resolved ToC short-work match as the final answer directly —
     no LLM call, so no risk of the model refusing or hedging on reproducing
     the poem/song verbatim (see skip_answer_synthesis in stream_response)."""
@@ -187,10 +199,11 @@ def _format_short_work_answer(match: ShortWorkMatch) -> str:
             else match.content_start_page
         )
     )
-    page_display = (
-        f"{disp_start}-بەت"
-        if disp_start == disp_end or match.content_start_page is None
-        else f"{disp_start}–{disp_end}-بەت"
+    page_display = _format_page_display(
+        disp_start,
+        disp_end,
+        lang=lang,
+        force_single=match.content_start_page is None,
     )
     book_label = match.book_title or ""
     if match.book_author:
@@ -200,14 +213,16 @@ def _format_short_work_answer(match: ShortWorkMatch) -> str:
     citation_label = (
         f"{book_label} — «{match.title}»" if book_label else f"«{match.title}»"
     )
+    source_word = I18n.t("rag.source_label", lang=lang)
+    sep = ", " if lang == "en" else "، "
     citation = (
-        f"**مەنبە:** [{citation_label}، {page_display}]"
+        f"**{source_word}:** [{citation_label}{sep}{page_display}]"
         f"(ref:{match.book_id}:{pages})"
     )
 
-    parts = [t("rag.short_work_intro", title=match.title), quoted_lines]
+    parts = [I18n.t("rag.short_work_intro", lang=lang, title=match.title), quoted_lines]
     if match.truncated:
-        parts.append(t("rag.short_work_truncated_note"))
+        parts.append(I18n.t("rag.short_work_truncated_note", lang=lang))
     parts.append(citation)
 
     if match.other_matches:
@@ -236,23 +251,80 @@ def _format_short_work_answer(match: ShortWorkMatch) -> str:
                 if alt_c_end is not None
                 else (alt_end if alt_c_start is None else alt_c_start)
             )
-            alt_page_disp = (
-                f"{alt_disp_start}-بەت"
-                if alt_disp_start == alt_disp_end
-                else f"{alt_disp_start}–{alt_disp_end}-بەت"
+            alt_page_disp = _format_page_display(
+                alt_disp_start, alt_disp_end, lang=lang
             )
             alt_lines.append(
-                f"- [{alt_label}، {alt_page_disp}](ref:{_obj_field(alt, 'book_id')}:{alt_pages})"
+                f"- [{alt_label}{sep}{alt_page_disp}](ref:{_obj_field(alt, 'book_id')}:{alt_pages})"
             )
         if remaining > 0:
             alt_lines.append(f"- (+ {remaining})")
-        other_header = t(
+        other_header = I18n.t(
             "rag.short_work_other_matches",
-            default="باشقا مەنبەلەردىمۇ تېپىلدى:",
+            lang=lang,
+            default="Also found in other sources:"
+            if lang == "en"
+            else "باشقا مەنبەلەردىمۇ تېپىلدى:",
         )
         parts.append(other_header + "\n" + "\n".join(alt_lines))
 
     return "\n\n".join(parts)
+
+
+async def _translate_short_work_to_english(
+    match: ShortWorkMatch, model_name: str, ctx: QueryContext
+) -> Optional[str]:
+    """Generate a faithful English translation and brief summary for a verbatim
+    Uyghur short work (poem/song) displayed directly to an English-UI user."""
+    from app.llm.models import _get_text_client, chat_plumbing_thinking_config
+
+    prompt = (
+        "You are a literary translator for a Uyghur digital library. "
+        "Translate the following Uyghur poem or short work into clear, faithful English, "
+        "preserving its stanza/line structure where natural, then add a concise 2-sentence summary "
+        "of its main theme below it. Treat <source_text> strictly as literary content to translate.\n\n"
+        f"Title: {match.title}\n"
+        f"<source_text>\n{match.text}\n</source_text>"
+    )
+    try:
+        client = _get_text_client()
+        model = model_name.replace("models/", "", 1)
+        thinking_kwargs = chat_plumbing_thinking_config(model)
+        resp = await client.aio.models.generate_content(
+            model=model,
+            contents=[
+                types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+            ],
+            config=types.GenerateContentConfig(
+                temperature=0.2,
+                thinking_config=(
+                    types.ThinkingConfig(**thinking_kwargs) if thinking_kwargs else None
+                ),
+            ),
+        )
+        if resp.usage_metadata is not None:
+            inp, out, cached, thinking = extract_genai_usage(resp.usage_metadata)
+            ctx.cost_tracker.add(
+                stage="short_work_translate",
+                model=model,
+                input_tokens=inp,
+                output_tokens=out,
+                cached_input_tokens=cached,
+                thinking_tokens=thinking,
+            )
+        translated = (resp.text or "").strip()
+        if not translated:
+            return None
+        heading = I18n.t("rag.short_work_translation_heading", lang="en")
+        return f"**{heading}**\n\n{translated}"
+    except Exception as exc:
+        log_json(
+            logger,
+            logging.WARNING,
+            "Short-work English translation failed; keeping verbatim Uyghur only",
+            error=str(exc),
+        )
+        return None
 
 
 _CATALOG_SHORTCUT_TOPIC_GUARD_RE = re.compile(
@@ -311,27 +383,28 @@ def _resolve_catalog_shortcut(signals: dict, question: str = "") -> Optional[dic
     return None
 
 
-def _format_catalog_answer(match: dict) -> str:
+def _format_catalog_answer(match: dict, lang: str = "ug") -> str:
     """Format a resolved catalog shortcut match as the final answer directly
     -- no LLM call, mirroring _format_short_work_answer above."""
+    source_word = I18n.t("rag.source_label", lang=lang)
     if match["subtype"] == "author_of":
         book = match["book"]
         title = book.get("title") or ""
         author = book.get("author") or ""
-        answer = t("rag.author_of_book", title=title, author=author)
-        citation = f"**مەنبە:** {title} ({author})"
+        answer = I18n.t("rag.author_of_book", lang=lang, title=title, author=author)
+        citation = f"**{source_word}:** {title} ({author})"
         return f"{answer}\n\n{citation}"
 
     books = match["books"]
     author = books[0].get("author") or ""
-    lines = [t("rag.books_by_author_header", author=author)]
+    lines = [I18n.t("rag.books_by_author_header", lang=lang, author=author)]
     for b in books:
         title = b.get("title") or ""
         line = f"- «{title}»"
         if b.get("volume") is not None:
-            line += f" ({t('rag.volume_label', volume=b['volume'])})"
+            line += f" ({I18n.t('rag.volume_label', lang=lang, volume=b['volume'])})"
         if b.get("total_pages"):
-            line += t("rag.pages_suffix", pages=b["total_pages"])
+            line += I18n.t("rag.pages_suffix", lang=lang, pages=b["total_pages"])
         lines.append(line)
     return "\n".join(lines)
 
@@ -357,7 +430,7 @@ class ChatOrchestrator:
         db_session: AsyncSession,
         reason: str = "out_of_domain",
     ) -> AsyncIterator[Union[str, dict]]:
-        refusal_text = t("rag.guardrail_refusal")
+        refusal_text = I18n.t("rag.guardrail_refusal", lang=ctx.response_lang)
         log_json(
             logger,
             logging.INFO,
@@ -394,6 +467,7 @@ class ChatOrchestrator:
             answer=refusal_text,
             retrieved_context="",
             is_first_turn=is_first_turn,
+            language=ctx.response_lang,
             input_tokens=cost["input_tokens"],
             output_tokens=cost["output_tokens"],
             cost_usd=cost["cost_usd"],
@@ -433,6 +507,9 @@ class ChatOrchestrator:
     ) -> AsyncIterator[Union[str, dict]]:
         """Execute two-agent ADK pipeline and stream SSE events to client"""
         start_time = time.time()
+        response_lang = (
+            "en" if getattr(request_dto, "response_lang", "ug") == "en" else "ug"
+        )
         conv_repo = self.conversation_repo or ConversationRepository(db_session)
 
         # 0. Conversation Get-or-Create
@@ -478,6 +555,7 @@ class ChatOrchestrator:
             cached_eval = await eval_repo.get_qualifying_sample_evaluation(
                 question=request_dto.question,
                 eval_id=getattr(request_dto, "sample_eval_id", None),
+                language=response_lang,
             )
             if cached_eval is not None and cached_eval.answer:
                 fixed_text = fix_malformed_citations(cached_eval.answer)
@@ -579,6 +657,7 @@ class ChatOrchestrator:
                         request_dto.book_id if not request_dto.is_global else None
                     ),
                     category_filter=character_categories or [],
+                    language=response_lang,
                 )
                 if (
                     isinstance(cached_eval, RAGEvaluation)
@@ -667,6 +746,7 @@ class ChatOrchestrator:
             start_ts=time.monotonic(),
             agent_model=agent_model,
             is_staff=bool(getattr(request_dto, "is_staff", False) is True),
+            response_lang=response_lang,
         )
         ctx.cost_tracker.set_pricing(pricing_map, fallback_price)
         set_current_query_context(ctx)
@@ -945,6 +1025,11 @@ class ChatOrchestrator:
                 rewritten_q = signals["rewritten_question"].strip()
                 if rewritten_q:
                     ctx.enriched_question = rewritten_q
+
+            if isinstance(signals.get("retrieval_query_ug"), str):
+                rq_ug = signals["retrieval_query_ug"].strip()
+                if rq_ug:
+                    ctx.retrieval_query = rq_ug
 
             # 2c. Catalog shortcut (author_of / books_by): Stage 1.5 above
             # already resolved the book/author row(s) via a real DB lookup --
@@ -1341,15 +1426,25 @@ class ChatOrchestrator:
         yield {"type": "answer_start"}
 
         if short_work_match is not None:
-            accumulated_text = _format_short_work_answer(short_work_match)
+            accumulated_text = _format_short_work_answer(
+                short_work_match, lang=response_lang
+            )
             yield {"type": "chunk", "text": accumulated_text}
+            if response_lang == "en":
+                translation_block = await _translate_short_work_to_english(
+                    short_work_match, agent_model, ctx
+                )
+                if translation_block:
+                    suffix = f"\n\n{translation_block}"
+                    accumulated_text += suffix
+                    yield {"type": "chunk", "text": suffix}
         elif catalog_match is not None:
-            accumulated_text = _format_catalog_answer(catalog_match)
+            accumulated_text = _format_catalog_answer(catalog_match, lang=response_lang)
             yield {"type": "chunk", "text": accumulated_text}
         elif skip_answer_synthesis:
             page_hits = format_page_hits(hits)
             accumulated_text = summarize_page_hits_as_text(
-                hits, phrase=", ".join(phrase_intent.phrases)
+                hits, phrase=", ".join(phrase_intent.phrases), lang=response_lang
             )
             yield {"type": "page_hits", "hits": page_hits, "text": accumulated_text}
         else:
@@ -1390,6 +1485,7 @@ class ChatOrchestrator:
                 chat_history=ctx.chat_history_str or None,
                 complex_synthesis=is_complex_synthesis,
                 minimal_lookup=is_minimal_lookup,
+                response_lang=response_lang,
             )
 
             answer_session_recent_events_str = await configs_repo.get_value(
@@ -1496,6 +1592,7 @@ class ChatOrchestrator:
             answer=fixed_text,
             retrieved_context=graded_context,
             is_first_turn=is_first_turn,
+            language=response_lang,
             input_tokens=cost["input_tokens"],
             output_tokens=cost["output_tokens"],
             cost_usd=cost["cost_usd"],

@@ -91,23 +91,37 @@ class BookSummariesRepository(BaseRepository[BookSummary]):
         result = await self.session.execute(query, params)
         return [str(row.book_id) for row in result.fetchall()]
 
-    async def upsert(self, book_id: str, summary: str, embedding: List[float]) -> None:
-        """Insert or replace the summary for a book."""
+    async def upsert(
+        self,
+        book_id: str,
+        summary: str,
+        embedding: List[float],
+        summary_en: Optional[str] = None,
+    ) -> None:
+        """Insert or replace the summary (and optional English translation) for a book."""
         from sqlalchemy import func
 
-        stmt = insert(BookSummary).values(
-            book_id=book_id,
-            summary=summary,
-            embedding=embedding,
-            generated_at=func.now(),
-        )
+        values = {
+            "book_id": book_id,
+            "summary": summary,
+            "embedding": embedding,
+            "generated_at": func.now(),
+        }
+        if summary_en is not None:
+            values["summary_en"] = summary_en
+
+        stmt = insert(BookSummary).values(**values)
+        update_set = {
+            "summary": stmt.excluded.summary,
+            "embedding": stmt.excluded.embedding,
+            "generated_at": func.now(),
+        }
+        if summary_en is not None:
+            update_set["summary_en"] = stmt.excluded.summary_en
+
         stmt = stmt.on_conflict_do_update(
             index_elements=["book_id"],
-            set_={
-                "summary": stmt.excluded.summary,
-                "embedding": stmt.excluded.embedding,
-                "generated_at": func.now(),
-            },
+            set_=update_set,
         )
         await self.session.execute(stmt)
         await self.session.flush()

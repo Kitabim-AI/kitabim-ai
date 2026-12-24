@@ -103,20 +103,25 @@ test('HomeView updates placeholder text and focuses search input when switching 
   const dictInput = screen.getByPlaceholderText('home.placeholders.dictionary');
   expect(dictInput).toBeInTheDocument();
   expect(dictInput).toHaveFocus();
+  expect(screen.getByTestId('dictionary-scope-trigger')).toBeInTheDocument();
 });
 
-test('HomeView sets LTR direction and data-latin mode for search input on en-ug tab', () => {
+test('HomeView sets LTR direction and data-latin mode when selecting en-ug from dictionary dropdown', () => {
   mockAppContextWithTabState();
   render(<HomeView />);
 
-  // Default tab ('ask') has dir="rtl" and lang="ug"
+  // Global vitest.setup.ts mocks language='en' and dir='ltr'
   const askInput = screen.getByPlaceholderText('home.placeholders.ask');
-  expect(askInput).toHaveAttribute('dir', 'rtl');
-  expect(askInput).toHaveAttribute('lang', 'ug');
+  expect(askInput).toHaveAttribute('dir', 'ltr');
+  expect(askInput).toHaveAttribute('lang', 'en');
   expect(askInput).not.toHaveAttribute('data-latin');
+  expect(screen.queryByTestId('dictionary-scope-trigger')).not.toBeInTheDocument();
 
-  // Switch to 'en-ug' tab directly (all tabs are on page 1)
-  fireEvent.click(screen.getByText('home.tabs.enUg'));
+  // Open combined 'dictionary' tab, then pick 'en-ug' from inline dropdown
+  fireEvent.click(screen.getByText('home.tabs.dictionary'));
+  fireEvent.click(screen.getByTestId('dictionary-scope-trigger'));
+  fireEvent.click(screen.getByTestId('dictionary-scope-option-en-ug'));
+
   const enUgInput = screen.getByPlaceholderText('home.placeholders.enUg');
   expect(enUgInput).toHaveAttribute('dir', 'ltr');
   expect(enUgInput).toHaveAttribute('lang', 'en');
@@ -125,6 +130,24 @@ test('HomeView sets LTR direction and data-latin mode for search input on en-ug 
 
   // Software keyboard button should not be displayed on en-ug tab
   expect(screen.queryByTitle('home.keyboardMapTooltip')).not.toBeInTheDocument();
+});
+
+test('HomeView remembers the last selected dictionary sub-tab when switching away and back', () => {
+  mockAppContextWithTabState();
+  render(<HomeView />);
+
+  fireEvent.click(screen.getByText('home.tabs.dictionary'));
+  fireEvent.click(screen.getByTestId('dictionary-scope-trigger'));
+  fireEvent.click(screen.getByTestId('dictionary-scope-option-synonyms'));
+  expect(screen.getByPlaceholderText('home.placeholders.synonyms')).toBeInTheDocument();
+
+  // Switch away to dedicated 'proverbs' tab (no inline dictionary dropdown) and back
+  fireEvent.click(screen.getByText('home.tabs.proverbs'));
+  expect(screen.getByPlaceholderText('home.placeholders.proverbs')).toBeInTheDocument();
+  expect(screen.queryByTestId('dictionary-scope-trigger')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByText('home.tabs.dictionary'));
+  expect(screen.getByPlaceholderText('home.placeholders.synonyms')).toBeInTheDocument();
 });
 
 test('HomeView toggles keyboard map when clicking the toggle button', () => {

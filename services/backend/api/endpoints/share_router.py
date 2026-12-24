@@ -63,12 +63,20 @@ def _truncate_snippet(text: str, max_len: int = 300) -> str:
 async def share_book(
     book_id: str,
     request: Request,
+    lang: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
 ):
     safe_id = html.escape(book_id)
+    is_en = isinstance(lang, str) and lang.lower() == "en"
     base_url = settings.frontend_base_url
-    deep_link = f"{base_url}/books/{safe_id}"
-    share_url = f"{base_url}/api/share/book/{safe_id}"
+    deep_link = (
+        f"{base_url}/en/books/{safe_id}" if is_en else f"{base_url}/books/{safe_id}"
+    )
+    share_url = (
+        f"{base_url}/api/share/book/{safe_id}?lang=en"
+        if is_en
+        else f"{base_url}/api/share/book/{safe_id}"
+    )
     cover_url = f"{base_url}/api/covers/{safe_id}.jpg"
 
     user_agent = request.headers.get("user-agent", "").lower()
@@ -93,20 +101,26 @@ async def share_book(
     if not book or book.status != "ready" or book.visibility == "private":
         return RedirectResponse(url=deep_link, status_code=302)
 
-    title = html.escape(book.title or "")
-    author = html.escape(book.author or "")
+    title_en = (getattr(book, "title_en", None) or "").strip() if is_en else ""
+    author_en = (getattr(book, "author_en", None) or "").strip() if is_en else ""
+    title = html.escape(title_en or (book.title or ""))
+    author = html.escape(author_en or (book.author or ""))
     description = f"{title} — {author}".strip(" —") if author else title
+    html_lang = "en" if is_en else "ug"
+    html_dir = "ltr" if is_en else "rtl"
+    site_name = "Kitabim.AI" if is_en else "كىتابىم"
 
     log_json(
         logger,
         logging.INFO,
         "Book share page served to scraper",
         book_id=book_id,
+        lang=html_lang,
         agent=user_agent[:80],
     )
 
     page_html = f"""<!DOCTYPE html>
-<html lang="ug" dir="rtl">
+<html lang="{html_lang}" dir="{html_dir}">
 <head>
   <meta charset="utf-8">
   <meta property="og:type" content="book">
@@ -114,7 +128,7 @@ async def share_book(
   <meta property="og:description" content="{description}">
   <meta property="og:image" content="{cover_url}">
   <meta property="og:url" content="{share_url}">
-  <meta property="og:site_name" content="كىتابىم">
+  <meta property="og:site_name" content="{site_name}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{title}">
   <meta name="twitter:description" content="{description}">
@@ -213,11 +227,17 @@ async def share_page(
     page_number: int,
     request: Request,
     quote: str | None = Query(None, max_length=500),
+    lang: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
 ):
     safe_id = html.escape(book_id)
+    is_en = isinstance(lang, str) and lang.lower() == "en"
     base_url = settings.frontend_base_url
-    deep_link = f"{base_url}/books/{safe_id}/{page_number}"
+    deep_link = (
+        f"{base_url}/en/books/{safe_id}/{page_number}"
+        if is_en
+        else f"{base_url}/books/{safe_id}/{page_number}"
+    )
     if quote:
         deep_link = f"{deep_link}?quote={url_quote(quote)}"
     share_url = str(request.url)
@@ -262,9 +282,13 @@ async def share_page(
     if not page:
         return RedirectResponse(url=deep_link, status_code=302)
 
-    title = html.escape(book.title or "")
-    page_label = f"{page_number}-بەت"
+    title_en = (getattr(book, "title_en", None) or "").strip() if is_en else ""
+    title = html.escape(title_en or (book.title or ""))
+    page_label = f"Page {page_number}" if is_en else f"{page_number}-بەت"
     og_title = f"{title} — {page_label}" if title else page_label
+    html_lang = "en" if is_en else "ug"
+    html_dir = "ltr" if is_en else "rtl"
+    site_name = "Kitabim.AI" if is_en else "كىتابىم"
 
     if quote:
         description = html.escape(" ".join(quote.split()))
@@ -283,11 +307,12 @@ async def share_page(
         "Page share page served to scraper",
         book_id=book_id,
         page_number=page_number,
+        lang=html_lang,
         agent=user_agent[:80],
     )
 
     page_html = f"""<!DOCTYPE html>
-<html lang="ug" dir="rtl">
+<html lang="{html_lang}" dir="{html_dir}">
 <head>
   <meta charset="utf-8">
   <meta property="og:type" content="article">
@@ -295,7 +320,7 @@ async def share_page(
   <meta property="og:description" content="{description}">
   <meta property="og:image" content="{cover_url}">
   <meta property="og:url" content="{html.escape(share_url)}">
-  <meta property="og:site_name" content="كىتابىم">
+  <meta property="og:site_name" content="{site_name}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{og_title}">
   <meta name="twitter:description" content="{description}">

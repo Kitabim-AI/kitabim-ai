@@ -25,7 +25,8 @@ interface ProverbEntry {
 }
 
 export const ProverbsPanel: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const isEditor = useIsEditor();
   const isAdmin = useIsAdmin();
   const { setModal } = useAppContext();
@@ -247,11 +248,11 @@ export const ProverbsPanel: React.FC = () => {
   const activeEntries = searchQuery.trim() ? suggestions : allEntries;
 
   return (
-    <div className="space-y-6 md:space-y-8 animate-fade-in pb-20" dir="rtl" lang="ug">
+    <div className="space-y-6 md:space-y-8 animate-fade-in pb-20" dir={effectiveDir} lang={language}>
       {/* Main Search & Tool Section */}
       <div className="flex flex-col-reverse md:flex-row items-center justify-between w-full gap-3 md:gap-4">
         <div className="relative flex-1 lg:flex-none lg:w-[40%] group w-full">
-          <div className="absolute inset-y-0 right-4 md:right-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
+          <div className="absolute inset-y-0 start-4 md:start-5 flex items-center pointer-events-none text-[#0369a1] dark:text-[#38bdf8] transition-colors z-10 font-bold">
             {isSearching ? (
               <RefreshCw className="animate-spin" size={16} />
             ) : (
@@ -263,13 +264,13 @@ export const ProverbsPanel: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             ref={inputRef}
-            className={`w-full pr-11 md:pr-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-300 dark:placeholder:text-slate-500 text-base md:pl-14 ${
-              searchQuery ? 'pl-11' : 'pl-4'
+            className={`w-full ps-11 md:ps-14 py-2.5 md:py-3 bg-white dark:bg-slate-900 border-2 border-[#0369a1]/10 dark:border-[#38bdf8]/10 rounded-2xl uyghur-text outline-none focus:border-[#0369a1] dark:focus:border-[#38bdf8] text-slate-800 dark:text-slate-100 transition-all shadow-sm placeholder:text-slate-300 dark:placeholder:text-slate-500 text-base md:pe-14 ${
+              searchQuery ? 'pe-11' : 'pe-4'
             }`}
             placeholder={t('admin.proverbs.searchPlaceholder')}
-            dir="rtl"
+            dir={effectiveDir}
           />
-          <div className="absolute inset-y-0 left-3 md:left-4 flex items-center gap-1 md:gap-2 z-10">
+          <div className="absolute inset-y-0 end-3 md:end-4 flex items-center gap-1 md:gap-2 z-10">
             {searchQuery && (
               <button 
                 onClick={() => setSearchQuery('')}
@@ -283,7 +284,7 @@ export const ProverbsPanel: React.FC = () => {
         </div>
 
         {stats && (
-          <div className="flex items-center gap-2 text-[12px] md:text-[14px] font-normal text-[#0369a1] dark:text-[#38bdf8] bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-3 md:px-4 py-2 md:py-2.5 rounded-full border border-[#0369a1]/20 dark:border-[#38bdf8]/20 shadow-sm whitespace-nowrap self-end md:self-auto md:mr-auto">
+          <div className="flex items-center gap-2 text-[12px] md:text-[14px] font-normal text-[#0369a1] dark:text-[#38bdf8] bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-3 md:px-4 py-2 md:py-2.5 rounded-full border border-[#0369a1]/20 dark:border-[#38bdf8]/20 shadow-sm whitespace-nowrap self-end md:self-auto md:ms-auto">
             <Hash size={12} className="md:w-[14px] md:h-[14px]" />
             {t('admin.proverbs.totalEntries', { count: stats.total_entries.toLocaleString() })}
           </div>

@@ -19,7 +19,8 @@ import { CONTACT_STATUS_STYLES, ContactDetailModal } from './ContactDetailModal'
 type StatusFilter = 'all' | ContactStatus;
 
 export function ContactSubmissionsPanel() {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const { setModal } = useAppContext();
   const { addNotification } = useNotification();
 
@@ -119,8 +120,8 @@ export function ContactSubmissionsPanel() {
   return (
     <div
       className="space-y-6 md:space-y-8 animate-fade-in w-full max-w-full min-w-0"
-      dir="rtl"
-      lang="ug"
+      dir={effectiveDir}
+      lang={language}
     >
       {/* Search and Filter Row */}
       <div className="flex flex-col-reverse md:flex-row gap-3 md:gap-4 items-center">
@@ -215,44 +216,44 @@ export function ContactSubmissionsPanel() {
         >
           <div className="overflow-x-auto rounded-[16px] md:rounded-[24px] w-full max-w-full min-w-0">
             <table
-              className="w-full min-w-[540px] lg:min-w-[900px] text-right"
-              dir="rtl"
+              className="w-full min-w-[540px] lg:min-w-[900px] text-start"
+              dir={effectiveDir}
             >
               <thead>
                 <tr className="bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 text-[12px] md:text-[14px] lg:text-[16px] font-normal text-[#0369a1] dark:text-[#38bdf8] uppercase border-b border-[#0369a1]/10 dark:border-slate-800">
                   <th
                     scope="col"
-                    className="px-4 md:px-6 py-3 md:py-5 text-right font-normal"
+                    className="px-4 md:px-6 py-3 md:py-5 text-start font-normal"
                   >
                     {t('admin.contacts.name')}
                   </th>
                   <th
                     scope="col"
-                    className="hidden md:table-cell px-4 md:px-6 py-3 md:py-5 text-right font-normal"
+                    className="hidden md:table-cell px-4 md:px-6 py-3 md:py-5 text-start font-normal"
                   >
                     {t('admin.contacts.email')}
                   </th>
                   <th
                     scope="col"
-                    className="hidden lg:table-cell px-4 md:px-6 py-3 md:py-5 text-right font-normal"
+                    className="hidden lg:table-cell px-4 md:px-6 py-3 md:py-5 text-start font-normal"
                   >
                     {t('admin.contacts.interest')}
                   </th>
                   <th
                     scope="col"
-                    className="px-4 md:px-6 py-3 md:py-5 text-right font-normal"
+                    className="px-4 md:px-6 py-3 md:py-5 text-start font-normal"
                   >
                     {t('admin.contacts.message')}
                   </th>
                   <th
                     scope="col"
-                    className="hidden md:table-cell px-4 md:px-6 py-3 md:py-5 text-right font-normal"
+                    className="hidden md:table-cell px-4 md:px-6 py-3 md:py-5 text-start font-normal"
                   >
                     {t('admin.contacts.status')}
                   </th>
                   <th
                     scope="col"
-                    className="hidden sm:table-cell px-4 md:px-6 py-3 md:py-5 text-right font-normal"
+                    className="hidden sm:table-cell px-4 md:px-6 py-3 md:py-5 text-start font-normal"
                   >
                     {t('admin.contacts.createdAt')}
                   </th>

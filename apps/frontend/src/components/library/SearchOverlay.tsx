@@ -16,7 +16,7 @@ export const SearchOverlay: React.FC = () => {
     pageSize
   } = useAppContext();
 
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   // The overlay has its own dedicated search fetcher
@@ -85,7 +85,7 @@ export const SearchOverlay: React.FC = () => {
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6 md:p-10 lg:p-12 animate-fade-in bg-slate-900/40 backdrop-blur-3xl"
       style={{ backdropFilter: 'blur(40px)', WebkitBackdropFilter: 'blur(40px)' }}
-      dir="rtl"
+      dir={dir}
     >
       {/* Backdrop for click handling */}
       <div

@@ -5,12 +5,18 @@ import { authFetch } from './authService';
 const API_BASE = '/api';
 
 export const PersistenceService = {
-  async getBookSummary(bookId: string): Promise<{ summary: string; generatedAt: string | null } | null> {
+  async getBookSummary(bookId: string): Promise<{ summary: string; summaryEn: string | null; generatedAt: string | null } | null> {
     try {
       const response = await authFetch(`${API_BASE}/books/${bookId}/summary`);
       if (!response.ok) return null;
       const data = await response.json();
-      return data.summary ? { summary: data.summary, generatedAt: data.generated_at || null } : null;
+      return data.summary
+        ? {
+            summary: data.summary,
+            summaryEn: data.summary_en || null,
+            generatedAt: data.generated_at || null,
+          }
+        : null;
     } catch {
       return null;
     }
@@ -587,9 +593,10 @@ export const PersistenceService = {
     }
   },
 
-  async getFeaturedQuestions(limit: number = 20): Promise<FeaturedQuestionItem[]> {
+  async getFeaturedQuestions(limit: number = 20, language?: string): Promise<FeaturedQuestionItem[]> {
     try {
-      const response = await authFetch(`${API_BASE}/questions/featured?limit=${limit}`);
+      const langParam = language ? `&language=${encodeURIComponent(language)}` : '';
+      const response = await authFetch(`${API_BASE}/questions/featured?limit=${limit}${langParam}`);
       if (!response.ok) throw new Error("Failed to fetch featured questions");
       const data = await response.json();
       if (!Array.isArray(data)) return [];

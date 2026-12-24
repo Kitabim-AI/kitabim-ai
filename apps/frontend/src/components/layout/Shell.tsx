@@ -19,10 +19,10 @@ export const Shell: React.FC<ShellProps> = ({ children }) => {
     isReaderFullscreen,
     view,
   } = useAppContext();
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
 
   return (
-    <div className="h-[100dvh] bg-transparent flex flex-col font-sans relative overflow-hidden notranslate" dir="rtl" translate="no">
+    <div className="h-[100dvh] bg-transparent flex flex-col font-sans relative overflow-hidden notranslate" dir={dir} translate="no">
       <div className={`${isReaderFullscreen ? 'hidden lg:block' : ''} navbar-wrapper`}>
         <Navbar />
       </div>
@@ -34,10 +34,10 @@ export const Shell: React.FC<ShellProps> = ({ children }) => {
         </div>
 
         {view !== 'reader' && view !== 'chunk-inspector' && view !== 'admin' && view !== 'join-us' && view !== 'graph' && view !== 'dictionary' && view !== 'quran' && (
-          <footer className={`border-t border-[#0369a1]/10 dark:border-[#38bdf8]/10 pt-4 ${['global-chat', 'spell-check'].includes(view) ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row sm:flex-wrap lg:grid lg:grid-cols-3 items-center justify-center sm:justify-around lg:justify-items-stretch gap-4 w-full px-4 sm:px-2 ${view === 'global-chat' ? 'mb-2 mt-4 lg:max-w-7xl lg:mx-auto' : view === 'spell-check' ? 'mb-2 mt-4 lg:max-w-5xl lg:mx-auto' : 'mb-6 mt-8'}`} dir="rtl">
-            {/* Right Column (Copyright) */}
-            <div className="w-full sm:w-auto text-center lg:text-right whitespace-nowrap">
-              <p className="text-xs text-slate-400 font-normal uyghur-text">
+          <footer className={`border-t border-[#0369a1]/10 dark:border-[#38bdf8]/10 pt-4 ${['global-chat', 'spell-check'].includes(view) ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row sm:flex-wrap lg:grid lg:grid-cols-3 items-center justify-center sm:justify-around lg:justify-items-stretch gap-4 w-full px-4 sm:px-2 ${view === 'global-chat' ? 'mb-2 mt-4 lg:max-w-7xl lg:mx-auto' : view === 'spell-check' ? 'mb-2 mt-4 lg:max-w-5xl lg:mx-auto' : 'mb-6 mt-8'}`} dir={dir}>
+            {/* Start Column (Copyright) */}
+            <div className="w-full sm:w-auto text-center lg:text-start whitespace-nowrap">
+              <p className="text-xs text-slate-400 font-normal">
                 © {new Date().getFullYear()} Kitabim.AI — {t('app.footer.copyright')}
               </p>
             </div>
@@ -87,11 +87,11 @@ export const Shell: React.FC<ShellProps> = ({ children }) => {
               </a>
             </div>
 
-            {/* Left Column (Contact Us) */}
-            <div className="w-full sm:w-auto text-center lg:text-left whitespace-nowrap">
+            {/* End Column (Contact Us) */}
+            <div className="w-full sm:w-auto text-center lg:text-end whitespace-nowrap">
               <a
                 href="mailto:contact@kitabim.ai"
-                className="text-xs text-slate-400 font-normal uyghur-text hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors"
+                className="text-xs text-slate-400 font-normal hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors"
               >
                 {t('app.footer.contactUs')}: contact@kitabim.ai
               </a>

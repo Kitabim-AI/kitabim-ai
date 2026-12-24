@@ -117,6 +117,7 @@ beforeEach(() => {
   vi.spyOn(PersistenceService, 'getTopCategories').mockResolvedValue(['تارىخ', 'رومان']);
   vi.spyOn(PersistenceService, 'getBookSummary').mockResolvedValue({
     summary: '1. بايان: قىسقىچە مەزمۇنى',
+    summaryEn: null,
     generatedAt: new Date().toISOString(),
   });
   vi.spyOn(PersistenceService, 'getBookGraph').mockResolvedValue({ nodes: [], links: [] });
@@ -297,7 +298,8 @@ test('opens searchable CategoryBrowserModal from header trigger and selects a ca
   fireEvent.click(categoryTrigger);
 
   expect(screen.getByText('library.showcase.browseCategories')).toBeInTheDocument();
-  fireEvent.click(screen.getByTitle('رومان'));
+  // Display label is localized to English ('Novel'), while filter value stays canonical Uyghur ('رومان')
+  fireEvent.click(screen.getByTitle('Novel'));
 
   expect(setSelectedCategory).toHaveBeenCalledWith('رومان');
   expect(setActiveTab).toHaveBeenCalledWith('all-books');
@@ -596,7 +598,7 @@ test('Continue Reading preview modal renders full book page count and metadata e
   const dialog = container.querySelector('dialog.book-preview-dialog')!;
   await waitFor(() => {
     expect(dialog.textContent).toContain('يۈسۈپ ئىلياس');
-    expect(dialog.textContent).toContain('تارىخىي رومان');
+    expect(dialog.textContent).toContain('Historical Novel');
     expect(dialog.textContent).toContain('book.pagesCount');
   });
   expect(getBookByIdSpy).not.toHaveBeenCalled();
@@ -661,7 +663,7 @@ test('BookPreviewModal hydrates via getBookById and hides 0 pages when opened fr
 
   await waitFor(() => {
     expect(dialog.textContent).toContain('يۈسۈپ ئىلياس');
-    expect(dialog.textContent).toContain('تارىخىي رومان');
+    expect(dialog.textContent).toContain('Historical Novel');
     expect(dialog.textContent).toContain('book.pagesCount');
   });
 });
@@ -750,7 +752,7 @@ test('hero spotlight places category tags inline with author and appends summary
       (el) => el.textContent === 'Author 1'
     );
     const categoryPill = Array.from(heroSection.querySelectorAll('button')).find(
-      (btn) => btn.textContent === 'تارىخ'
+      (btn) => btn.textContent === 'History'
     );
     expect(authorSpan).toBeDefined();
     expect(categoryPill).toBeDefined();
@@ -759,6 +761,12 @@ test('hero spotlight places category tags inline with author and appends summary
     fireEvent.click(categoryPill!);
     expect(setSelectedCategory).toHaveBeenCalledWith('تارىخ');
     expect(setActiveTab).toHaveBeenCalledWith('all-books');
+
+    // Clicking the synopsis text itself also opens the summary modal
+    fireEvent.click(synopsisPara!.querySelector('span')!);
+    await waitFor(() => {
+      expect(screen.getByText('قىسقىچە مەزمۇنى')).toBeInTheDocument();
+    });
   } finally {
     if (origClientWidth) {
       Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
@@ -875,7 +883,7 @@ test('supports mobile touch swipe with 1:1 drag tracking, infinite wrap, and dis
     expect(dot2).toHaveAttribute('aria-current', 'false');
 
     // Category shelf row renders horizontally scrollable track with non-draggable cover images
-    const categorySection = container.querySelector('section[aria-label="تارىخ"]')!;
+    const categorySection = container.querySelector('section[aria-label="History"]')!;
     expect(categorySection).not.toBeNull();
     const categoryTrack = categorySection.querySelector('.library-shelf-track')!;
     expect(categoryTrack).not.toBeNull();

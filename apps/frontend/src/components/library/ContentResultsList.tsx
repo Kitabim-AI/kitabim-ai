@@ -2,7 +2,9 @@ import { BookOpen, RefreshCw, Search, Share2 } from 'lucide-react';
 import React, { useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { withLocalePrefix } from '../../i18n/localePath';
 import { ContentSearchHit } from '../../services/searchTabsService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareSearchResultModal } from '../share/ShareSearchResultModal';
 
 interface ContentResultsListProps {
@@ -70,10 +72,25 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
   noResultsTitleKey,
   onOpenHit,
 }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isEnglish = language === 'en';
   const { isAuthenticated } = useAuth();
   const isGuest = !isAuthenticated;
   const [shareHit, setShareHit] = useState<ContentSearchHit | null>(null);
+
+  const getHitDisplayTitle = (hit: ContentSearchHit) =>
+    getBookDisplayTitle(
+      { title: hit.bookTitle, titleEn: hit.bookTitleEn },
+      language
+    );
+  const getHitDisplayAuthor = (hit: ContentSearchHit) => {
+    const raw = getBookDisplayAuthor(
+      { author: hit.bookAuthor ?? undefined, authorEn: hit.bookAuthorEn },
+      language
+    ).trim();
+    return raw && raw !== 'Unknown Author' ? raw : '';
+  };
 
   if (isLoading && hits.length === 0) {
     return (
@@ -113,29 +130,40 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
   return (
     <div className="w-full flex flex-col gap-4">
       {hits.map((hit) => {
+        const displayTitle = getHitDisplayTitle(hit);
+        const displayAuthor = getHitDisplayAuthor(hit);
+        const hasEnglishTitle = isEnglish && Boolean((hit.bookTitleEn || '').trim());
+        const hasEnglishAuthor = isEnglish && Boolean(displayAuthor) && Boolean((hit.bookAuthorEn || '').trim());
         const titleWithVolume =
           hit.bookVolume !== null && hit.bookVolume !== undefined
-            ? `${hit.bookTitle} (${t('book.volume', { volume: hit.bookVolume })})`
-            : hit.bookTitle;
+            ? `${displayTitle} (${t('book.volume', { volume: hit.bookVolume })})`
+            : displayTitle;
 
         return (
           <div
             key={hit.id}
             onClick={() => onOpenHit(hit)}
             className="group relative w-full bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-4 sm:p-6 cursor-pointer transition-all duration-300 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 hover:border-[#0369a1]/30 dark:hover:border-[#38bdf8]/30 hover:-translate-y-0.5 hover:shadow-lg shadow-sm flex flex-col gap-3"
-            dir="rtl"
+            dir={effectiveDir}
           >
             {/* Top header row */}
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80 pb-3">
               <div className="flex items-center gap-2 min-w-0">
-                <BookCoverThumbnail src={hit.bookCoverUrl} alt={hit.bookTitle} />
+                <BookCoverThumbnail src={hit.bookCoverUrl} alt={displayTitle} />
                 <div className="min-w-0">
-                  <h3 className="font-bold text-[#1a1a1a] dark:text-slate-100 text-sm sm:text-base truncate" title={titleWithVolume}>
+                  <h3
+                    dir={hasEnglishTitle ? 'ltr' : 'rtl'}
+                    className={`font-bold text-[#1a1a1a] dark:text-slate-100 text-sm sm:text-base truncate ${hasEnglishTitle ? '' : 'uyghur-text'}`}
+                    title={titleWithVolume}
+                  >
                     {titleWithVolume}
                   </h3>
-                  {hit.bookAuthor && hit.bookAuthor !== 'Unknown Author' && (
-                    <span className="text-xs text-[#0369a1] dark:text-[#38bdf8] font-medium truncate block">
-                      {hit.bookAuthor}
+                  {displayAuthor && (
+                    <span
+                      dir={hasEnglishAuthor ? 'ltr' : 'rtl'}
+                      className={`text-xs text-[#0369a1] dark:text-[#38bdf8] font-medium truncate block ${hasEnglishAuthor ? '' : 'uyghur-text'}`}
+                    >
+                      {displayAuthor}
                     </span>
                   )}
                 </div>
@@ -155,7 +183,7 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
                   <Share2 size={16} strokeWidth={2} />
                 </button>
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] font-bold text-xs sm:text-sm rounded-full">
-                  <span>📖 {hit.pageNumber}-بەت</span>
+                  <span>📖 {t('chat.pageShortLabel', { page: hit.pageNumber })}</span>
                 </div>
               </div>
             </div>
@@ -163,6 +191,8 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
             {/* Snippet text */}
             <div
               data-testid="snippet-container"
+              dir="rtl"
+              lang="ug"
               className={`uyghur-text text-slate-700 dark:text-slate-300 text-base leading-relaxed bg-slate-50/50 dark:bg-slate-950/40 p-3 sm:p-4 rounded-xl border border-slate-100 dark:border-slate-800/80 ${isGuest ? 'select-none' : ''
                 }`}
               onCopy={isGuest ? (e) => e.preventDefault() : undefined}
@@ -182,27 +212,31 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
                 className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#0369a1] dark:text-[#38bdf8] hover:underline"
               >
                 <BookOpen size={16} strokeWidth={2} />
-                <span>بەتنى ئېچىش</span>
+                <span>{isEnglish ? 'Open Page' : 'بەتنى ئېچىش'}</span>
               </button>
             </div>
           </div>
         );
       })}
 
-      {shareHit && (
-        <ShareSearchResultModal
-          title={shareHit.bookTitle}
-          subtitle={shareHit.bookAuthor ? `Author: ${shareHit.bookAuthor}` : undefined}
-          content={shareHit.snippet}
-          sourceLabel={`📖 ${shareHit.pageNumber}-بەت`}
-          bookId={shareHit.bookId}
-          bookTitle={shareHit.bookTitle}
-          bookAuthor={shareHit.bookAuthor}
-          pageNumber={shareHit.pageNumber}
-          url={`${window.location.origin}/books/${shareHit.bookId}`}
-          onClose={() => setShareHit(null)}
-        />
-      )}
+      {shareHit && (() => {
+        const shareTitle = getHitDisplayTitle(shareHit);
+        const shareAuthor = getHitDisplayAuthor(shareHit);
+        return (
+          <ShareSearchResultModal
+            title={shareTitle}
+            subtitle={shareAuthor ? `Author: ${shareAuthor}` : undefined}
+            content={shareHit.snippet}
+            sourceLabel={`📖 ${t('chat.pageShortLabel', { page: shareHit.pageNumber })}`}
+            bookId={shareHit.bookId}
+            bookTitle={shareTitle}
+            bookAuthor={shareAuthor || undefined}
+            pageNumber={shareHit.pageNumber}
+            url={`${window.location.origin}${withLocalePrefix(`/books/${shareHit.bookId}`, language)}`}
+            onClose={() => setShareHit(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

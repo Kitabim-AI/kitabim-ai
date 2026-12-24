@@ -459,8 +459,8 @@ test('ChatInterface renders cost info side by side with feedback buttons in glob
   );
 
   expect(screen.getByText(/جاۋاب تەننەرقى.*0\.0122.*73\.1K/)).toBeInTheDocument();
-  expect(screen.getByTitle('جاۋاب ياقتى')).toBeInTheDocument();
-  expect(screen.getByTitle('جاۋاب ياقمىدى')).toBeInTheDocument();
+  expect(screen.getByTitle('chat.likeAnswer')).toBeInTheDocument();
+  expect(screen.getByTitle('chat.dislikeAnswer')).toBeInTheDocument();
   const donateLinkGlobal = screen.getByRole('link', { name: /chat\.donate|ئىئانە قىلىڭ|Donate/ });
   expect(donateLinkGlobal).toBeInTheDocument();
   expect(donateLinkGlobal).toHaveAttribute('href', 'https://www.paypal.com/donate/?hosted_button_id=TKHXS8HCDUEJA');
@@ -494,8 +494,8 @@ test('ChatInterface renders cost info side by side with feedback buttons in read
   );
 
   expect(screen.getByText(/جاۋاب تەننەرقى.*0\.0005.*600/)).toBeInTheDocument();
-  expect(screen.getByTitle('جاۋاب ياقتى')).toBeInTheDocument();
-  expect(screen.getByTitle('جاۋاب ياقمىدى')).toBeInTheDocument();
+  expect(screen.getByTitle('chat.likeAnswer')).toBeInTheDocument();
+  expect(screen.getByTitle('chat.dislikeAnswer')).toBeInTheDocument();
   const donateLinkReader = screen.getByRole('link', { name: /chat\.donate|ئىئانە قىلىڭ|Donate/ });
   expect(donateLinkReader).toBeInTheDocument();
   expect(donateLinkReader).toHaveAttribute('href', 'https://www.paypal.com/donate/?hosted_button_id=TKHXS8HCDUEJA');

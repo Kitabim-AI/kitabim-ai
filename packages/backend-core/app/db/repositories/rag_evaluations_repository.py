@@ -75,6 +75,7 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         answer: Optional[str] = None,
         retrieved_context: Optional[str] = None,
         is_first_turn: bool = False,
+        language: str = "ug",
         input_tokens: int = 0,
         output_tokens: int = 0,
         cost_usd: float = 0,
@@ -105,20 +106,23 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
             answer=answer,
             retrieved_context=retrieved_context,
             is_first_turn=is_first_turn,
+            language=(language or "ug")[:8],
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_usd=cost_usd,
         )
         return evaluation
 
-    async def get_recent_standalone_questions(self, limit: int = 20) -> List[str]:
+    async def get_recent_standalone_questions(
+        self, limit: int = 20, language: Optional[str] = None
+    ) -> List[str]:
         """Return recent distinct first-turn questions for the home page rotator."""
-        stmt = (
-            select(RAGEvaluation.question)
-            .where(RAGEvaluation.is_first_turn.is_(True))
-            .order_by(RAGEvaluation.ts.desc())
-            .limit(limit * 3)
+        stmt = select(RAGEvaluation.question).where(
+            RAGEvaluation.is_first_turn.is_(True)
         )
+        if language:
+            stmt = stmt.where(RAGEvaluation.language == language)
+        stmt = stmt.order_by(RAGEvaluation.ts.desc()).limit(limit * 3)
         result = await self.session.execute(stmt)
         rows = result.scalars().all()
         seen: set[str] = set()
@@ -204,7 +208,11 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         }
 
     async def get_questions_paginated(
-        self, limit: int = 20, offset: int = 0, query: Optional[str] = None
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        query: Optional[str] = None,
+        language: Optional[str] = None,
     ) -> tuple[List[RAGEvaluation], int]:
         """Return all questions descending by ts, with total count for pagination."""
         from app.db.models import User, Book
@@ -212,6 +220,8 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         count_stmt = select(func.count()).select_from(RAGEvaluation)
         if query:
             count_stmt = count_stmt.where(RAGEvaluation.question.ilike(f"%{query}%"))
+        if language:
+            count_stmt = count_stmt.where(RAGEvaluation.language == language)
         count_result = await self.session.execute(count_stmt)
         total = count_result.scalar_one()
 
@@ -221,6 +231,9 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
                 User.display_name,
                 User.email,
                 Book.title.label("book_title"),
+                Book.title_en.label("book_title_en"),
+                Book.author.label("book_author"),
+                Book.author_en.label("book_author_en"),
             )
             .outerjoin(User, RAGEvaluation.user_id == User.id)
             .outerjoin(Book, RAGEvaluation.book_id == Book.id)
@@ -230,11 +243,24 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         )
         if query:
             stmt = stmt.where(RAGEvaluation.question.ilike(f"%{query}%"))
+        if language:
+            stmt = stmt.where(RAGEvaluation.language == language)
         result = await self.session.execute(stmt)
         items: List[RAGEvaluation] = []
-        for eval_row, display_name, email, book_title in result.all():
+        for (
+            eval_row,
+            display_name,
+            email,
+            book_title,
+            book_title_en,
+            book_author,
+            book_author_en,
+        ) in result.all():
             eval_row.user_display_name = display_name or email  # type: ignore[attr-defined]
             eval_row.book_title = book_title  # type: ignore[attr-defined]
+            eval_row.book_title_en = book_title_en  # type: ignore[attr-defined]
+            eval_row.book_author = book_author  # type: ignore[attr-defined]
+            eval_row.book_author_en = book_author_en  # type: ignore[attr-defined]
             items.append(eval_row)
         return items, total
 
@@ -250,25 +276,27 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         await self.session.commit()
         return await self.session.get(RAGEvaluation, eval_id)
 
-    async def get_featured_questions(self, limit: int = 20) -> List[str]:
+    async def get_featured_questions(
+        self, limit: int = 20, language: Optional[str] = None
+    ) -> List[str]:
         """Return questions flagged show_on_homepage=True, most recent first."""
-        stmt = (
-            select(RAGEvaluation.question)
-            .where(RAGEvaluation.show_on_homepage.is_(True))
-            .order_by(RAGEvaluation.ts.desc())
-            .limit(limit)
+        stmt = select(RAGEvaluation.question).where(
+            RAGEvaluation.show_on_homepage.is_(True)
         )
+        if language:
+            stmt = stmt.where(RAGEvaluation.language == language)
+        stmt = stmt.order_by(RAGEvaluation.ts.desc()).limit(limit)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_featured_question_items(self, limit: int = 20) -> List[RAGEvaluation]:
+    async def get_featured_question_items(
+        self, limit: int = 20, language: Optional[str] = None
+    ) -> List[RAGEvaluation]:
         """Return RAGEvaluation rows flagged show_on_homepage=True, most recent first."""
-        stmt = (
-            select(RAGEvaluation)
-            .where(RAGEvaluation.show_on_homepage.is_(True))
-            .order_by(RAGEvaluation.ts.desc())
-            .limit(limit)
-        )
+        stmt = select(RAGEvaluation).where(RAGEvaluation.show_on_homepage.is_(True))
+        if language:
+            stmt = stmt.where(RAGEvaluation.language == language)
+        stmt = stmt.order_by(RAGEvaluation.ts.desc()).limit(limit)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
@@ -277,6 +305,7 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         question: str,
         eval_id: Optional[int] = None,
         min_score: float = MIN_SAMPLE_EVAL_SCORE,
+        language: Optional[str] = None,
     ) -> Optional[RAGEvaluation]:
         """Look up the original homepage sample question row (show_on_homepage=True)
         and return it only if it has a stored answer and all eval scores >= min_score."""
@@ -286,11 +315,14 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
 
         row: Optional[RAGEvaluation] = None
         if eval_id is not None:
-            stmt = select(RAGEvaluation).where(
+            conds = [
                 RAGEvaluation.id == eval_id,
                 RAGEvaluation.show_on_homepage.is_(True),
                 func.trim(RAGEvaluation.question) == normalized_q,
-            )
+            ]
+            if language:
+                conds.append(RAGEvaluation.language == language)
+            stmt = select(RAGEvaluation).where(*conds)
             result = await self.session.execute(stmt)
             row = result.scalar_one_or_none()
             if row is not None:
@@ -300,12 +332,15 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
                     else None
                 )
 
+        fallback_conds = [
+            RAGEvaluation.show_on_homepage.is_(True),
+            func.trim(RAGEvaluation.question) == normalized_q,
+        ]
+        if language:
+            fallback_conds.append(RAGEvaluation.language == language)
         fallback_stmt = (
             select(RAGEvaluation)
-            .where(
-                RAGEvaluation.show_on_homepage.is_(True),
-                func.trim(RAGEvaluation.question) == normalized_q,
-            )
+            .where(*fallback_conds)
             .order_by(RAGEvaluation.ts.desc())
             .limit(1)
         )
@@ -321,10 +356,11 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
         book_id: Optional[str] = None,
         category_filter: Optional[List[str]] = None,
         min_score: float = MIN_VERIFIED_CACHE_SCORE,
+        language: Optional[str] = None,
     ) -> Optional[RAGEvaluation]:
         """Look up a verified first-turn `RAGEvaluation` matching exact normalized
-        question + scope (`is_global`, `book_id`, `category_filter`) with all
-        judge scores >= `min_score` (default 85%) and no negative user feedback.
+        question + scope (`is_global`, `book_id`, `category_filter`, `language`)
+        with all judge scores >= `min_score` (default 85%) and no negative user feedback.
 
         Never caches deictic current-page questions or turns that executed
         `get_current_page`.
@@ -342,6 +378,8 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
             func.regexp_replace(func.trim(RAGEvaluation.question), r"\s+", " ", "g")
             == normalized_q,
         ]
+        if language:
+            conditions.append(RAGEvaluation.language == language)
         if is_global:
             conditions.append(RAGEvaluation.book_id.is_(None))
         else:

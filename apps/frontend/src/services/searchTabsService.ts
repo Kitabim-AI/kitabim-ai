@@ -74,7 +74,9 @@ export interface ContentSearchHit {
   id: string;
   bookId: string;
   bookTitle: string;
+  bookTitleEn?: string | null;
   bookAuthor?: string | null;
+  bookAuthorEn?: string | null;
   bookVolume?: number | null;
   bookCoverUrl?: string | null;
   pageNumber: number;

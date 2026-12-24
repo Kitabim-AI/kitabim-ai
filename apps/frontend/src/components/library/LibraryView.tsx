@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
+import { getCategoryLabel } from '../../constants/categories';
 import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
@@ -399,7 +400,7 @@ export const LibraryView: React.FC = () => {
               >
                 <LayoutGrid size={14} strokeWidth={2.2} className="shrink-0" />
                 <span className="max-w-[120px] sm:max-w-[180px] truncate">
-                  {selectedCategory || t('library.showcase.filterByCategory')}
+                  {selectedCategory ? getCategoryLabel(selectedCategory, language) : t('library.showcase.filterByCategory')}
                 </span>
                 {!selectedCategory && (
                   <span className="hidden sm:inline text-[11px] opacity-75">
@@ -611,7 +612,7 @@ export const LibraryView: React.FC = () => {
           {/* Full List Grid Section */}
           <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
             {books.map((book) => (
-              <BookCard key={book.id} book={book} onClick={bookActions.openReader} />
+              <BookCard key={book.id} book={book} onClick={handleOpenPreview} />
             ))}
 
             {isInitialLoading && books.length === 0 && (
@@ -714,7 +715,10 @@ export const LibraryView: React.FC = () => {
         isBookmarked={previewBook ? bookmarkedIdsSet.has(previewBook.id) : false}
         onToggleBookmark={handleToggleBookBookmark}
         onClose={() => setPreviewBook(null)}
-        onReadBook={(book) => bookActions.openReader(book)}
+        onReadBook={(book) => {
+          setReaderInitialMobileTab?.('reader');
+          bookActions.openReader(book);
+        }}
       />
     </div>
   );

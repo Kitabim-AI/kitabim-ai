@@ -74,6 +74,8 @@ class QueryContext:
     is_staff: bool = False
     had_tool_failure: bool = False
     query_signals: dict = field(default_factory=dict)
+    response_lang: str = "ug"
+    retrieval_query: Optional[str] = None
     # Full, un-compacted tool observations recorded by _execute_and_record_tool
     # for grading and answer synthesis while ADK receives compact digests.
     tool_observations: List[dict] = field(default_factory=list)

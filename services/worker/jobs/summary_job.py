@@ -31,7 +31,9 @@ from app.db.repositories.system_configs_repository import SystemConfigsRepositor
 from app.llm import build_text_chain
 from app.llm.models import GeminiEmbeddings, disabled_thinking_config
 from app.services.batch_summary_service import (
+    _is_truthy_config,
     format_book_summary_title,
+    polish_and_translate_summary_online,
     resolve_summary_max_chars,
     sample_book_summary_text,
     submit_batch_summary_job,
@@ -54,17 +56,30 @@ async def summary_job(ctx, book_id: str, force: bool = False) -> None:
 
     try:
         async with db_session.async_session_factory() as session:
+            config_repo = SystemConfigsRepository(session)
+            editor_enabled = _is_truthy_config(
+                await config_repo.get_value("summary_editor_enabled", "false")
+            )
             if not force:
                 existing_res = await session.execute(
-                    select(BookSummary.summary).where(
+                    select(BookSummary.summary, BookSummary.summary_en).where(
                         BookSummary.book_id == book_id,
                         BookSummary.summary.isnot(None),
                         BookSummary.embedding.isnot(None),
                     )
                 )
-                existing_summary = existing_res.scalar_one_or_none()
-                if isinstance(existing_summary, str) and is_latest_book_summary_format(
-                    existing_summary
+                existing_row = (
+                    existing_res.first() if hasattr(existing_res, "first") else None
+                )
+                existing_summary = existing_row[0] if existing_row else None
+                existing_summary_en = existing_row[1] if existing_row else None
+                has_required_en = (not editor_enabled) or bool(
+                    isinstance(existing_summary_en, str) and existing_summary_en.strip()
+                )
+                if (
+                    isinstance(existing_summary, str)
+                    and is_latest_book_summary_format(existing_summary)
+                    and has_required_en
                 ):
                     log_json(
                         logger,
@@ -74,7 +89,6 @@ async def summary_job(ctx, book_id: str, force: bool = False) -> None:
                     )
                     return
 
-            config_repo = SystemConfigsRepository(session)
             batch_enabled_str = await config_repo.get_value(
                 "summary_batch_enabled", "false"
             )
@@ -203,14 +217,34 @@ async def summary_job(ctx, book_id: str, force: bool = False) -> None:
             )
             return
 
-        # Embed the summary
+        summary_en = None
+        if editor_enabled:
+            async with db_session.async_session_factory() as editor_session:
+                polished_ug, polished_en = await polish_and_translate_summary_online(
+                    editor_session, book, summary
+                )
+            if not polished_ug or not polished_en:
+                raise RuntimeError(
+                    f"Pass 2 polish/translate returned incomplete JSON for book {book_id}"
+                )
+            summary = polished_ug
+            summary_en = polished_en
+
+        # Embed the (polished) Uyghur summary
         embeddings_model = GeminiEmbeddings(gemini_embedding_model)
         vectors = await embeddings_model.aembed_documents([summary])
         embedding = vectors[0]
 
         async with db_session.async_session_factory() as session:
             repo = BookSummariesRepository(session)
-            await repo.upsert(book_id=book_id, summary=summary, embedding=embedding)
+            upsert_kwargs = {
+                "book_id": book_id,
+                "summary": summary,
+                "embedding": embedding,
+            }
+            if summary_en is not None:
+                upsert_kwargs["summary_en"] = summary_en
+            await repo.upsert(**upsert_kwargs)
             await session.execute(
                 update(Book).where(Book.id == book_id).values(summary_retry_count=0)
             )

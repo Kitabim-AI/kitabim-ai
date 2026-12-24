@@ -54,6 +54,18 @@ _LOCATE_MARKERS = (
     "دېگەن شېئىر",  # "poem called «X»"
     "ناملىق غەزەل",  # "ghazal named «X»"
     "دېگەن غەزەل",  # "ghazal called «X»"
+    "find the poem",
+    "full text of",
+    "show me the poem",
+    "show the poem",
+    "poem called",
+    "poem named",
+    "song called",
+    "song named",
+    "chapter called",
+    "chapter named",
+    "section called",
+    "section named",
 )
 
 # Explicit requests to find/show/quote the full verbatim text of a short work
@@ -66,6 +78,11 @@ _VERBATIM_MARKERS = (
     "تولۇق تېكىستى",
     "تېكىستى قانداق",
     "تېكىستىنى",
+    "full text of",
+    "show me the poem",
+    "show the poem",
+    "find the poem",
+    "verbatim",
 )
 
 # Authorship questions ("whose work is «X»?") are already handled by the
@@ -76,6 +93,10 @@ _AUTHORSHIP_MARKERS = (
     "كىمنىڭ ئەسىرى",
     "كىمگە تەئەللۇق",
     "ئاپتورى كىم",
+    "who wrote",
+    "author of",
+    "whose poem",
+    "whose work",
 )
 
 
@@ -108,13 +129,15 @@ def detect_short_work_intent(text: str) -> ShortWorkIntent:
     if not stripped:
         return ShortWorkIntent(applies=False)
 
-    if any(marker in stripped for marker in _AUTHORSHIP_MARKERS):
+    stripped_lower = stripped.lower()
+
+    if any(marker in stripped_lower for marker in _AUTHORSHIP_MARKERS):
         return ShortWorkIntent(applies=False)
 
-    if not any(marker in stripped for marker in _LOCATE_MARKERS):
+    if not any(marker in stripped_lower for marker in _LOCATE_MARKERS):
         return ShortWorkIntent(applies=False)
 
-    is_verbatim = any(marker in stripped for marker in _VERBATIM_MARKERS)
+    is_verbatim = any(marker in stripped_lower for marker in _VERBATIM_MARKERS)
 
     phrases = _extract_quoted_phrases(stripped)
     if len(phrases) == 1:

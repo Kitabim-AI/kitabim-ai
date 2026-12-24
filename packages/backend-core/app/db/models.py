@@ -56,6 +56,7 @@ class Book(Base):
         String(64), unique=True, index=True, nullable=False
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    title_en: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     total_pages: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     status: Mapped[str] = mapped_column(
         String(20),
@@ -67,6 +68,7 @@ class Book(Base):
 
     # Optional fields
     author: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    author_en: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     volume: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     cover_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     visibility: Mapped[str] = mapped_column(
@@ -457,6 +459,12 @@ class BatchSummaryJob(Base):
         index=True,
         nullable=False,
     )
+    stage: Mapped[str] = mapped_column(
+        String(20),
+        default="draft",
+        server_default="draft",
+        nullable=False,
+    )
 
     gcs_input_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     gcs_output_uri: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -489,6 +497,10 @@ class BatchSummaryJob(Base):
         CheckConstraint(
             "status IN ('submitting', 'submitted', 'running', 'succeeded', 'failed', 'cancelled')",
             name="check_batch_summary_jobs_status",
+        ),
+        CheckConstraint(
+            "stage IN ('draft', 'polish')",
+            name="check_batch_summary_jobs_stage",
         ),
     )
 
@@ -851,6 +863,11 @@ class RAGEvaluation(Base):
     # True when this question opened a new conversation (history was empty)
     is_first_turn: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
+    # Response / UI language ('ug' | 'en') used to isolate caches and featured questions
+    language: Mapped[str] = mapped_column(
+        String(8), default="ug", server_default="ug", nullable=False, index=True
+    )
+
     # Admin-curated flag: show this question in the home-page rotator
     show_on_homepage: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
@@ -1113,6 +1130,7 @@ class BookSummary(Base):
         nullable=False,
     )
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    summary_en: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     embedding: Mapped[List[float]] = mapped_column(Vector(3072), nullable=False)
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

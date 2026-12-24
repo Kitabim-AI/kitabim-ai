@@ -61,6 +61,7 @@ test('BookCard renders bold-wrapped numbered summary section headers as badges',
   const { PersistenceService } = await import('@/src/services/persistenceService');
   vi.spyOn(PersistenceService, 'getBookSummary').mockResolvedValueOnce({
     summary: '**1. ئومۇمىي بايان:**\nبىرىنچى بۆلەك تېكىستى.\n\n**2. تەپسىلىي مەزمۇنى**\nئىككىنچى بۆلەك تېكىستى.',
+    summaryEn: null,
     generatedAt: '2026-12-01T00:00:00Z',
   });
 

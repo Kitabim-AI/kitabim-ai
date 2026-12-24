@@ -239,16 +239,16 @@ services/worker/
 apps/frontend/src/
 ├── components/       # admin/ auth/ chat/ common/ graph/ layout/ library/ pages/ reader/ share/ spell-check/ ui/
 │                        chat/: AgentThinkingSteps, ChatInterface, ReferenceModal
-│                        library/: SearchTabBar + searchTabsConfig.ts drive the home search box's fixed, paginated
-│                                   tab bar (Ask/Books/Content/Dictionary/Quran/Names/History/Proverbs/Spell-check/
-│                                   Synonyms/English-Uyghur); per-tab result rendering lives in HomeSearchTabResults,
+│                        library/: SearchTabBar + searchTabsConfig.ts + DictionaryScopeDropdown drive the home
+│                                   search box's 7 top-level tabs (Ask/Books/Content/History/Proverbs/Dictionary/Quran)
+│                                   with 5 Dictionary sub-targets (Dictionary/Names/Synonyms/Spell-check/English-Uyghur);
+│                                   per-tab result rendering lives in HomeSearchTabResults, ContentResultsList,
 │                                   LookupResultsList (dictionary/names/history/synonyms/en-ug), QuranResultsList,
 │                                   and SpellCheckResult
-│                        share/: ShareModal (whole-book share), ShareChatModal (single Q&A share, backed by
-│                                 the `/api/share/qa` endpoint; rendered from ChatInterface.tsx behind a
-│                                 per-message share action — the chat UI's "share this answer" entry point),
-│                                 ShareSearchResultModal (shares a page's text or a selected quote, rendered
-│                                 from PageItem.tsx via useTextSelectionShare)
+│                        reader/: BookCoverPage renders the book cover as the opening page of the reader
+│                        share/: ShareModal (whole-book share, `?lang=en` OG + `/en/` deep link), ShareChatModal (single
+│                                 Q&A share, backed by `/api/share/qa`), ShareSearchResultModal (page/quote share,
+│                                 `?lang=en` OG + `/en/` deep link)
 ├── hooks/               # useAuth, useBookActions, useBooks, useChat, useContentSearch, useLookupSearch,
 │                            usePendingCorrections, useQuoteHighlight, useScrollStabilizer, useScrollToPage,
 │                            useSpellCheck, useSpellingCheck, useTextSelectionShare, useUyghurInput (14)
@@ -271,12 +271,14 @@ apps/frontend/src/
 │                             `/api/dictionary/check-spelling` endpoints
 ├── context/                 # React context providers
 ├── constants/                  # Static config
-├── i18n/, locales/               # Frontend translations
-├── utils/                          # Shared client-side helpers
+├── i18n/, locales/               # I18nContext, localePath (/en/ subpath routing), ug.json & en.json translations
+├── utils/                          # Shared client-side helpers (incl. bookLocalization.ts for titleEn/authorEn)
 └── tests/                            # Vitest specs mirroring components/hooks/context/services
 ```
 
-PDF rendering uses `pdf.js` (`3.11.174`) loaded from a CDN `<script>` tag at runtime with SHA-384 Subresource Integrity (`pdfService.ts`), not an npm dependency — there is no `pdfjs-dist` entry in `package.json`.
+PDF rendering uses self-hosted `pdf.js` (`3.11.174`) vendored in `apps/frontend/public/vendor/pdfjs/` (`pdf.min.js` + `pdf.worker.min.js`) and loaded at runtime with SHA-384 Subresource Integrity (`pdfService.ts`), not an npm dependency — there is no `pdfjs-dist` entry in `package.json`.
+
+Standalone desktop OCR tooling lives in `clients/kitabim-ocr/` (not deployed via Docker Compose), including `batch_ocr.py` for resumable multi-book Surya + Pütük ONNX OCR runs.
 
 ---
 

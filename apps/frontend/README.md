@@ -1,7 +1,7 @@
 # Frontend Application (`apps/frontend`)
 
 ## Overview
-Web application frontend for Kitabim.AI built with React 19, TypeScript, Vite, and Tailwind CSS. Provides the client-facing user interface for catalog browsing, book reading with inline corrections, streaming RAG chat with historical figures, Uyghur orthographic spell checking, and administrator controls.
+Web application frontend for Kitabim.AI built with React 19, TypeScript, Vite, and Tailwind CSS. Provides a bilingual **Uyghur (`ug`, RTL at `/`)** and **English (`en`, LTR at `/en/`)** client-facing user interface for catalog browsing, book reading (`BookCoverPage` + self-hosted `/vendor/pdfjs/`) with inline corrections, streaming cross-lingual RAG chat with **Zérekchaq** (`زېرەكچاق`), Uyghur orthographic spell checking, bilingual book metadata & summaries (`bookLocalization.ts`), and administrator controls.
 
 ## Local Interface & Invariants
 - `[index.tsx:initAppConfig]` - Fetches public runtime configuration (`/api/config`: `collectionPageSize`, `showChatCost`, `ttsEnabled`, `maxUploadMb`, `turnstileEnabled`, `turnstileSiteKey`) and initializes Web client attestation (`X-Kitabim-Client: web` + optional Cloudflare Turnstile clearance cookie) prior to mounting the React component tree into DOM `#root`.

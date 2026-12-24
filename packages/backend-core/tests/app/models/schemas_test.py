@@ -38,11 +38,16 @@ def test_chat_request_validation_too_long():
     assert "Question is too long" in str(exc_info.value)
 
 
+def test_chat_request_validation_accepts_english():
+    req = ChatRequest(book_id="book-abc", question="What is the summary?", history=[])
+    assert req.question == "What is the summary?"
+
+
 def test_chat_request_validation_invalid_language():
-    # English question (no Arabic script characters)
+    # Reject empty / punctuation-only input with neither Latin nor Arabic script letters
     with pytest.raises(ValidationError) as exc_info:
-        ChatRequest(book_id="book-abc", question="What is the summary?", history=[])
-    assert "Question must be in Uyghur (Arabic script)" in str(exc_info.value)
+        ChatRequest(book_id="book-abc", question="??? 123", history=[])
+    assert "Question must be in Uyghur or English" in str(exc_info.value)
 
 
 def test_rag_question_admin_includes_eval_scores():

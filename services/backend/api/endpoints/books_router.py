@@ -447,7 +447,9 @@ async def get_books(
                     )
                     search_filter = or_(
                         BookDB.title.ilike(f"%{w}%"),
+                        BookDB.title_en.ilike(f"%{w}%"),
                         BookDB.author.ilike(f"%{w}%"),
+                        BookDB.author_en.ilike(f"%{w}%"),
                         BookDB.title.ilike(f"%{w_alt}%"),
                         BookDB.author.ilike(f"%{w_alt}%"),
                         func.array_to_string(BookDB.categories, ",").ilike(f"%{w}%"),
@@ -474,7 +476,9 @@ async def get_books(
                 )
                 search_filter = or_(
                     BookDB.title.ilike(f"%{w}%"),
+                    BookDB.title_en.ilike(f"%{w}%"),
                     BookDB.author.ilike(f"%{w}%"),
+                    BookDB.author_en.ilike(f"%{w}%"),
                     BookDB.title.ilike(f"%{w_alt}%"),
                     BookDB.author.ilike(f"%{w_alt}%"),
                     func.array_to_string(BookDB.categories, ",").ilike(f"%{w}%"),
@@ -643,7 +647,9 @@ async def get_books(
             "id": b.id,
             "content_hash": b.content_hash,
             "title": b.title,
+            "title_en": getattr(b, "title_en", None),
             "author": b.author or "",
+            "author_en": getattr(b, "author_en", None),
             "volume": b.volume,
             "total_pages": b.total_pages or 0,
             "content_page_offset": getattr(b, "content_page_offset", 0) or 0,
@@ -968,14 +974,18 @@ async def suggest_books(
 
     search_conditions = or_(
         Book.title.op("~*")(normalized_q),  # PostgreSQL regex, case-insensitive
+        Book.title_en.op("~*")(normalized_q),
         Book.author.op("~*")(normalized_q),
+        Book.author_en.op("~*")(normalized_q),
         # For array search, we need to use raw SQL or array_to_string
         func.array_to_string(Book.categories, ",").op("~*")(normalized_q),
     )
     conditions.append(search_conditions)
 
     # Build final query
-    stmt = select(Book.title, Book.author, Book.categories)
+    stmt = select(
+        Book.title, Book.title_en, Book.author, Book.author_en, Book.categories
+    )
     if conditions:
         stmt = stmt.where(and_(*conditions))
     stmt = stmt.limit(10)
@@ -990,15 +1000,21 @@ async def suggest_books(
     search_re = re.compile(normalized_q, re.IGNORECASE)
 
     for row in books:
-        title, author, categories = row
+        title, title_en, author, author_en, categories = row
 
         if title and search_re.search(title) and title not in seen:
             suggestions.append({"text": title, "type": "title"})
             seen.add(title)
+        if title_en and search_re.search(title_en) and title_en not in seen:
+            suggestions.append({"text": title_en, "type": "title"})
+            seen.add(title_en)
 
         if author and search_re.search(author) and author not in seen:
             suggestions.append({"text": author, "type": "author"})
             seen.add(author)
+        if author_en and search_re.search(author_en) and author_en not in seen:
+            suggestions.append({"text": author_en, "type": "author"})
+            seen.add(author_en)
 
         normalized_cats = _normalize_categories(categories)
         for cat in normalized_cats:
@@ -1160,6 +1176,7 @@ async def get_graph_chunk_detail(
                     Book.title.label("book_title"),
                     Book.status.label("book_status"),
                     Book.visibility.label("book_visibility"),
+                    Book.title_en.label("book_title_en"),
                 )
                 .outerjoin(Book, Chunk.book_id == Book.id)
                 .where(
@@ -1182,6 +1199,7 @@ async def get_graph_chunk_detail(
                     Book.title.label("book_title"),
                     Book.status.label("book_status"),
                     Book.visibility.label("book_visibility"),
+                    Book.title_en.label("book_title_en"),
                 )
                 .outerjoin(Book, Chunk.book_id == Book.id)
                 .where(Chunk.id == chunk_id)
@@ -1200,6 +1218,7 @@ async def get_graph_chunk_detail(
     chunk, book_title = row[0], row[1]
     book_status = row[2] if len(row) > 2 else "ready"
     book_visibility = row[3] if len(row) > 3 else "public"
+    book_title_en = row[4] if len(row) > 4 else None
 
     if not _can_staff_access_book(current_user):
         if book_status != "ready" or book_visibility not in ("public", None):
@@ -1213,6 +1232,7 @@ async def get_graph_chunk_detail(
         "id": chunk.id,
         "bookId": chunk.book_id,
         "bookTitle": book_title or chunk.book_id,
+        "bookTitleEn": book_title_en,
         "pageNumber": chunk.page_number,
         "chunkIndex": chunk.chunk_index,
         "text": chunk.text,
@@ -1550,7 +1570,7 @@ async def get_library_showcase(
 
     version = await cache_service.get_namespace_version("books:list")
     cache_key = cache_config.KEY_BOOKS_LIST.format(
-        hash=f"{version}:showcase_v5:{scope}"
+        hash=f"{version}:showcase_v7:{scope}"
     )
 
     if not skip_cache:
@@ -1733,7 +1753,9 @@ async def get_book(
         "id": book_model.id,
         "content_hash": book_model.content_hash,
         "title": book_model.title,
+        "title_en": getattr(book_model, "title_en", None),
         "author": book_model.author or "",
+        "author_en": getattr(book_model, "author_en", None),
         "volume": book_model.volume,
         "total_pages": book_model.total_pages or 0,
         "content_page_offset": getattr(book_model, "content_page_offset", 0) or 0,
@@ -4203,6 +4225,7 @@ async def get_book_summary(
 
     return {
         "summary": clean_book_summary(summary.summary),
+        "summary_en": (getattr(summary, "summary_en", None) or "").strip() or None,
         "generated_at": summary.generated_at,
     }
 

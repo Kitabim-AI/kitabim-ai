@@ -10,7 +10,8 @@ interface SpellCheckResultProps {
 }
 
 export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, isLoading, hasQuery }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
 
   if (isLoading) {
     return (
@@ -31,7 +32,7 @@ export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, 
   }
 
   return (
-    <div className="w-full flex flex-col gap-4" dir="rtl">
+    <div className="w-full flex flex-col gap-4" dir={effectiveDir}>
       <div
         className={`flex items-center gap-3 px-5 py-4 rounded-2xl border shadow-md ${
           result.isKnown

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
 
 interface BookCardProps {
@@ -59,7 +60,7 @@ const renderSummary = (text: string): React.ReactNode =>
               {headerTitle}
             </h4>
             {inlineBody && (
-              <div className="text-slate-700 dark:text-slate-300 leading-relaxed pr-1 sm:pr-2">
+              <div className="text-slate-700 dark:text-slate-300 leading-relaxed ps-1 sm:ps-2">
                 {parseBold(inlineBody)}
               </div>
             )}
@@ -100,7 +101,7 @@ const renderSummary = (text: string): React.ReactNode =>
     const bulletMatch = trimmedLine.match(/^([-*•])\s+(.*)/);
     if (bulletMatch) {
       return (
-        <div key={i} className="flex gap-3 mb-2 pr-2 sm:pr-4">
+        <div key={i} className="flex gap-3 mb-2 ps-2 sm:ps-4">
           <span className="text-[#0369a1] dark:text-[#38bdf8] font-bold shrink-0 mt-2.5 w-1.5 h-1.5 rounded-full bg-[#0369a1]/30 dark:bg-[#38bdf8]/30" />
           <span className="text-slate-600 dark:text-slate-300">{parseBold(bulletMatch[2])}</span>
         </div>
@@ -112,17 +113,23 @@ const renderSummary = (text: string): React.ReactNode =>
   });
 
 export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
   const [showSummary, setShowSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [summaryText, setSummaryText] = useState<string | null>(null);
+  const [summaryEnText, setSummaryEnText] = useState<string | null>(null);
   const [summaryGeneratedAt, setSummaryGeneratedAt] = useState<string | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
 
+  const showingEnglishSummary = language === 'en' && Boolean(summaryEnText);
+  const displayedSummary = showingEnglishSummary ? summaryEnText : summaryText;
+
+  const displayTitle = getBookDisplayTitle(book, language);
   const titleWithVolume = book.volume !== null && book.volume !== undefined
-    ? `${book.title} (${t('book.volume', { volume: book.volume })})`
-    : book.title;
-  const displayAuthor = book.author?.trim();
+    ? `${displayTitle} (${t('book.volume', { volume: book.volume })})`
+    : displayTitle;
+  const displayAuthor = getBookDisplayAuthor(book, language).trim();
 
   useEffect(() => {
     if (showSummary) {
@@ -140,6 +147,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
       setIsLoadingSummary(true);
       const result = await PersistenceService.getBookSummary(book.id);
       setSummaryText(result?.summary ?? null);
+      setSummaryEnText(result?.summaryEn ?? null);
       setSummaryGeneratedAt(result?.generatedAt ?? null);
       setIsLoadingSummary(false);
     }
@@ -186,8 +194,8 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
 
           {/* Book Title */}
           <h3
-            dir="rtl"
-            className="text-right font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] uyghur-text"
+            dir={language === 'en' && book.titleEn ? 'ltr' : 'rtl'}
+            className={`${language === 'en' && book.titleEn ? 'text-left' : 'text-start uyghur-text'} font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem]`}
             title={titleWithVolume}
           >
             {titleWithVolume}
@@ -195,14 +203,14 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
         </div>
 
         {/* Book Footer Metadata */}
-        <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10" dir="rtl">
-          {/* Right side: Author (in RTL) */}
-          <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] uyghur-text">
+        <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10" dir={effectiveDir}>
+          {/* Author */}
+          <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] ${language === 'en' && book.authorEn ? '' : 'uyghur-text'}`}>
             {displayAuthor && displayAuthor !== 'Unknown Author' ? displayAuthor : ''}
           </div>
 
-          {/* Left side: Stats & Status (in RTL) */}
-          <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
+          {/* Stats & Status */}
+          <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium" dir={effectiveDir}>
             {book.status === 'ready' && (book.readCount ?? 0) > 0 && (
               <span className="flex items-center gap-1 text-[10px] sm:text-xs">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -213,7 +221,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
               </span>
             )}
 
-            <span className="text-[10px] sm:text-xs uyghur-text">
+            <span className={`text-[10px] sm:text-xs ${language === 'en' ? '' : 'uyghur-text'}`}>
               {t('book.pagesCount', { count: book.totalPages || (book as any).total_pages || 0 })}
             </span>
           </div>
@@ -224,7 +232,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
 
       {/* Summary modal */}
       {showSummary && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir="rtl" lang="ug">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 md:p-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]" dir={effectiveDir} lang={language}>
           <div
             className="absolute inset-0 bg-slate-900/60 backdrop-blur-xl animate-fade-in transition-all duration-500"
             onClick={() => setShowSummary(false)}
@@ -240,7 +248,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
                   <BookOpen size={20} />
                 </div>
                 <div className="min-w-0 flex flex-col justify-center">
-                  <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-right">
+                  <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate text-base sm:text-lg leading-tight flex items-center flex-wrap gap-2 text-start">
                     <span className="truncate">{titleWithVolume}</span>
                     {displayAuthor && (
                       <span className="text-xs sm:text-sm text-[#64748b] dark:text-slate-400 font-normal">
@@ -275,11 +283,15 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
                   <Loader2 size={48} className="animate-spin text-[#0369a1] dark:text-[#38bdf8]" />
                   <p className="text-sm text-slate-400 dark:text-slate-500 font-normal uppercase tracking-widest">{t('bookCard.summary.loading')}</p>
                 </div>
-              ) : summaryText ? (
+              ) : displayedSummary ? (
                 <div className="w-full max-w-4xl mx-auto">
                   <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[24px] shadow-xl border border-[#0369a1]/10 dark:border-[#38bdf8]/10 relative">
-                    <div className="text-[#1e293b] dark:text-slate-200 leading-[2] uyghur-text text-base sm:text-lg relative z-10">
-                      {renderSummary(summaryText)}
+                    <div
+                      className={`text-[#1e293b] dark:text-slate-200 ${showingEnglishSummary ? 'leading-[1.75]' : 'leading-[2] uyghur-text'} text-base sm:text-lg relative z-10`}
+                      dir={showingEnglishSummary ? 'ltr' : 'rtl'}
+                      lang={showingEnglishSummary ? 'en' : 'ug'}
+                    >
+                      {renderSummary(displayedSummary)}
                     </div>
                   </div>
                 </div>

@@ -4,6 +4,32 @@ import { authFetch } from './authService';
 
 const API_BASE = '/api';
 
+const isEnglishUI = (): boolean => {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('kitabim_language') === 'en';
+  } catch {
+    return false;
+  }
+};
+
+const getLocalizedChatError = (kind: '401' | '403' | '429' | '500' | 'network' | 'stream_network'): string => {
+  const en = isEnglishUI();
+  switch (kind) {
+    case '401':
+      return en ? 'Please sign in to use this feature.' : 'بۇ ئىقتىدارنى ئىشلىتىش ئۈچۈن تىزىملىتىڭ.';
+    case '403':
+      return en ? 'You do not have permission to use this feature.' : 'بۇ ئىقتىدارنى ئىشلىتىش ھوقۇقىڭىز يوق.';
+    case '429':
+      return en ? 'Sorry, the system is busy or you have reached your daily chat limit.' : 'كەچۈرۈڭ، سېستىما ئالدىراش ياكى كۈندىلىك چەكلىمىڭىز توشتى.';
+    case '500':
+      return en ? 'Sorry, a server error occurred (500). Please try again.' : 'كەچۈرۈڭ، سېستىما خاتالىقى كۆرۈلدى (500).';
+    case 'network':
+      return en ? 'Sorry, a network connection error occurred. You may be offline.' : 'ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى. توردىن ئۈزۈلۈپ قالغان بولۇشىڭىز مۇمكىن.';
+    case 'stream_network':
+      return en ? 'Sorry, a connection error occurred.' : 'ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى.';
+  }
+};
+
 
 export const extractUyghurText = async (base64Image: string, retries = 5): Promise<string> => {
   for (let attempt = 0; attempt < retries; attempt++) {
@@ -50,23 +76,23 @@ export const chatWithBook = async (
     });
 
     if (response.status === 401) {
-      return "بۇ ئىقتىدارنى ئىشلىتىش ئۈچۈن تىزىملىتىڭ.";
+      return getLocalizedChatError('401');
     }
     if (response.status === 403) {
-      return "بۇ ئىقتىدارنى ئىشلىتىش ھوقۇقىڭىز يوق.";
+      return getLocalizedChatError('403');
     }
     if (response.status === 429) {
       try {
         const errorData = await response.json();
-        return errorData.detail || "كەچۈرۈڭ، سېستىما ئالدىراش ياكى كۈندىلىك چەكلىمىڭىز توشتى.";
+        return errorData.detail || getLocalizedChatError('429');
       } catch (e) {
-        return "كەچۈرۈڭ، سېستىما ئالدىراش ياكى كۈندىلىك چەكلىمىڭىز توشتى.";
+        return getLocalizedChatError('429');
       }
     }
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
       console.error(`Chat API error (${response.status}):`, errorText);
-      return "كەچۈرۈڭ، سېستىما خاتالىقى كۆرۈلدى (500).";
+      return getLocalizedChatError('500');
     }
     const data = await response.json();
     if (onUsageUpdate && data.usage) {
@@ -75,7 +101,7 @@ export const chatWithBook = async (
     return data.answer;
   } catch (err) {
     console.error("Chat Error:", err);
-    return "ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى. توردىن ئۈزۈلۈپ قالغان بولۇشىڭىز مۇمكىن.";
+    return getLocalizedChatError('network');
   }
 };
 
@@ -132,19 +158,26 @@ export const chatWithBookStream = async (
     });
 
     if (response.status === 401) {
-      onError("بۇ ئىقتىدارنى ئىشلىتىش ئۈچۈن تىزىملىتىڭ.");
+      onError(getLocalizedChatError('401'));
       return;
     }
     if (response.status === 403) {
-      onError("بۇ ئىقتىدارنى ئىشلىتىش ھوقۇقىڭىز يوق.");
+      onError(getLocalizedChatError('403'));
       return;
     }
     if (response.status === 429) {
-      onError("كەچۈرۈڭ، سېستىما ئالدىراش ياكى كۈندىلىك چەكلىمىڭىز توشتى.");
+      onError(getLocalizedChatError('429'));
       return;
     }
     if (!response.ok) {
-      onError("كەچۈرۈڭ، سېستىما خاتالىقى كۆرۈلدى (500).");
+      let detail = '';
+      try {
+        const errBody = await response.json();
+        if (typeof errBody?.detail === 'string') detail = errBody.detail;
+      } catch {
+        // ignore non-JSON error body
+      }
+      onError(detail || getLocalizedChatError('500'));
       return;
     }
 
@@ -225,7 +258,7 @@ export const chatWithBookStream = async (
     onComplete();
   } catch (err) {
     console.error("Chat Stream Error:", err);
-    onError("ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى.");
+    onError(getLocalizedChatError('stream_network'));
   }
 };
 

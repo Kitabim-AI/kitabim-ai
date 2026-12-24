@@ -22,6 +22,7 @@ def build_answer_agent(
     *,
     complex_synthesis: bool = False,
     minimal_lookup: bool = False,
+    response_lang: str = "ug",
 ) -> Agent:
     """Build the Answer Agent for synthesizing answers from graded observations."""
     base_instructions = build_answer_instructions(
@@ -32,6 +33,7 @@ def build_answer_agent(
         has_categories=has_categories,
         current_book_id=current_book_id,
         current_volume=current_volume,
+        response_lang=response_lang,
     )
 
     sanitized_ctx = (graded_context or "").replace(
@@ -74,7 +76,7 @@ def build_answer_agent(
     agent = Agent(
         model=model,
         name="KitabimAnswerAgent",
-        description="Synthesizes final Uyghur response from retrieved library context.",
+        description="Synthesizes final response from retrieved library context.",
         static_instruction=base_instructions,
         instruction=dynamic_context,
         include_contents="none",

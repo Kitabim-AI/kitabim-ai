@@ -35,10 +35,10 @@ const AppContent: React.FC = () => {
 
   const { isAuthenticated, isLoading: authLoading, errorCode, clearError } = useAuth();
   const isEditor = useIsEditor();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { addNotification } = useNotification();
 
-  useUyghurInput();
+  useUyghurInput(language);
 
   // Surface OAuth callback / signup gate errors in the active UI language
   useEffect(() => {
