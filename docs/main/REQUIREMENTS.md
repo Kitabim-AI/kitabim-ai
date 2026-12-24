@@ -314,14 +314,14 @@ Each suggestion is labeled with its type (title, author, or category) so the use
 Several views (home, library, management dashboard, chat, join-us) each display a randomly selected Uyghur proverb weighted toward a context-appropriate theme (e.g. books/knowledge on the home and library pages) each time they load. Each proverb includes its source reference (volume and page number).
 
 **REQ-SEARCH-005: Tabbed Home Search**
-The home page search bar is paired with a row of tabs that scope what a typed query searches: an **Ask** tab (the AI chat fallback), a **Books** tab (title/author/category search, see REQ-SEARCH-001), a **Content** tab that searches page-level text across the entire library and opens the reader directly to the matching page, and one tab each for the dictionary, proverbs, synonyms, history/terminology, names, English–Uyghur, Quran, and spell-check reference tools (see Section 3.16), each running the same lookup as its reference-library counterpart without leaving the home page. When the tabs do not fit in a single row, they are paginated into fixed-size pages with a "More" / "Back" toggle to page between them.
+The home page search bar is paired with a row of 7 top-level tabs (`Ask`, `Books`, `Content`, `History`, `Proverbs`, `Dictionary`, `Quran`) scoping what a typed query searches, with an inline **`DictionaryScopeDropdown`** inside the `Dictionary` tab exposing the remaining reference sub-tabs (`Dictionary`, `Names`, `Synonyms`, `Spell-Check`, `English–Uyghur`). The **Content** tab searches page-level text across the entire library and opens the reader directly to the matching page, returning localized book metadata (`titleEn` / `authorEn`) when available.
 
 ---
 
 ### 3.7 Book Reader
 
 **REQ-READER-001: Right-to-Left Text Display**
-The book reader displays text with proper right-to-left (RTL) direction as required by the Uyghur language.
+The UI chrome dynamically switches between right-to-left (RTL) for Uyghur (`ug` at `/`) and left-to-right (LTR) for English (`en` at `/en/`). Uyghur book content and Arabic Quran verses remain properly marked `dir="rtl"`, while English summaries (`summary_en`), titles (`title_en`), authors (`author_en`), and answers render `dir="ltr"`.
 
 **REQ-READER-002: Formatted Content Rendering**
 The reader renders OCR-extracted text with formatting support: headings, bold/italic emphasis, lists, and other structural elements are displayed visually rather than as raw markup.
@@ -361,7 +361,7 @@ Authenticated users can ask questions about a specific book. The AI assistant an
 Every chat request is answered by one retrieval pipeline (`ChatOrchestrator`) — there is no administrator-selectable strategy. A single-shot signal-extraction pass first classifies the question's intent and detects exact-phrase/quoted questions, which are answered directly from a keyword-only match without invoking the agent. Otherwise, a free-form, LLM-driven retrieval agent autonomously selects from a shared library of tools (chunk search, catalog and author lookup, book summaries, dictionary/proverb/synonym/history/name lookups, Quran search, spelling checks) to gather evidence, which is then graded and handed to a separate answer-synthesis step. The assistant presents a consistent "librarian" persona throughout.
 
 **REQ-CHAT-003: Uyghur Language Responses**
-The AI assistant always responds in the Uyghur language, regardless of the language of the question.
+The AI assistant (**`زېرەكچاق`** in Uyghur, **`Zérekchaq`** in English) responds in the active UI language (`ug` or `en`), regardless of the language of quoted source text. Featured/recent questions and verified answer caches are isolated per language via `rag_evaluations.language`. Book titles, authors, categories, summaries, and social share OG previews localize to English under `/en/` and fall back cleanly to Uyghur when English metadata is absent.
 
 **REQ-CHAT-004: Context-Aware Answers**
 When chatting within a book reader:

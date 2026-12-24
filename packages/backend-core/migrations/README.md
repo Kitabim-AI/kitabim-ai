@@ -74,6 +74,9 @@ Provides sequential SQL migration scripts and rollbacks for the Kitabim AI Postg
 - `[133_import_tilkandict_ug_en_part7.sql:uyghur_english_dictionary]` — Imports Uyghur-English dictionary entries from TilkanDict (`dict.db`: `ug_en`, part 7/7, 19,810 entries).
 - `[134_create_chunk_bm25_sidecar.sql:chunks]` — Adds morphology-aware BM25 sidecar column/index on `chunks`.
 - `[135_switch_reranker_and_judge_to_decision2.sql:system_configs]` — Switches `rag_gemini_reranker_model` and `rag_gemini_judge_model` to `gemini-decision-2`, removes `rag_judge_followup_sample_rate` selective sampling, and adds `gemini-decision-1` / `gemini-decision-2` rates to `sys_llm_model_pricing`.
+- `[136_add_language_to_rag_evaluations.sql:rag_evaluations]` — Adds indexed `language VARCHAR(8) NOT NULL DEFAULT 'ug'` column on `rag_evaluations` to isolate verified answer caches, homepage featured questions, and admin question filtering per language (`ug` | `en`).
+- `[137_add_summary_en_and_polish_stage.sql:book_summaries]` — Adds nullable `book_summaries.summary_en TEXT`, adds `batch_summary_jobs.stage` (`'draft' | 'polish'` with CHECK constraint) for 2-pass summary generation (Draft → Uyghur copy-edit + English translation), and seeds `summary_editor_enabled` (`true`) and `summary_editor_model` (`gemini-4-carbon`) in `system_configs`.
+- `[138_add_book_title_author_en.sql:books]` — Adds nullable `books.title_en TEXT` and `books.author_en TEXT` columns for English UI display of book titles and Latin-script author names.
 
 ## Invariants
 - `[001_initial_baseline.sql:books]` — Migrations `002`-`033` are squashed into `001_initial_baseline.sql`; active sequential numbering begins at `034`.
