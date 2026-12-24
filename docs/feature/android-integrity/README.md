@@ -4,7 +4,8 @@ Adds server-side **Google Play Integrity** attestation for the Android mobile ap
 
 ## Android Play Integrity (`POST /api/attest/android/verify`)
 
-- **Configuration:** Added `ANDROID_PACKAGE_NAME` in [`.env.template`](../../../.env.template) and `Settings.android_package_name` in [`packages/backend-core/app/core/config.py`](../../../packages/backend-core/app/core/config.py).
+- **Configuration:** Added `ANDROID_PACKAGE_NAME` and optional `ANDROID_ALLOW_DEV_ATTEST` (default `false`) in [`.env.template`](../../../.env.template) and `packages/backend-core/app/core/config.py`.
+- **Dev mode (`ANDROID_ALLOW_DEV_ATTEST=true`):** Mirrors `IOS_ALLOW_SANDBOX_ATTEST`. Still requires a genuine Google-decoded token matching `requestPackageName`, `appIntegrity.packageName` (when present), single-use SHA-256 `requestHash`, and timestamp freshness, while temporarily relaxing `appRecognitionVerdict`, `deviceRecognitionVerdict` (including missing/emulator verdicts), and `appLicensingVerdict`. Logs a `WARNING` (`"Play Integrity accepted under dev mode"`) with the actual verdicts whenever dev mode bypasses strict enforcement. Set back to `false` before production launch.
 - **Dependency:** Added `google-auth[requests]>=2.29` to [`services/backend/requirements.txt`](../../../services/backend/requirements.txt).
 - **Verifier module:** Added [`services/backend/auth/android_integrity.py`](../../../services/backend/auth/android_integrity.py):
   - Validates Android `applicationId` syntax (`is_valid_package_name`).
