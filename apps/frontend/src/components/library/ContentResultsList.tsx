@@ -2,9 +2,11 @@ import { BookOpen, RefreshCw, Search, Share2 } from 'lucide-react';
 import React, { useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
 import { withLocalePrefix } from '../../i18n/localePath';
 import { ContentSearchHit } from '../../services/searchTabsService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { ShareSearchResultModal } from '../share/ShareSearchResultModal';
 
 interface ContentResultsListProps {
@@ -73,7 +75,9 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
   onOpenHit,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isLtr = isLtrLanguage(language);
+  const isUly = isConvertedUyghurScript(language);
+  const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const isEnglish = language === 'en';
   const { isAuthenticated } = useAuth();
   const isGuest = !isAuthenticated;
@@ -132,8 +136,9 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
       {hits.map((hit) => {
         const displayTitle = getHitDisplayTitle(hit);
         const displayAuthor = getHitDisplayAuthor(hit);
-        const hasEnglishTitle = isEnglish && Boolean((hit.bookTitleEn || '').trim());
-        const hasEnglishAuthor = isEnglish && Boolean(displayAuthor) && Boolean((hit.bookAuthorEn || '').trim());
+        const hasEnglishTitle = isUly || (isEnglish && Boolean((hit.bookTitleEn || '').trim()));
+        const hasEnglishAuthor = isUly || (isEnglish && Boolean(displayAuthor) && Boolean((hit.bookAuthorEn || '').trim()));
+        const displaySnippet = isUly ? convertUyghurForDisplay(hit.snippet, language, { sentenceCase: true }) : hit.snippet;
         const titleWithVolume =
           hit.bookVolume !== null && hit.bookVolume !== undefined
             ? `${displayTitle} (${t('book.volume', { volume: hit.bookVolume })})`
@@ -191,14 +196,14 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
             {/* Snippet text */}
             <div
               data-testid="snippet-container"
-              dir="rtl"
-              lang="ug"
-              className={`uyghur-text text-slate-700 dark:text-slate-300 text-base leading-relaxed bg-slate-50/50 dark:bg-slate-950/40 p-3 sm:p-4 rounded-xl border border-slate-100 dark:border-slate-800/80 ${isGuest ? 'select-none' : ''
+              dir={isUly ? 'ltr' : 'rtl'}
+              lang={isUly ? toHtmlLang(language) : 'ug'}
+              className={`${isUly ? '' : 'uyghur-text'} text-slate-700 dark:text-slate-300 text-base leading-relaxed bg-slate-50/50 dark:bg-slate-950/40 p-3 sm:p-4 rounded-xl border border-slate-100 dark:border-slate-800/80 ${isGuest ? 'select-none' : ''
                 }`}
               onCopy={isGuest ? (e) => e.preventDefault() : undefined}
               onContextMenu={isGuest ? (e) => e.preventDefault() : undefined}
             >
-              {highlightSnippet(hit.snippet, query)}
+              {highlightSnippet(displaySnippet, query)}
             </div>
 
             {/* Footer action */}
@@ -212,7 +217,7 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
                 className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#0369a1] dark:text-[#38bdf8] hover:underline"
               >
                 <BookOpen size={16} strokeWidth={2} />
-                <span>{isEnglish ? 'Open Page' : 'بەتنى ئېچىش'}</span>
+                <span>{isEnglish ? 'Open Page' : language === 'uly' ? 'Betni ëchish' : language === 'cyr' ? 'Бәтни ечиш' : 'بەتنى ئېچىش'}</span>
               </button>
             </div>
           </div>
@@ -226,7 +231,7 @@ export const ContentResultsList: React.FC<ContentResultsListProps> = ({
           <ShareSearchResultModal
             title={shareTitle}
             subtitle={shareAuthor ? `Author: ${shareAuthor}` : undefined}
-            content={shareHit.snippet}
+            content={isUly ? convertUyghurForDisplay(shareHit.snippet, language, { sentenceCase: true }) : shareHit.snippet}
             sourceLabel={`📖 ${t('chat.pageShortLabel', { page: shareHit.pageNumber })}`}
             bookId={shareHit.bookId}
             bookTitle={shareTitle}

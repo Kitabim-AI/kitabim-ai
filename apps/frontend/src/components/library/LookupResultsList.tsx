@@ -1,6 +1,7 @@
 import { RefreshCw, Search, Share2 } from 'lucide-react';
 import React, { useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { parseDefinition } from '../../utils/uyghurAlphabet';
 import { ShareSearchResultModal } from '../share/ShareSearchResultModal';
 
@@ -27,7 +28,9 @@ interface LookupResultsListProps {
 }
 
 export const LookupResultsList: React.FC<LookupResultsListProps> = ({ items, isLoading, hasQuery, noResultsTitleKey }) => {
-  const { t } = useI18n();
+  const { t, language, dir } = useI18n();
+  const isLtr = isLtrLanguage(language);
+  const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const [shareItem, setShareItem] = useState<LookupItem | null>(null);
 
   if (isLoading && items.length === 0) {
@@ -63,12 +66,12 @@ export const LookupResultsList: React.FC<LookupResultsListProps> = ({ items, isL
         <div
           key={item.id}
           className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl rounded-2xl border border-[#0369a1]/10 dark:border-slate-800 px-5 py-4 shadow-md flex flex-col gap-2"
-          dir="rtl"
+          dir={effectiveDir}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <p
-                className={item.primaryClassName ?? 'text-base font-bold text-[#1a1a1a] dark:text-slate-100 uyghur-text'}
+                className={item.primaryClassName ?? `text-base font-bold text-[#1a1a1a] dark:text-slate-100 ${isLtr ? '' : 'uyghur-text'}`}
                 dir={item.primaryDir}
               >
                 {item.primary}
@@ -98,7 +101,7 @@ export const LookupResultsList: React.FC<LookupResultsListProps> = ({ items, isL
 
           {item.secondary && (
             <p
-              className={item.secondaryClassName ?? 'mt-1 text-base text-slate-500 dark:text-slate-400 uyghur-text whitespace-pre-wrap'}
+              className={item.secondaryClassName ?? `mt-1 text-base text-slate-500 dark:text-slate-400 ${isLtr ? '' : 'uyghur-text'} whitespace-pre-wrap`}
               dir={item.secondaryDir}
             >
               {parseDefinition(item.secondary).map((chunk, idx) => {

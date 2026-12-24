@@ -2,6 +2,8 @@ import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import ForceGraph2D from 'react-force-graph-2d';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { useTheme } from '../../context/ThemeContext';
 import { useAppContext } from '../../context/AppContext';
 import { useNotification } from '../../context/NotificationContext';
@@ -60,6 +62,12 @@ const formatCentury = (century: number, lang: string) => {
   if (lang === 'ug') {
     return `${century}-ئەسىر`;
   }
+  if (lang === 'uly') {
+    return `${century}-esir`;
+  }
+  if (lang === 'cyr') {
+    return `${century}-әсир`;
+  }
   const suffix = (c: number) => {
     if (c > 3 && c < 21) return 'th';
     switch (c % 10) {
@@ -85,6 +93,12 @@ const formatYear = (year: number, type: 'hijri' | 'gregorian', lang: string) => 
   if (lang === 'ug') {
     return type === 'hijri' ? `${year}-يىلى (ھ)` : `${year}-يىلى (م)`;
   }
+  if (lang === 'uly') {
+    return type === 'hijri' ? `${year}-yili (h)` : `${year}-yili (m)`;
+  }
+  if (lang === 'cyr') {
+    return type === 'hijri' ? `${year}-йили (һ)` : `${year}-йили (м)`;
+  }
   return type === 'hijri' ? `${year} AH` : `${year} CE`;
 };
 
@@ -100,7 +114,10 @@ export const GraphView: React.FC<GraphViewProps> = ({
   isModal = false,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isUly = isConvertedUyghurScript(language);
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
+  const formatGraphLabel = (label?: string | null) =>
+    isUly && label ? convertUyghurForDisplay(label, language, { titleCase: true }) : (label || '');
   const { theme } = useTheme();
   const isThemeDark = theme === 'dark';
   const isAdmin = useIsAdmin();
@@ -913,7 +930,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
         <div className="mb-6 space-y-3">
           <div className={`flex justify-between items-center p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/80 border-slate-800/80' : 'bg-slate-50 border-slate-100'
             }`}>
-            <span className={`text-sm font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>{selectedNode.label}</span>
+            <span className={`text-sm font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>{formatGraphLabel(selectedNode.label)}</span>
             <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} font-medium`}>{t('graph.nodePanel.name')}</span>
           </div>
           <div className={`flex justify-between items-center p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/80 border-slate-800/80' : 'bg-slate-50 border-slate-100'
@@ -946,10 +963,10 @@ export const GraphView: React.FC<GraphViewProps> = ({
           {selectedNode.context_summary && (
             <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/80 border-slate-800/80' : 'bg-slate-50 border-slate-100'}`}>
               <div className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} font-medium mb-1`}>
-                {language === 'ug' ? 'مەزمۇن قىسقىچە مەزمۇنى' : 'Context Summary'}
+                {language === 'ug' ? 'مەزمۇن قىسقىچە مەزمۇنى' : language === 'uly' ? 'Mezmun qisqiche mezmuni' : language === 'cyr' ? 'Мәзмун қисқичә мәзмуни' : 'Context Summary'}
               </div>
               <div className={`text-xs ${isDark ? 'text-slate-200' : 'text-slate-800'} italic`}>
-                "{selectedNode.context_summary}"
+                "{isUly ? convertUyghurForDisplay(selectedNode.context_summary, language, { sentenceCase: true }) : selectedNode.context_summary}"
               </div>
             </div>
           )}
@@ -1001,7 +1018,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                   }`}
               >
                 <div className="flex justify-between items-center mb-1">
-                  <span className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>{conn.node.label}</span>
+                  <span className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>{formatGraphLabel(conn.node.label)}</span>
                   <div className="flex items-center gap-1.5">
                     {conn.chunk_refs && conn.chunk_refs.length > 0 && (
                       <button
@@ -1024,7 +1041,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                     )}
                     <span className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-200 text-slate-600'
                       }`}>
-                      {conn.direction === 'outgoing' ? '←' : '→'} {conn.label}
+                      {conn.direction === 'outgoing' ? '←' : '→'} {formatGraphLabel(conn.label)}
                     </span>
                     {isAdmin && (
                       <button
@@ -1195,7 +1212,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
   };
 
   return (
-    <div className="flex-grow flex flex-col lg:h-full lg:overflow-hidden px-4 md:px-0" dir={effectiveDir} lang={language}>
+    <div className="flex-grow flex flex-col lg:h-full lg:overflow-hidden px-4 md:px-0" dir={effectiveDir} lang={toHtmlLang(language)}>
       {/* Header Panel (Hidden in full screen or modal mode to maximize canvas space) */}
       {!isFullScreen && !isModal && (
         <div className="pb-6 sm:pb-8 border-b border-[#0369a1]/10 dark:border-[#38bdf8]/10 relative mb-6 sm:mb-8">
@@ -1415,7 +1432,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 setActiveTab('details');
               }}
               nodeCanvasObject={(node: any, ctx, globalScale) => {
-                const label = node.label;
+                const label = formatGraphLabel(node.label);
                 const fontSize = 11 / globalScale;
                 ctx.font = `${fontSize}px system-ui, sans-serif`;
                 const textWidth = ctx.measureText(label).width;
@@ -1469,7 +1486,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 ctx.rotate(relAngle);
                 ctx.fillStyle = 'rgba(241, 245, 249, 0.6)'; // slate-100
                 ctx.textAlign = 'center';
-                ctx.fillText(link.label || 'RELATED_TO', 0, -3);
+                ctx.fillText(formatGraphLabel(link.label || 'RELATED_TO'), 0, -3);
                 ctx.restore();
               }}
             />
@@ -1820,7 +1837,9 @@ export const GraphView: React.FC<GraphViewProps> = ({
                   <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 truncate">
                     {(language === 'en' && chunkDetailData?.bookTitleEn?.trim()
                       ? chunkDetailData.bookTitleEn.trim()
-                      : chunkDetailData?.bookTitle) || t('graph.sourceDocument')}
+                      : isUly && chunkDetailData?.bookTitle
+                        ? convertUyghurForDisplay(chunkDetailData.bookTitle, language, { titleCase: true })
+                        : chunkDetailData?.bookTitle) || t('graph.sourceDocument')}
                   </h3>
                   {chunkDetailData && (
                     <p className="text-xs text-slate-400 mt-0.5" dir="ltr">
@@ -1850,8 +1869,8 @@ export const GraphView: React.FC<GraphViewProps> = ({
               ) : chunkDetailData ? (
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800/80">
-                    <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-200 uyghur-text whitespace-pre-wrap">
-                      {chunkDetailData.text}
+                    <p className={`text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-200 ${isUly ? '' : 'uyghur-text '}whitespace-pre-wrap`}>
+                      {isUly ? convertUyghurForDisplay(chunkDetailData.text, language, { sentenceCase: true }) : chunkDetailData.text}
                     </p>
                   </div>
                 </div>

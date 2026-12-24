@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { TOP_LEVEL_SEARCH_TABS, SearchTabDef, SearchTabKey, getTopLevelTabKey } from './searchTabsConfig';
 
 interface SearchTabBarProps {
@@ -36,7 +37,7 @@ const useIsMobile = () => {
 
 export const SearchTabBar: React.FC<SearchTabBarProps> = ({ activeTab, onChange }) => {
   const { t, dir, language } = useI18n();
-  const isEn = language === 'en';
+  const isEn = isLtrLanguage(language);
   const effectiveDir = dir ?? (isEn ? 'ltr' : 'rtl');
   const [currentPage, setCurrentPage] = useState(0);
   const isMobile = useIsMobile();

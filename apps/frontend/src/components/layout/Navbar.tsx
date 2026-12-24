@@ -4,6 +4,7 @@ import { useAppContext } from '../../context/AppContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth, useIsEditor } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { AuthButton } from '../auth';
 import { LanguageSwitcher } from '../common/LanguageSwitcher';
 
@@ -12,7 +13,7 @@ export const Navbar: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const isEditor = useIsEditor();
   const { t, dir, language } = useI18n();
-  const isEn = language === 'en';
+  const isEn = isLtrLanguage(language);
   const {
     view,
     previousView,
@@ -304,7 +305,7 @@ const NavButton: React.FC<{
   showIcon?: 'always' | 'lg';
 }> = ({ active, onClick, icon, label, showIcon = 'always' }) => {
   const { language } = useI18n();
-  const isEn = language === 'en';
+  const isEn = isLtrLanguage(language);
   return (
   <button
     onClick={onClick}

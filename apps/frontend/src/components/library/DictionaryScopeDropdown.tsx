@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { DICTIONARY_SUB_TABS, SearchTabKey } from './searchTabsConfig';
 
 interface DictionaryScopeDropdownProps {
@@ -13,7 +14,7 @@ export const DictionaryScopeDropdown: React.FC<DictionaryScopeDropdownProps> = (
   onSelect,
 }) => {
   const { t, language, dir } = useI18n();
-  const isEn = language === 'en';
+  const isEn = isLtrLanguage(language);
   const uiTextClass = isEn ? '' : 'uyghur-text';
   const effectiveDir = dir ?? (isEn ? 'ltr' : 'rtl');
 

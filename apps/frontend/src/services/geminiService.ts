@@ -4,29 +4,79 @@ import { authFetch } from './authService';
 
 const API_BASE = '/api';
 
-const isEnglishUI = (): boolean => {
+const getUILang = (): 'ug' | 'en' | 'uly' | 'cyr' => {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem('kitabim_language') === 'en';
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('kitabim_language') : null;
+    if (raw === 'en' || raw === 'uly' || raw === 'cyr') return raw;
+    return 'ug';
   } catch {
-    return false;
+    return 'ug';
   }
 };
 
 const getLocalizedChatError = (kind: '401' | '403' | '429' | '500' | 'network' | 'stream_network'): string => {
-  const en = isEnglishUI();
+  const lang = getUILang();
+  if (lang === 'en') {
+    switch (kind) {
+      case '401':
+        return 'Please sign in to use this feature.';
+      case '403':
+        return 'You do not have permission to use this feature.';
+      case '429':
+        return 'Sorry, the system is busy or you have reached your daily chat limit.';
+      case '500':
+        return 'Sorry, a server error occurred (500). Please try again.';
+      case 'network':
+        return 'Sorry, a network connection error occurred. You may be offline.';
+      case 'stream_network':
+        return 'Sorry, a connection error occurred.';
+    }
+  }
+  if (lang === 'uly') {
+    switch (kind) {
+      case '401':
+        return 'Bu iqtidarni ishlitish üchün tizimliting.';
+      case '403':
+        return 'Bu iqtidarni ishlitish hoquqingiz yoq.';
+      case '429':
+        return 'Kechürüng, sëstima aldirash yaki kündilik cheklimingiz toshti.';
+      case '500':
+        return 'Kechürüng, sëstima xataliqi körüldi (500).';
+      case 'network':
+        return 'Epsus, ulinish xataliqi körüldi. Tordin üzülüp qalghan bolushingiz mumkin.';
+      case 'stream_network':
+        return 'Epsus, ulinish xataliqi körüldi.';
+    }
+  }
+  if (lang === 'cyr') {
+    switch (kind) {
+      case '401':
+        return 'Бу иқтидарни ишлитиш үчүн тизимлитиң.';
+      case '403':
+        return 'Бу иқтидарни ишлитиш һоқуқиңиз йоқ.';
+      case '429':
+        return 'Кечүрүң, сестима алдираш яки күндилик чәклимиңиз тошти.';
+      case '500':
+        return 'Кечүрүң, сестима хаталиқи көрүлди (500).';
+      case 'network':
+        return 'Әпсус, улиниш хаталиқи көрүлди. Тордин үзүлүп қалған болушиңиз мумкин.';
+      case 'stream_network':
+        return 'Әпсус, улиниш хаталиқи көрүлди.';
+    }
+  }
   switch (kind) {
     case '401':
-      return en ? 'Please sign in to use this feature.' : 'بۇ ئىقتىدارنى ئىشلىتىش ئۈچۈن تىزىملىتىڭ.';
+      return 'بۇ ئىقتىدارنى ئىشلىتىش ئۈچۈن تىزىملىتىڭ.';
     case '403':
-      return en ? 'You do not have permission to use this feature.' : 'بۇ ئىقتىدارنى ئىشلىتىش ھوقۇقىڭىز يوق.';
+      return 'بۇ ئىقتىدارنى ئىشلىتىش ھوقۇقىڭىز يوق.';
     case '429':
-      return en ? 'Sorry, the system is busy or you have reached your daily chat limit.' : 'كەچۈرۈڭ، سېستىما ئالدىراش ياكى كۈندىلىك چەكلىمىڭىز توشتى.';
+      return 'كەچۈرۈڭ، سېستىما ئالدىراش ياكى كۈندىلىك چەكلىمىڭىز توشتى.';
     case '500':
-      return en ? 'Sorry, a server error occurred (500). Please try again.' : 'كەچۈرۈڭ، سېستىما خاتالىقى كۆرۈلدى (500).';
+      return 'كەچۈرۈڭ، سېستىما خاتالىقى كۆرۈلدى (500).';
     case 'network':
-      return en ? 'Sorry, a network connection error occurred. You may be offline.' : 'ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى. توردىن ئۈزۈلۈپ قالغان بولۇشىڭىز مۇمكىن.';
+      return 'ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى. توردىن ئۈزۈلۈپ قالغان بولۇشىڭىز مۇمكىن.';
     case 'stream_network':
-      return en ? 'Sorry, a connection error occurred.' : 'ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى.';
+      return 'ئەپسۇس، ئۇلىنىش خاتالىقى كۆرۈلدى.';
   }
 };
 

@@ -317,10 +317,12 @@ class ChatRequest(BaseModel):
         if len(v) > 500:
             raise ValueError("Question is too long (maximum 500 characters)")
 
-        # 2. Allow Uyghur (Arabic script) or English/Latin questions; reject blank/non-letter input
+        # 2. Allow Uyghur (Arabic or Cyrillic script) or English/Latin questions; reject blank/non-letter input
         import re
 
-        if not re.search(r"[A-Za-z\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]", v):
+        if not re.search(
+            r"[A-Za-z\u0400-\u04FF\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]", v
+        ):
             raise ValueError("Question must be in Uyghur or English")
 
         return v

@@ -2,6 +2,7 @@ import { Book } from '@shared/types';
 import { Check, ClipboardPaste, Copy, X } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { withLocalePrefix } from '../../i18n/localePath';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { buildSafeTweetText, DEFAULT_SHARE_HASHTAGS } from '../../utils/shareText';
@@ -14,7 +15,7 @@ interface ShareModalProps {
 
 export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -80,20 +81,24 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
   };
 
   const isEnglish = language === 'en';
-  const uiTextClass = isEnglish ? '' : 'uyghur-text';
-  const shareUrl = `${window.location.origin}/api/share/book/${book.id}${isEnglish ? '?lang=en' : ''}`;
+  const isUly = language === 'uly' || language === 'cyr';
+  const isLtr = isEnglish || isUly;
+  const uiTextClass = isLtr ? '' : 'uyghur-text';
+  const langQuery = isEnglish ? '?lang=en' : language === 'uly' ? '?lang=uly' : language === 'cyr' ? '?lang=cyr' : '';
+  const shareUrl = `${window.location.origin}/api/share/book/${book.id}${langQuery}`;
   const deepLink = `${window.location.origin}${withLocalePrefix(`/books/${book.id}`, language)}`;
 
   const displayTitle = getBookDisplayTitle(book, language);
   const hasEnglishTitle =
-    isEnglish && Boolean((book.titleEn ?? (book as any).title_en ?? '').trim());
+    isUly || (isEnglish && Boolean((book.titleEn ?? (book as any).title_en ?? '').trim()));
   const rawDisplayAuthor = getBookDisplayAuthor(book, language).trim();
   const displayAuthor =
     rawDisplayAuthor && rawDisplayAuthor !== 'Unknown Author' ? rawDisplayAuthor : '';
   const hasEnglishAuthor =
-    isEnglish &&
-    Boolean(displayAuthor) &&
-    Boolean((book.authorEn ?? (book as any).author_en ?? '').trim());
+    (isUly && Boolean(displayAuthor)) ||
+    (isEnglish &&
+      Boolean(displayAuthor) &&
+      Boolean((book.authorEn ?? (book as any).author_en ?? '').trim()));
   const titleWithVolume =
     book.volume != null
       ? `${displayTitle} (${t('book.volume', { volume: book.volume })})`
@@ -188,7 +193,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
                 {book.volume != null && (
                   <>
                     {' '}
-                    <bdi dir={isEnglish ? 'ltr' : 'rtl'}>({t('book.volume', { volume: book.volume })})</bdi>
+                    <bdi dir={isLtr ? 'ltr' : 'rtl'}>({t('book.volume', { volume: book.volume })})</bdi>
                   </>
                 )}
               </p>

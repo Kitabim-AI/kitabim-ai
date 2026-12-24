@@ -2,6 +2,7 @@ import { Bookmark as BookmarkIcon, Loader2, Quote, Trash2 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { OAuthButtonGroup } from '../auth/AuthButton';
 
 interface BookmarkPromptProps {
@@ -26,7 +27,7 @@ export const BookmarkPrompt: React.FC<BookmarkPromptProps> = ({
   onClose,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const [name, setName] = useState(defaultName);
   const [isSubmitting, setIsSubmitting] = useState(false);
 

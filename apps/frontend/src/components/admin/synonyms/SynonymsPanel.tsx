@@ -17,7 +17,8 @@ import { useNotification } from '../../../context/NotificationContext';
 import { useIsAdmin } from '../../../hooks/useAuth';
 import { useI18n } from '../../../i18n/I18nContext';
 import { authFetch } from '../../../services/authService';
-import { UYGHUR_ALPHABET, sortByUyghurAlphabet } from '../../../utils/uyghurAlphabet';
+import { UYGHUR_ALPHABET, getAlphabetLabel, sortByUyghurAlphabet } from '../../../utils/uyghurAlphabet';
+import { convertUyghurForDisplay, inputToUey, isConvertedUyghurScript } from '../../../utils/uyghurScript';
 
 interface SynonymEntry {
   id: number;
@@ -114,7 +115,7 @@ export const SynonymsPanel: React.FC = () => {
     setIsSearching(true);
     try {
       const resp = await authFetch(
-        `/api/synonyms/search?q=${encodeURIComponent(trimmed)}&limit=20`,
+        `/api/synonyms/search?q=${encodeURIComponent(isConvertedUyghurScript(language) ? inputToUey(trimmed, language) : trimmed)}&limit=20`,
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
@@ -274,13 +275,13 @@ export const SynonymsPanel: React.FC = () => {
             <button
               key={group}
               onClick={() => handleGroupSelect(group)}
-              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] uyghur-text transition-all border ${
+              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] ${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}transition-all border ${
                 activeGroup === group
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 border-[#0369a1] dark:border-[#38bdf8]'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/40 hover:text-[#0369a1] dark:hover:text-[#38bdf8]'
               }`}
             >
-              {group}
+              {getAlphabetLabel(group, language)}
             </button>
           ))}
         </div>
@@ -320,17 +321,17 @@ export const SynonymsPanel: React.FC = () => {
                     className="flex items-start justify-between gap-3 px-4 md:px-6 py-4 md:py-5 rounded-2xl transition-all hover:bg-slate-50/50 dark:hover:bg-slate-800/30"
                   >
                     <div className="flex-1 min-w-0">
-                      <span className="uyghur-text text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100">
-                        {entry.word}
+                      <span className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100`}>
+                        {isConvertedUyghurScript(language) ? convertUyghurForDisplay(entry.word, language, { sentenceCase: true }) : entry.word}
                       </span>
                       {entry.synonyms.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-2">
                           {entry.synonyms.map((syn, i) => (
                             <span
                               key={i}
-                              className="uyghur-text text-sm sm:text-lg text-[#0369a1] dark:text-[#38bdf8] bg-[#0369a1]/8 dark:bg-[#38bdf8]/8 px-2.5 py-0.5 rounded-full border border-[#0369a1]/15 dark:border-[#38bdf8]/15"
+                              className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-sm sm:text-lg text-[#0369a1] dark:text-[#38bdf8] bg-[#0369a1]/8 dark:bg-[#38bdf8]/8 px-2.5 py-0.5 rounded-full border border-[#0369a1]/15 dark:border-[#38bdf8]/15`}
                             >
-                              {syn}
+                              {isConvertedUyghurScript(language) ? convertUyghurForDisplay(syn, language) : syn}
                             </span>
                           ))}
                         </div>

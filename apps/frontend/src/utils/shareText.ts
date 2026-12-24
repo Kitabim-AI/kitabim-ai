@@ -17,27 +17,39 @@ export interface ShareSourceInfo {
   bookTitle?: string;
   bookAuthor?: string;
   pageNumber?: number | string;
+  language?: string;
 }
 
-/** Formats a clean Uyghur citation/source line for social media posts.
- * E.g.: `— «مېھرابتەن چايان» (ئابدۇللا قادىرى)، 2-بەت` */
-export const formatShareSource = ({ bookTitle, bookAuthor, pageNumber }: ShareSourceInfo): string => {
+/** Formats a clean citation/source line for social media posts (UG / ULY / CYR / EN). */
+export const formatShareSource = ({ bookTitle, bookAuthor, pageNumber, language = 'ug' }: ShareSourceInfo): string => {
   const cleanTitle = bookTitle?.trim();
   const cleanAuthor = bookAuthor?.trim();
+  const isUly = language === 'uly';
+  const isCyr = language === 'cyr';
+  const isEn = language === 'en';
 
   let pageText = '';
   if (pageNumber !== undefined && pageNumber !== null && pageNumber !== '') {
     const rawPage = String(pageNumber).replace(/^📖\s*/, '').trim();
-    pageText = rawPage.includes('بەت') ? rawPage : `${rawPage}-بەت`;
+    if (isUly) {
+      pageText = rawPage.toLowerCase().includes('bet') ? rawPage : `${rawPage}-bet`;
+    } else if (isCyr) {
+      pageText = rawPage.toLowerCase().includes('бәт') ? rawPage : `${rawPage}-бәт`;
+    } else if (isEn) {
+      pageText = /^p\./i.test(rawPage) ? rawPage : `p. ${rawPage}`;
+    } else {
+      pageText = rawPage.includes('بەت') ? rawPage : `${rawPage}-بەت`;
+    }
   }
 
-  const titlePart = cleanTitle ? `«${cleanTitle}»` : '';
+  const titlePart = cleanTitle ? (isUly || isEn ? `“${cleanTitle}”` : `«${cleanTitle}»`) : '';
   const authorPart = cleanAuthor ? `(${cleanAuthor})` : '';
 
   const bookAndAuthor = [titlePart, authorPart].filter(Boolean).join(' ');
+  const sep = isUly || isCyr || isEn ? ', ' : '، ';
 
   if (bookAndAuthor && pageText) {
-    return `— ${bookAndAuthor}، ${pageText}`;
+    return `— ${bookAndAuthor}${sep}${pageText}`;
   }
   if (bookAndAuthor) {
     return `— ${bookAndAuthor}`;

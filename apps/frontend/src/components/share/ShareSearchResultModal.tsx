@@ -37,8 +37,10 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
 }) => {
   const { t, language, dir } = useI18n();
   const isEnglish = language === 'en';
-  const uiTextClass = isEnglish ? '' : 'uyghur-text';
-  const effectiveDir = dir ?? (isEnglish ? 'ltr' : 'rtl');
+  const isUly = language === 'uly' || language === 'cyr';
+  const isLtr = isEnglish || isUly;
+  const uiTextClass = isLtr ? '' : 'uyghur-text';
+  const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
 
@@ -47,6 +49,8 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
   const ogParams = new URLSearchParams();
   if (quote) ogParams.set('quote', quote);
   if (isEnglish) ogParams.set('lang', 'en');
+  if (language === 'uly') ogParams.set('lang', 'uly');
+  if (language === 'cyr') ogParams.set('lang', 'cyr');
   const ogQueryString = ogParams.toString() ? `?${ogParams.toString()}` : '';
   const quoteQueryParam = quote ? `?quote=${encodeURIComponent(quote)}` : '';
   const deepLink = pagePath
@@ -70,6 +74,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
     bookTitle: effectiveBookTitle,
     bookAuthor: effectiveBookAuthor,
     pageNumber: pageNumber ?? sourceLabel,
+    language,
   });
 
   const finalSourceLabel = formattedSource || (sourceLabel ? `— ${sourceLabel}` : '');

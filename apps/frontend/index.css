@@ -69,7 +69,8 @@ html {
 }
 
 html[dir="ltr"],
-html[lang="en"] {
+html[lang="en"],
+html[lang="ug-Latn"] {
   direction: ltr;
 }
 
@@ -95,7 +96,7 @@ html[lang="en"] {
   --font-nav: "ALKATIP Basma", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-html[lang="en"] {
+html[dir="ltr"] {
   --font-headers: var(--font-latin);
   --font-nav: var(--font-latin);
 }
@@ -192,35 +193,35 @@ select {
   font-family: var(--font-uyghur);
 }
 
-html[lang="en"],
-html[lang="en"] *,
-html[lang="en"] body,
-html[lang="en"] button,
-html[lang="en"] input,
-html[lang="en"] textarea,
-html[lang="en"] select {
+html[dir="ltr"],
+html[dir="ltr"] *,
+html[dir="ltr"] body,
+html[dir="ltr"] button,
+html[dir="ltr"] input,
+html[dir="ltr"] textarea,
+html[dir="ltr"] select {
   font-family: var(--font-latin);
 }
 
-/* Preserve monospace for code/terminal elements in English UI */
-html[lang="en"] code,
-html[lang="en"] pre,
-html[lang="en"] .font-mono {
+/* Preserve monospace for code/terminal elements in LTR UI */
+html[dir="ltr"] code,
+html[dir="ltr"] pre,
+html[dir="ltr"] .font-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-/* Override .uyghur-text when used on UI chrome inside English UI */
-html[lang="en"] .uyghur-text {
+/* Override .uyghur-text when used on UI chrome inside LTR UI (EN / ULY) */
+html[dir="ltr"] .uyghur-text {
   font-family: var(--font-latin);
   direction: inherit;
   line-height: 1.5;
 }
 
-/* Preserve ALKATIP Basma inside English UI for explicitly Uyghur content blocks */
-html[lang="en"] [lang="ug"],
-html[lang="en"] .uyghur-text[lang="ug"],
-html[lang="en"] .uyghur-text[dir="rtl"],
-html[lang="en"] blockquote[dir="rtl"] {
+/* Preserve ALKATIP Basma inside LTR UI for explicitly Uyghur Arabic-script content blocks */
+html[dir="ltr"] [lang="ug"],
+html[dir="ltr"] .uyghur-text[lang="ug"],
+html[dir="ltr"] .uyghur-text[dir="rtl"],
+html[dir="ltr"] blockquote[dir="rtl"] {
   font-family: var(--font-uyghur);
   direction: rtl;
   line-height: 1.8;
@@ -242,12 +243,12 @@ nav,
   font-weight: normal !important;
 }
 
-html[lang="en"] nav,
-html[lang="en"] .navbar,
-html[lang="en"] [role="navigation"],
-html[lang="en"] nav *,
-html[lang="en"] .navbar *,
-html[lang="en"] [role="navigation"] * {
+html[dir="ltr"] nav,
+html[dir="ltr"] .navbar,
+html[dir="ltr"] [role="navigation"],
+html[dir="ltr"] nav *,
+html[dir="ltr"] .navbar *,
+html[dir="ltr"] [role="navigation"] * {
   font-family: var(--font-latin) !important;
   font-weight: inherit !important;
 }
@@ -263,12 +264,12 @@ h6 {
   letter-spacing: 0 !important;
 }
 
-html[lang="en"] h1:not(.uyghur-text),
-html[lang="en"] h2:not(.uyghur-text),
-html[lang="en"] h3:not(.uyghur-text),
-html[lang="en"] h4:not(.uyghur-text),
-html[lang="en"] h5:not(.uyghur-text),
-html[lang="en"] h6:not(.uyghur-text) {
+html[dir="ltr"] h1:not(.uyghur-text),
+html[dir="ltr"] h2:not(.uyghur-text),
+html[dir="ltr"] h3:not(.uyghur-text),
+html[dir="ltr"] h4:not(.uyghur-text),
+html[dir="ltr"] h5:not(.uyghur-text),
+html[dir="ltr"] h6:not(.uyghur-text) {
   font-family: var(--font-latin) !important;
   font-weight: 700 !important;
   letter-spacing: -0.015em !important;
@@ -375,18 +376,19 @@ body::after {
   overflow-wrap: normal;
 }
 
-/* When UI chrome carries .uyghur-text in English mode, follow LTR Latin styling */
-html[lang="en"] .ui-text,
-html[lang="en"] .uyghur-text[dir="ltr"],
-html[lang="en"] .uyghur-text[lang="en"] {
+/* When UI chrome carries .uyghur-text in LTR mode (EN / ULY), follow LTR Latin styling */
+html[dir="ltr"] .ui-text,
+html[dir="ltr"] .uyghur-text[dir="ltr"],
+html[dir="ltr"] .uyghur-text[lang="en"],
+html[dir="ltr"] .uyghur-text[lang="ug-Latn"] {
   font-family: var(--font-latin);
   direction: ltr;
   line-height: 1.5;
 }
 
-/* Keep explicit Uyghur quotes/excerpts styled properly inside English chat */
-html[lang="en"] .uyghur-text[dir="rtl"],
-html[lang="en"] .uyghur-text[lang="ug"] {
+/* Keep explicit Uyghur Arabic-script quotes/excerpts styled properly inside LTR chat */
+html[dir="ltr"] .uyghur-text[dir="rtl"],
+html[dir="ltr"] .uyghur-text[lang="ug"] {
   font-family: var(--font-uyghur);
   direction: rtl;
   line-height: 1.8;

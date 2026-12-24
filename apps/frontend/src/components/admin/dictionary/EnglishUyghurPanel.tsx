@@ -16,6 +16,8 @@ import { useAppContext } from '../../../context/AppContext';
 import { useNotification } from '../../../context/NotificationContext';
 import { useIsAdmin } from '../../../hooks/useAuth';
 import { useI18n } from '../../../i18n/I18nContext';
+import { toHtmlLang } from '../../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../../utils/uyghurScript';
 import { authFetch } from '../../../services/authService';
 
 interface EnglishUyghurEntry {
@@ -324,8 +326,8 @@ export const EnglishUyghurPanel: React.FC = () => {
                           {entry.english}
                         </span>
                       </div>
-                      <p className="uyghur-text text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap" dir="rtl" lang="ug">
-                        {entry.uyghur}
+                      <p className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap`} dir={isConvertedUyghurScript(language) ? 'ltr' : 'rtl'} lang={isConvertedUyghurScript(language) ? toHtmlLang(language) : 'ug'}>
+                        {isConvertedUyghurScript(language) ? convertUyghurForDisplay(entry.uyghur, language) : entry.uyghur}
                       </p>
                     </div>
                     {isAdmin && (

@@ -2,6 +2,8 @@ import { Book } from '@shared/types';
 import React, { useState } from 'react';
 import { getCategoryLabel } from '../../constants/categories';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
+import { isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 
 const COVER_PALETTES: readonly [string, string, string][] = [
@@ -39,6 +41,8 @@ export const LibraryBookCover: React.FC<LibraryBookCoverProps> = ({
   children,
 }) => {
   const { t, language } = useI18n();
+  const isLtr = isLtrLanguage(language);
+  const isUly = isConvertedUyghurScript(language);
   const [imgFailed, setImgFailed] = useState(false);
   const [c1, c2, c3] = getBookPalette(book.id || book.title || 'book');
 
@@ -68,7 +72,7 @@ export const LibraryBookCover: React.FC<LibraryBookCoverProps> = ({
         />
       ) : (
         <div
-          dir={language === 'en' ? 'ltr' : 'rtl'}
+          dir={isLtr ? 'ltr' : 'rtl'}
           className="absolute inset-0 flex flex-col justify-between p-3 text-white overflow-hidden"
           style={{
             background: `linear-gradient(150deg, ${c1} 0%, ${c2} 58%, ${c3} 135%)`,
@@ -93,14 +97,14 @@ export const LibraryBookCover: React.FC<LibraryBookCoverProps> = ({
 
           <div className="relative z-10 flex items-start justify-between gap-1">
             {primaryCategory ? (
-              <span className={`text-[10px] px-2 py-0.5 rounded bg-black/30 text-white/90 font-semibold truncate max-w-[65%] ${language === 'en' ? '' : 'uyghur-text'}`}>
+              <span className={`text-[10px] px-2 py-0.5 rounded bg-black/30 text-white/90 font-semibold truncate max-w-[65%] ${isLtr ? '' : 'uyghur-text'}`}>
                 {primaryCategory}
               </span>
             ) : (
               <span />
             )}
             {book.volume !== null && book.volume !== undefined && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/35 text-amber-200 border border-amber-300/30 shrink-0 ${language === 'en' ? '' : 'uyghur-text'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/35 text-amber-200 border border-amber-300/30 shrink-0 ${isLtr ? '' : 'uyghur-text'}`}>
                 {t('book.volume', { volume: book.volume })}
               </span>
             )}
@@ -108,14 +112,14 @@ export const LibraryBookCover: React.FC<LibraryBookCoverProps> = ({
 
           <div className="relative z-10 my-auto py-2 text-center px-1.5">
             <div className="w-7 h-0.5 mx-auto mb-1.5 rounded-full bg-amber-200/70" />
-            <div className={`font-bold text-xs sm:text-base leading-snug drop-shadow line-clamp-3 ${language === 'en' && book.titleEn ? '' : 'uyghur-text'}`}>
+            <div className={`font-bold text-xs sm:text-base leading-snug drop-shadow line-clamp-3 ${(isUly || (language === 'en' && book.titleEn)) ? '' : 'uyghur-text'}`}>
               {displayTitle}
             </div>
             <div className="w-7 h-0.5 mx-auto mt-1.5 rounded-full bg-amber-200/70" />
           </div>
 
           <div className="relative z-10 text-center">
-            <div className={`text-[11px] sm:text-xs text-amber-100/95 truncate font-medium ${language === 'en' && book.authorEn ? '' : 'uyghur-text'}`}>
+            <div className={`text-[11px] sm:text-xs text-amber-100/95 truncate font-medium ${(isUly || (language === 'en' && book.authorEn)) ? '' : 'uyghur-text'}`}>
               {displayAuthor}
             </div>
           </div>
