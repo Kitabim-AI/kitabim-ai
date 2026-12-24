@@ -345,7 +345,13 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   >
                     <img
                       src={coverSrc}
-                      alt={language === 'en' && book.bookTitleEn ? book.bookTitleEn : book.bookTitle}
+                      alt={
+                        language === 'en' && book.bookTitleEn
+                          ? book.bookTitleEn
+                          : isConvertedUyghurScript(language)
+                            ? convertUyghurForDisplay(book.bookTitle || '', language, { titleCase: true })
+                            : book.bookTitle
+                      }
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';

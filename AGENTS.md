@@ -26,12 +26,12 @@ This file provides guidance for automated agents working in this repo.
 - **Cache / Queue**: Redis
 - **Storage**: Google Cloud Storage + local `./data/` volume
 - **AI/ML**: Google Gemini API, Google ADK, vector embeddings
-- **Auth & Security**: `HS384` HMAC JWTs (`HS256`/`HS384`/`HS512` rotation agility) + OAuth2 (Google, Facebook, Twitter/X) + Native iOS OIDC (Apple, Google) + Multi-Client Attestation (Apple App Attest, Cloudflare Turnstile, `X-Kitabim-CLI-Key`) + Post-Quantum TLS 1.3 (`X25519MLKEM768` on OpenSSL 3.5+)
+- **Auth & Security**: `HS384` HMAC JWTs (`HS256`/`HS384`/`HS512` rotation agility) + OAuth2 (Google, Facebook, Twitter/X) + Native iOS OIDC (Apple, Google) + Multi-Client Attestation (Apple App Attest, Google Play Integrity, Cloudflare Turnstile, `X-Kitabim-CLI-Key`) + Post-Quantum TLS 1.3 (`X25519MLKEM768` on OpenSSL 3.5+)
 
 ## Key Domains
 1. **OCR Pipeline**: PDF → OCR → Chunking → Embedding → Word Index
 2. **RAG System**: Cross-lingual Query (`ug` / `en`) → Retrieval → Gemini generation (answer language follows active UI language)
-3. **Bilingual UI (`ug` RTL / `en` LTR)**: Uyghur is default at `/`; English UI lives at `/en/` subpath (shared origin & cookies, `apps/frontend/src/i18n/localePath.ts`). Book metadata uses `apps/frontend/src/utils/bookLocalization.ts` (`title_en`, `author_en`, fallback to Uyghur).
+3. **Multilingual & Multi-Script UI (`ug` RTL / `uly` / `cyr` / `en` LTR)**: Uyghur (UEY) is default at `/`; ULY lives at `/uly/` (`ug-Latn`, **`Zërekchaq`**); Uyghur Cyrillic lives at `/cyr/` (`ug-Cyrl`, **`Зерәкчақ`**); English lives at `/en/` (`en`, **`Zérekchaq`**). All share one origin & cookies (`apps/frontend/src/i18n/localePath.ts`). Script display/input conversion routes through `apps/frontend/src/utils/uyghurScript.ts`; book metadata uses `apps/frontend/src/utils/bookLocalization.ts` (`title_en`, `author_en`, fallback to Uyghur).
 4. **Spell-Check**: Uyghur spell-checking with custom auto-correct rules and dictionary
 5. **User Management**: JWT auth, OAuth providers, usage/rate limiting
 6. **Admin Panel**: System config, dictionary editor, auto-correct rules, user management, stats, per-language featured questions (`All | UG | EN`)
@@ -74,4 +74,4 @@ This file provides guidance for automated agents working in this repo.
 - Keep secrets out of the frontend; all AI calls are proxied via the backend.
 - Prefer small, surgical edits; update docs when behavior changes.
 - **LLM Prompts Language Rule**: ALL LLM system prompts in code MUST be written in English. NEVER write LLM system prompts in Uyghur in the codebase. Explicitly specify input language and output language/script requirements in English within the prompt (e.g. *"Input book pages are in Uyghur. All output text fields must be strictly written in modern Uyghur using Uyghur Arabic script"*, or target English output when serving `response_lang="en"` / `summary_en`).
-- **Bilingual UI / Regression Rule**: Never alter Uyghur (`ug` / `rtl`) text or layout when editing English (`en` / `ltr`) UI. Use logical CSS properties (`ps-*`, `pe-*`, `ms-*`, `me-*`, `start-*`, `end-*`, `text-start`) and `getBookDisplayTitle` / `getBookDisplayAuthor` from `apps/frontend/src/utils/bookLocalization.ts`. The English assistant name is **`Zérekchaq`**.
+- **Multilingual UI / Regression Rule**: Never alter Uyghur (`ug` / `rtl`) text or layout when editing LTR UI (`en` / `uly` / `cyr`). Use logical CSS properties (`ps-*`, `pe-*`, `ms-*`, `me-*`, `start-*`, `end-*`, `text-start`), `uyghurScript.ts` (`isConvertedUyghurScript` / `convertUyghurForDisplay` / `inputToUey`), and `getBookDisplayTitle` / `getBookDisplayAuthor` from `apps/frontend/src/utils/bookLocalization.ts`. Assistant names: **`Zérekchaq`** (`en`), **`Zërekchaq`** (`uly`), **`Зерәкчақ`** (`cyr`).

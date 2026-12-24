@@ -1,7 +1,8 @@
-"""Client attestation endpoints for iOS App Attest and Web Cloudflare Turnstile."""
+"""Client attestation endpoints for iOS App Attest, Android Play Integrity, and Web Cloudflare Turnstile."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Optional
 from urllib.parse import urlparse
@@ -16,6 +17,7 @@ from app.core.config import settings
 from app.db.repositories.ios_app_attest_repository import IosAppAttestRepository
 from app.db.session import get_session
 from app.utils.observability import log_json
+from auth.android_integrity import is_valid_package_name, verify_integrity
 from auth.app_attest import (
     ATTEST_CHALLENGE_TTL_SECONDS,
     AttestationError,
@@ -59,7 +61,7 @@ class TurnstileVerifyRequest(BaseModel):
 @router.get("/challenge")
 @limiter.limit("30/minute")
 async def get_attest_challenge(request: Request):
-    """Issue a single-use 2-minute challenge nonce for iOS App Attest registration or assertion."""
+    """Issue a single-use 2-minute challenge nonce for native client verification."""
     try:
         challenge = await issue_attest_challenge()
     except Exception as exc:
@@ -236,3 +238,107 @@ async def verify_web_turnstile(
         path="/",
     )
     return {"status": "ok", "expiresIn": expires_in}
+
+
+class AndroidVerifyRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    challenge: str = Field(..., pattern=r"^[a-zA-Z0-9_-]{43}$")
+    integrity_token: str = Field(
+        ..., alias="integrityToken", min_length=16, max_length=32768
+    )
+
+
+@router.post("/android/verify")
+@limiter.limit("10/minute")
+async def verify_android(request: Request, payload: AndroidVerifyRequest):
+    """Verify a Google Play Integrity token bound to a single-use challenge and mint a client JWT."""
+    client_ip = request.client.host if request.client else "unknown"
+    package = settings.android_package_name
+    if not package:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Android verification is not configured",
+        )
+    if not is_valid_package_name(package):
+        log_json(
+            logger,
+            logging.ERROR,
+            "Android verification misconfigured: invalid ANDROID_PACKAGE_NAME",
+            ip=client_ip,
+            package=package,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Android verification is misconfigured",
+        )
+
+    try:
+        fresh = await consume_attest_challenge(payload.challenge)
+    except Exception as exc:
+        log_json(
+            logger,
+            logging.WARNING,
+            "Android challenge consumption unavailable",
+            ip=client_ip,
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Verification unavailable",
+        ) from None
+
+    if not fresh:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired attestation challenge",
+        )
+
+    try:
+        valid = await asyncio.wait_for(
+            verify_integrity(package, payload.challenge, payload.integrity_token),
+            timeout=18,
+        )
+    except ValueError as exc:
+        log_json(
+            logger,
+            logging.ERROR,
+            "Android verification error",
+            ip=client_ip,
+            package=package,
+            error_type=type(exc).__name__,
+            reason=str(exc),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Verification unavailable",
+        ) from None
+    except Exception as exc:
+        log_json(
+            logger,
+            logging.WARNING,
+            "Android verification unavailable",
+            ip=client_ip,
+            package=package,
+            error_type=type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Verification unavailable",
+        ) from None
+
+    if not valid:
+        log_json(
+            logger,
+            logging.WARNING,
+            "Android Play Integrity verification rejected",
+            ip=client_ip,
+            package=package,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Android verification failed",
+        )
+
+    token, ttl = create_client_attest_token(package, client="android")
+    return {"clientToken": token, "expiresIn": ttl}

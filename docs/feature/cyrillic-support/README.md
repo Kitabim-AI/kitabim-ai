@@ -36,3 +36,9 @@ Both frontend and backend tests validate against:
 - `packages/backend-core/tests/fixtures/uyghur_cyrillic_cases.json`
 - `apps/frontend/src/tests/i18n/cyrillicSupport.test.tsx`
 - `packages/backend-core/tests/app/utils/uyghur_cyrillic_test.py`
+
+## Follow-Up Fixes
+
+- `LibraryDiscoverView.tsx`: Converted Continue Reading shelf titles for ULY/Cyrillic and dropped `uyghur-text` on Hero Spotlight `<h1>` and Continue Reading controls in LTR scripts.
+- `ReadingHistoryTab.tsx`: Converted titles and authors for ULY/Cyrillic and dropped `uyghur-text` on the last-read page badge in LTR scripts.
+- `BookmarksTab.tsx`: Converted cover image `alt` text for ULY/Cyrillic.
