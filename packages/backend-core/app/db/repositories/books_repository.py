@@ -121,7 +121,9 @@ class BooksRepository(BaseRepository[Book]):
                 if title_part:
                     search_filter = or_(
                         Book.title.ilike(f"%{title_part}%"),
+                        Book.title_en.ilike(f"%{title_part}%"),
                         Book.author.ilike(f"%{title_part}%"),
+                        Book.author_en.ilike(f"%{title_part}%"),
                         func.array_to_string(Book.categories, ",").ilike(
                             f"%{title_part}%"
                         ),
@@ -133,18 +135,22 @@ class BooksRepository(BaseRepository[Book]):
                     conditions.append(
                         or_(
                             Book.title.ilike(f"%{search_query}%"),
+                            Book.title_en.ilike(f"%{search_query}%"),
                             Book.author.ilike(f"%{search_query}%"),
+                            Book.author_en.ilike(f"%{search_query}%"),
                             func.array_to_string(Book.categories, ",").ilike(
                                 f"%{search_query}%"
                             ),
                         )
                     )
             else:
-                # Full-text search across title, author, and category
+                # Full-text search across title, author (Uyghur & English), and category
                 conditions.append(
                     or_(
                         Book.title.ilike(f"%{search_query}%"),
+                        Book.title_en.ilike(f"%{search_query}%"),
                         Book.author.ilike(f"%{search_query}%"),
+                        Book.author_en.ilike(f"%{search_query}%"),
                         func.array_to_string(Book.categories, ",").ilike(
                             f"%{search_query}%"
                         ),

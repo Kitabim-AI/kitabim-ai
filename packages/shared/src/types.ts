@@ -43,6 +43,8 @@ export interface Book extends Omit<
   pages: ExtractionResult[];
   ocrVersion?: number;
   ocr_version?: number;
+  titleEn?: string | null;
+  authorEn?: string | null;
   contentPageOffset?: number;
   content_page_offset?: number;
   contentPageMap?: Record<string, number> | null;
@@ -98,6 +100,7 @@ export interface Conversation {
   userId: string;
   bookId?: string | null;
   bookTitle?: string | null;
+  bookTitleEn?: string | null;
   isGlobal: boolean;
   title?: string | null;
   createdAt: string;
@@ -162,6 +165,7 @@ export interface Bookmark {
   id: string;
   bookId: string;
   bookTitle: string | null;
+  bookTitleEn?: string | null;
   pageNumber: number;
   name: string;
   quoteText: string | null;
@@ -171,7 +175,9 @@ export interface Bookmark {
 export interface ReadingProgressEntry {
   bookId: string;
   bookTitle: string | null;
+  bookTitleEn?: string | null;
   bookAuthor?: string | null;
+  bookAuthorEn?: string | null;
   bookVolume?: number | null;
   bookTotalPages?: number | null;
   bookCategories?: string[];
@@ -248,6 +254,7 @@ export interface LibraryCategoryCount {
 export interface FeaturedBookSpotlight {
   book: Book;
   synopsis: string;
+  synopsisEn?: string | null;
   sampleQuestion?: string | null;
   sampleEvalId?: number | null;
 }

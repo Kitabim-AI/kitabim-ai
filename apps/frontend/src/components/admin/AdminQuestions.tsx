@@ -20,6 +20,9 @@ interface RagQuestion {
   isGlobal: boolean;
   bookId: string | null;
   bookTitle?: string | null;
+  bookTitleEn?: string | null;
+  bookAuthor?: string | null;
+  bookAuthorEn?: string | null;
   userId: string | null;
   userDisplayName: string | null;
   isFirstTurn: boolean;
@@ -326,14 +329,22 @@ export function AdminQuestions() {
                           >
                             <bdi dir="auto">{q.question}</bdi>
                           </p>
-                          {(!q.isGlobal || q.bookTitle || q.bookId) && (q.bookTitle || q.bookId) && (
-                            <div className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400/90 font-medium mt-0.5">
-                              <span className="opacity-60">—</span>
-                              <span className="truncate uyghur-text" title={q.bookTitle || q.bookId || undefined}>
-                                {q.bookTitle || q.bookId}
-                              </span>
-                            </div>
-                          )}
+                          {(!q.isGlobal || q.bookTitle || q.bookId) && (q.bookTitle || q.bookId) && (() => {
+                            const hasEnBookTitle = language === 'en' && Boolean(q.bookTitleEn?.trim());
+                            const displayBookTitle = (hasEnBookTitle ? q.bookTitleEn!.trim() : q.bookTitle) || q.bookId || undefined;
+                            return (
+                              <div className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400/90 font-medium mt-0.5">
+                                <span className="opacity-60">—</span>
+                                <span
+                                  dir={hasEnBookTitle ? 'ltr' : 'rtl'}
+                                  className={`truncate ${hasEnBookTitle ? '' : 'uyghur-text'}`}
+                                  title={displayBookTitle}
+                                >
+                                  {displayBookTitle}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     </td>

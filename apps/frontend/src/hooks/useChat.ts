@@ -105,8 +105,11 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
       if (Array.isArray(event.hits) && event.hits.length > 0) {
         const headerLine = displayText ? displayText.split('\n')[0] : '';
         const hitLines = event.hits.map((h: Record<string, any>) => {
-          const title = h.title || 'Unknown';
-          const authorPart = h.author ? ` (${h.author})` : '';
+          const titleEn = language === 'en' ? String(h.titleEn ?? h.title_en ?? '').trim() : '';
+          const authorEn = language === 'en' ? String(h.authorEn ?? h.author_en ?? '').trim() : '';
+          const title = titleEn || h.title || 'Unknown';
+          const effectiveAuthor = authorEn || h.author;
+          const authorPart = effectiveAuthor ? ` (${effectiveAuthor})` : '';
           const sep = language === 'en' ? ', ' : '، ';
           const volPart = h.volume != null ? `${sep}${t('chat.volumeLabel', { volume: h.volume })}` : '';
           const secTitle = h.sectionTitle ?? h.section_title;

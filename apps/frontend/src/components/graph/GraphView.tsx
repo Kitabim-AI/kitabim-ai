@@ -139,7 +139,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
   const [activeChunkRef, setActiveChunkRef] = useState<string | null>(null);
   const [connChunkRefs, setConnChunkRefs] = useState<string[]>([]);
-  const [chunkDetailData, setChunkDetailData] = useState<{ id: number; bookId: string; bookTitle: string; pageNumber: number; chunkIndex: number; text: string } | null>(null);
+  const [chunkDetailData, setChunkDetailData] = useState<{ id: number; bookId: string; bookTitle: string; bookTitleEn?: string | null; pageNumber: number; chunkIndex: number; text: string } | null>(null);
   const [chunkLoading, setChunkLoading] = useState(false);
 
   const activeChunkIndex = useMemo(() => {
@@ -1818,7 +1818,9 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 truncate">
-                    {chunkDetailData?.bookTitle || t('graph.sourceDocument')}
+                    {(language === 'en' && chunkDetailData?.bookTitleEn?.trim()
+                      ? chunkDetailData.bookTitleEn.trim()
+                      : chunkDetailData?.bookTitle) || t('graph.sourceDocument')}
                   </h3>
                   {chunkDetailData && (
                     <p className="text-xs text-slate-400 mt-0.5" dir="ltr">

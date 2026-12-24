@@ -2,6 +2,7 @@ import { Check, ClipboardPaste, Copy, X } from 'lucide-react';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
+import { withLocalePrefix } from '../../i18n/localePath';
 import { buildSafeTweetText, formatShareSource, DEFAULT_SHARE_HASHTAGS } from '../../utils/shareText';
 import { FacebookIcon, XIcon } from './ShareIcons';
 
@@ -35,24 +36,31 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
   onClose,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isEnglish = language === 'en';
+  const uiTextClass = isEnglish ? '' : 'uyghur-text';
+  const effectiveDir = dir ?? (isEnglish ? 'ltr' : 'rtl');
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
 
   const isPageShare = bookId !== undefined && pageNumber !== undefined;
+  const pagePath = isPageShare ? withLocalePrefix(`/books/${bookId}/${pageNumber}`, language) : undefined;
+  const ogParams = new URLSearchParams();
+  if (quote) ogParams.set('quote', quote);
+  if (isEnglish) ogParams.set('lang', 'en');
+  const ogQueryString = ogParams.toString() ? `?${ogParams.toString()}` : '';
   const quoteQueryParam = quote ? `?quote=${encodeURIComponent(quote)}` : '';
-  const deepLink = isPageShare
-    ? `${window.location.origin}/books/${bookId}/${pageNumber}${quoteQueryParam}`
+  const deepLink = pagePath
+    ? `${window.location.origin}${pagePath}${quoteQueryParam}`
     : undefined;
   const ogPreviewLink = isPageShare
-    ? `${window.location.origin}/api/share/page/${bookId}/${pageNumber}${quoteQueryParam}`
+    ? `${window.location.origin}/api/share/page/${bookId}/${pageNumber}${ogQueryString}`
     : undefined;
 
-  const shareTargetUrl = deepLink || url || window.location.origin;
+  const shareTargetUrl = deepLink || url || `${window.location.origin}${withLocalePrefix('/', language)}`;
   const facebookTargetUrl = ogPreviewLink || shareTargetUrl;
-  const plainPageUrl = isPageShare
-    ? `${window.location.origin}/books/${bookId}/${pageNumber}`
-    : (url || window.location.origin);
+  const plainPageUrl = pagePath
+    ? `${window.location.origin}${pagePath}`
+    : (url || `${window.location.origin}${withLocalePrefix('/', language)}`);
 
   const effectiveBookTitle = bookTitle || (isPageShare || variant === 'page' || variant === 'quote' ? title : undefined);
   const rawAuthor = bookAuthor || subtitle;
@@ -126,7 +134,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
             <div className="p-2 bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] rounded-xl">
               <XIcon />
             </div>
-            <span className="font-normal text-[#1a1a1a] dark:text-slate-100 uyghur-text">
+            <span className={`font-normal text-[#1a1a1a] dark:text-slate-100 ${uiTextClass}`}>
               {headerLabel}
             </span>
           </div>
@@ -146,7 +154,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
 
           <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 shadow-sm flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="font-bold text-sm text-[#1a1a1a] dark:text-slate-100 uyghur-text">
+              <h4 className={`font-bold text-sm text-[#1a1a1a] dark:text-slate-100 ${uiTextClass}`}>
                 <bdi dir="auto">{title}</bdi>
               </h4>
               {sourceLabel && (
@@ -157,8 +165,8 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
             </div>
 
             {subtitle && (
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uyghur-text">
-                {subtitle}
+              <p className={`text-xs text-slate-500 dark:text-slate-400 font-medium ${uiTextClass}`}>
+                <bdi dir="auto">{subtitle}</bdi>
               </p>
             )}
 
@@ -174,41 +182,41 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
         {fbClicked && (
           <div className="mx-5 mb-3 flex items-center gap-2 px-4 py-2.5 bg-[#1877F2]/8 dark:bg-[#1877F2]/10 border border-[#1877F2]/20 rounded-2xl">
             <ClipboardPaste size={15} className="text-[#1877F2] shrink-0" strokeWidth={2} />
-            <p className="text-xs text-[#1877F2] font-normal uyghur-text leading-relaxed text-start">
+            <p className={`text-xs text-[#1877F2] font-normal leading-relaxed text-start ${uiTextClass}`}>
               {t('share.pasteHint')}
             </p>
           </div>
         )}
 
         {/* Actions */}
-        <div className="grid grid-cols-3 gap-2 p-5 pt-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2 p-5 pt-0">
           <button
             onClick={handleCopy}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#1a1a1a] dark:text-slate-200 rounded-2xl text-xs font-normal transition-all active:scale-95"
+            className="flex-auto flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#1a1a1a] dark:text-slate-200 rounded-2xl text-xs font-normal whitespace-nowrap transition-all active:scale-95"
           >
             {copied ? (
-              <Check size={15} className="text-emerald-500" strokeWidth={2.5} />
+              <Check size={15} className="text-emerald-500 shrink-0" strokeWidth={2.5} />
             ) : (
-              <Copy size={15} strokeWidth={2.5} />
+              <Copy size={15} className="shrink-0" strokeWidth={2.5} />
             )}
-            <span className="uyghur-text">{copied ? t('share.linkCopied') : t('share.copyLink')}</span>
+            <span className={uiTextClass}>{copied ? t('share.linkCopied') : t('share.copyLink')}</span>
           </button>
 
           <button
             onClick={handleTwitter}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-black hover:bg-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-2xl text-xs font-normal transition-all active:scale-95 shadow-md"
+            className="flex-auto flex items-center justify-center gap-1.5 px-3 py-2.5 bg-black hover:bg-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-2xl text-xs font-normal whitespace-nowrap transition-all active:scale-95 shadow-md"
           >
             <XIcon />
-            <span className="uyghur-text whitespace-nowrap">{t('share.postToX')}</span>
+            <span className={uiTextClass}>{t('share.postToX')}</span>
           </button>
 
           <button
             onClick={handleFacebook}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#1877F2] hover:bg-[#166fe5] text-white rounded-2xl text-xs font-normal transition-all active:scale-95 shadow-md shadow-[#1877F2]/30"
+            className="flex-auto flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#1877F2] hover:bg-[#166fe5] text-white rounded-2xl text-xs font-normal whitespace-nowrap transition-all active:scale-95 shadow-md shadow-[#1877F2]/30"
           >
             {fbClicked
-              ? <><Check size={15} strokeWidth={2.5} /><span className="uyghur-text whitespace-nowrap">{t('share.textCopied')}</span></>
-              : <><FacebookIcon /><span className="uyghur-text whitespace-nowrap">{t('share.postToFacebook')}</span></>
+              ? <><Check size={15} className="shrink-0" strokeWidth={2.5} /><span className={uiTextClass}>{t('share.textCopied')}</span></>
+              : <><FacebookIcon /><span className={uiTextClass}>{t('share.postToFacebook')}</span></>
             }
           </button>
         </div>

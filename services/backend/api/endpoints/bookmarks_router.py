@@ -89,7 +89,9 @@ async def list_progress_endpoint(
             {
                 "bookId": row.book_id,
                 "bookTitle": getattr(book, "title", None) if book else None,
+                "bookTitleEn": getattr(book, "title_en", None) if book else None,
                 "bookAuthor": (getattr(book, "author", None) or "") if book else None,
+                "bookAuthorEn": getattr(book, "author_en", None) if book else None,
                 "bookVolume": getattr(book, "volume", None) if book else None,
                 "bookTotalPages": (getattr(book, "total_pages", None) or 0)
                 if book
@@ -113,11 +115,13 @@ async def list_progress_endpoint(
 def _serialize_bookmark(bookmark) -> dict:
     book = getattr(bookmark, "book", None)
     book_title = getattr(book, "title", None) if book else None
+    book_title_en = getattr(book, "title_en", None) if book else None
 
     return {
         "id": bookmark.id,
         "bookId": bookmark.book_id,
         "bookTitle": book_title,
+        "bookTitleEn": book_title_en,
         "pageNumber": bookmark.page_number,
         "name": bookmark.name,
         "quoteText": bookmark.quote_text,

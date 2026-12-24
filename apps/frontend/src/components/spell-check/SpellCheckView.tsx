@@ -8,13 +8,16 @@ import { useSpellCheck } from '../../hooks/useSpellCheck';
 import { useI18n } from '../../i18n/I18nContext';
 import { authFetch } from '../../services/authService';
 import { PersistenceService } from '../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ReviewPanel } from './ReviewPanel';
 import { SpellCheckPanel } from './SpellCheckPanel';
 
 interface BookMeta {
   book_id: string;
   title: string;
+  title_en?: string | null;
   author: string | null;
+  author_en?: string | null;
   volume: number | null;
   total_pages: number;
   total_issues: number;
@@ -185,6 +188,9 @@ export const SpellCheckView: React.FC = () => {
           issueId: issue.id,
           bookId: bookMeta.book_id,
           bookTitle: bookMeta.volume ? `${bookMeta.title} (${bookMeta.volume}-قىسىم)` : bookMeta.title,
+          bookTitleEn: bookMeta.title_en?.trim()
+            ? (bookMeta.volume ? `${bookMeta.title_en.trim()} (Volume ${bookMeta.volume})` : bookMeta.title_en.trim())
+            : null,
           pageNum: currentPage,
           originalWord: issue.word,
           correctedWord: solution.correctedWord,
@@ -245,6 +251,9 @@ export const SpellCheckView: React.FC = () => {
       issueId,
       bookId: bookMeta.book_id,
       bookTitle: bookMeta.volume ? `${bookMeta.title} (${bookMeta.volume}-قىسىم)` : bookMeta.title,
+      bookTitleEn: bookMeta.title_en?.trim()
+        ? (bookMeta.volume ? `${bookMeta.title_en.trim()} (Volume ${bookMeta.volume})` : bookMeta.title_en.trim())
+        : null,
       pageNum: currentPage,
       originalWord,
       correctedWord,
@@ -339,27 +348,38 @@ export const SpellCheckView: React.FC = () => {
             <BookOpenCheck size={24} className="md:w-7 md:h-7" strokeWidth={2.5} />
           </div>
           <div>
-            {bookMeta ? (
-              <div className="flex flex-col gap-1">
-                <h1 
-                  onClick={handleOpenInReader}
-                  className="font-normal text-[#1a1a1a] dark:text-slate-100 uyghur-text leading-tight flex items-center flex-wrap gap-2 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors group/title" 
-                  style={{ fontSize: `${fontSize + 4}px` }}
-                >
-                  <span className="group-hover/title:underline underline-offset-4" dir="auto">{bookMeta.title}</span>
-                  {bookMeta.author && (
-                    <span className="text-base text-slate-400 dark:text-slate-500 font-normal">({bookMeta.author})</span>
+            {bookMeta ? (() => {
+              const displayTitle = getBookDisplayTitle(bookMeta, language);
+              const displayAuthor = getBookDisplayAuthor(bookMeta, language).trim();
+              const hasEnTitle = language === 'en' && Boolean(bookMeta.title_en?.trim());
+              const hasEnAuthor = language === 'en' && Boolean(bookMeta.author_en?.trim());
+              return (
+                <div className="flex flex-col gap-1">
+                  <h1 
+                    onClick={handleOpenInReader}
+                    className={`font-normal text-[#1a1a1a] dark:text-slate-100 leading-tight flex items-center flex-wrap gap-2 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors group/title ${hasEnTitle ? '' : 'uyghur-text'}`} 
+                    style={{ fontSize: `${fontSize + 4}px` }}
+                  >
+                    <span className="group-hover/title:underline underline-offset-4" dir={hasEnTitle ? 'ltr' : 'rtl'}>{displayTitle}</span>
+                    {displayAuthor && (
+                      <span
+                        dir={hasEnAuthor ? 'ltr' : 'rtl'}
+                        className={`text-base text-slate-400 dark:text-slate-500 font-normal ${hasEnAuthor ? '' : 'uyghur-text'}`}
+                      >
+                        ({displayAuthor})
+                      </span>
+                    )}
+                  </h1>
+                  {bookMeta.volume && (
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-[#0369a1] dark:text-[#38bdf8] font-bold uppercase bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-2 py-0.5 rounded-lg">
+                        {t('book.volume', { volume: bookMeta.volume })}
+                      </span>
+                    </div>
                   )}
-                </h1>
-                {bookMeta.volume && (
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-[#0369a1] dark:text-[#38bdf8] font-bold uppercase bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-2 py-0.5 rounded-lg">
-                      {t('book.volume', { volume: bookMeta.volume })}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ) : (
+                </div>
+              );
+            })() : (
               <h1 className="font-normal text-[#1a1a1a] dark:text-slate-100" style={{ fontSize: `${fontSize + 4}px` }}>
                 {t('spellCheck.title')}
               </h1>
@@ -400,14 +420,19 @@ export const SpellCheckView: React.FC = () => {
           <div className="p-2 bg-[#0369a1] text-white rounded-xl shadow-lg shadow-[#0369a1]/20">
             <BookOpenCheck size={18} strokeWidth={2.5} />
           </div>
-          {bookMeta && (
-            <span 
-              onClick={handleOpenInReader}
-              className="font-normal text-[#1a1a1a] dark:text-slate-100 uyghur-text text-sm line-clamp-1 cursor-pointer active:text-[#0369a1] dark:active:text-[#38bdf8]"
-            >
-              {bookMeta.title}
-            </span>
-          )}
+          {bookMeta && (() => {
+            const displayTitle = getBookDisplayTitle(bookMeta, language);
+            const hasEnTitle = language === 'en' && Boolean(bookMeta.title_en?.trim());
+            return (
+              <span 
+                onClick={handleOpenInReader}
+                dir={hasEnTitle ? 'ltr' : 'rtl'}
+                className={`font-normal text-[#1a1a1a] dark:text-slate-100 text-sm line-clamp-1 cursor-pointer active:text-[#0369a1] dark:active:text-[#38bdf8] ${hasEnTitle ? '' : 'uyghur-text'}`}
+              >
+                {displayTitle}
+              </span>
+            );
+          })()}
         </div>
         <div className="flex items-center gap-2">
           {pendingCorrections.pending.length > 0 && (
@@ -522,8 +547,8 @@ export const SpellCheckView: React.FC = () => {
                 }}
                 onNextPage={handleNextPage}
                 onPrevPage={handlePrevPage}
-                bookTitle={bookMeta.title}
-                bookAuthor={bookMeta.author}
+                bookTitle={getBookDisplayTitle(bookMeta, language)}
+                bookAuthor={getBookDisplayAuthor(bookMeta, language) || null}
               />
             </div>
           );

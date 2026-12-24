@@ -231,6 +231,9 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
                 User.display_name,
                 User.email,
                 Book.title.label("book_title"),
+                Book.title_en.label("book_title_en"),
+                Book.author.label("book_author"),
+                Book.author_en.label("book_author_en"),
             )
             .outerjoin(User, RAGEvaluation.user_id == User.id)
             .outerjoin(Book, RAGEvaluation.book_id == Book.id)
@@ -244,9 +247,20 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
             stmt = stmt.where(RAGEvaluation.language == language)
         result = await self.session.execute(stmt)
         items: List[RAGEvaluation] = []
-        for eval_row, display_name, email, book_title in result.all():
+        for (
+            eval_row,
+            display_name,
+            email,
+            book_title,
+            book_title_en,
+            book_author,
+            book_author_en,
+        ) in result.all():
             eval_row.user_display_name = display_name or email  # type: ignore[attr-defined]
             eval_row.book_title = book_title  # type: ignore[attr-defined]
+            eval_row.book_title_en = book_title_en  # type: ignore[attr-defined]
+            eval_row.book_author = book_author  # type: ignore[attr-defined]
+            eval_row.book_author_en = book_author_en  # type: ignore[attr-defined]
             items.append(eval_row)
         return items, total
 

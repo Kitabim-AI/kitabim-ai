@@ -20,6 +20,7 @@ import { GuestAuthWall } from '../reader/GuestAuthWall';
 export interface BookWithBookmarks {
   bookId: string;
   bookTitle: string;
+  bookTitleEn?: string | null;
   bookCoverUrl: string | null;
   pageNumber?: number;
   updatedAt: string;
@@ -96,6 +97,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
             if (!existing.bookTitle && bm.bookTitle) {
               existing.bookTitle = bm.bookTitle;
             }
+            if (!existing.bookTitleEn && bm.bookTitleEn) {
+              existing.bookTitleEn = bm.bookTitleEn;
+            }
             if (bm.createdAt > existing.updatedAt) {
               existing.updatedAt = bm.createdAt;
             }
@@ -104,6 +108,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
             bookMap.set(bm.bookId, {
               bookId: bm.bookId,
               bookTitle: bm.bookTitle || prog?.bookTitle || '',
+              bookTitleEn: bm.bookTitleEn || prog?.bookTitleEn || null,
               bookCoverUrl: prog?.bookCoverUrl || null,
               pageNumber: prog?.pageNumber,
               updatedAt: bm.createdAt,
@@ -152,7 +157,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
 
     return books
       .map((book) => {
-        const titleMatches = book.bookTitle.toLowerCase().includes(q);
+        const titleMatches =
+          book.bookTitle.toLowerCase().includes(q) ||
+          (book.bookTitleEn || '').toLowerCase().includes(q);
         const matchingBookmarks = book.bookmarks.filter(
           (bm) =>
             bm.name.toLowerCase().includes(q) ||
@@ -332,7 +339,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   >
                     <img
                       src={coverSrc}
-                      alt={book.bookTitle}
+                      alt={language === 'en' && book.bookTitleEn ? book.bookTitleEn : book.bookTitle}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
@@ -359,19 +366,28 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                     {book.pageNumber !== undefined && (
                       <div className="absolute top-2 start-2 px-2 py-0.5 bg-slate-950/75 dark:bg-slate-900/85 backdrop-blur-md text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-md border border-white/10">
                         <History size={11} className="text-[#38bdf8]" />
-                        <span className="uyghur-text">{book.pageNumber}-بەت</span>
+                        <span className={language === 'en' ? '' : 'uyghur-text'}>
+                          {t('library.readingHistory.lastReadPage', { page: book.pageNumber })}
+                        </span>
                       </div>
                     )}
                   </div>
 
                   {/* Book Title */}
-                  <h3
-                    onClick={() => onOpenBook(book.bookId, book.pageNumber)}
-                    className="font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 uyghur-text line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full"
-                    title={book.bookTitle}
-                  >
-                    {book.bookTitle || t('common.untitled') || 'نامسىز كىتاب'}
-                  </h3>
+                  {(() => {
+                    const showingEnglish = language === 'en' && Boolean(book.bookTitleEn);
+                    const displayTitle = showingEnglish ? book.bookTitleEn! : book.bookTitle;
+                    return (
+                      <h3
+                        dir={showingEnglish ? 'ltr' : 'rtl'}
+                        onClick={() => onOpenBook(book.bookId, book.pageNumber)}
+                        className={`font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 ${showingEnglish ? '' : 'uyghur-text'} line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full`}
+                        title={displayTitle}
+                      >
+                        {displayTitle || t('common.untitled')}
+                      </h3>
+                    );
+                  })()}
 
                   {/* Continue Reading Action Button */}
                   <button

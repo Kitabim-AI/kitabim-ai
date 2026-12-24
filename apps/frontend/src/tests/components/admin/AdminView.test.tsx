@@ -2,8 +2,9 @@ import { ActionMenu } from '@/src/components/admin/ActionMenu';
 import { AdminView } from '@/src/components/admin/AdminView';
 import * as AppContextModule from '@/src/context/AppContext';
 import { I18nContext } from '@/src/i18n/I18nContext';
+import { PersistenceService } from '@/src/services/persistenceService';
 import { Book } from '@shared/types';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('@/src/components/common/ProverbDisplay', () => ({
@@ -308,4 +309,32 @@ test('AdminView lights up Auto-Correct Sparkles icon for in_progress and complet
   const completeIcons = document.querySelectorAll('svg[class*="lucide-sparkles"]');
   expect(completeIcons.length).toBeGreaterThan(0);
   completeIcons.forEach((icon) => expect(icon).toHaveClass('text-emerald-500'));
+});
+
+test('AdminView loads global categories for TagEditor autocomplete when editing a row', async () => {
+  const spy = vi.spyOn(PersistenceService, 'getTopCategories').mockResolvedValue(['رومان', 'تارىخ']);
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue({
+    ...mockAppContextValue,
+    bookActions: {
+      reprocessingBooks: new Map(),
+      handleSaveBookRow: vi.fn(),
+    },
+  } as any);
+
+  render(
+    <I18nContext.Provider value={i18nMockValue}>
+      <AdminView />
+    </I18nContext.Provider>
+  );
+
+  await waitFor(() => expect(spy).toHaveBeenCalledWith(200, 'count'));
+
+  const editButton = document.querySelector('svg[class*="lucide-pen"], svg[class*="lucide-edit"]')?.closest('button');
+  expect(editButton).not.toBeNull();
+  fireEvent.click(editButton!);
+
+  const combobox = screen.getByRole('combobox');
+  fireEvent.focus(combobox);
+  expect(screen.getByRole('option', { name: /رومان/ })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /تارىخ/ })).toBeInTheDocument();
 });

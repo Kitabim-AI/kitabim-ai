@@ -95,8 +95,10 @@ def format_page_hits(hits: List[dict]) -> List[dict]:
         {
             "bookId": h.get("book_id"),
             "title": h.get("title") or "Unknown",
+            **({"titleEn": h["title_en"]} if h.get("title_en") else {}),
             "volume": h.get("volume"),
             "author": h.get("author"),
+            **({"authorEn": h["author_en"]} if h.get("author_en") else {}),
             "page": h.get("page_number"),
             **(
                 {"contentPageNumber": h["content_page_number"]}
@@ -132,7 +134,8 @@ def summarize_page_hits_as_text(
         else t("rag.exact_phrase_page_hits_header", count=len(hits))
     ]
     for h in hits:
-        title = h.get("title") or "Unknown"
+        raw_title_en = (h.get("title_en") or "").strip() if lang == "en" else ""
+        title = raw_title_en or h.get("title") or "Unknown"
         page = h.get("page_number")
         if page is not None:
             line = (

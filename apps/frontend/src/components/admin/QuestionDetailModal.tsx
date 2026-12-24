@@ -36,6 +36,9 @@ export interface RagQuestionDetail {
   isGlobal: boolean;
   bookId: string | null;
   bookTitle?: string | null;
+  bookTitleEn?: string | null;
+  bookAuthor?: string | null;
+  bookAuthorEn?: string | null;
   userId: string | null;
   userDisplayName: string | null;
   isFirstTurn: boolean;
@@ -75,6 +78,12 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
     if (latinWords === 0 && arabicWords === 0) return fallback;
     return latinWords >= arabicWords ? 'ltr' : 'rtl';
   };
+  const hasEnBookTitle = language === 'en' && Boolean(question.bookTitleEn?.trim());
+  const displayBookTitle =
+    (hasEnBookTitle ? question.bookTitleEn!.trim() : question.bookTitle) || question.bookId || undefined;
+  const hasEnBookAuthor = language === 'en' && Boolean(question.bookAuthorEn?.trim());
+  const displayBookAuthor =
+    (hasEnBookAuthor ? question.bookAuthorEn!.trim() : question.bookAuthor) || undefined;
   const questionDir = detectTextDir(question.question, effectiveDir);
   const questionLang = questionDir === 'ltr' ? 'en' : 'ug';
   const answerFallback: 'ltr' | 'rtl' = question.language === 'en' ? 'ltr' : question.language === 'ug' ? 'rtl' : effectiveDir;
@@ -165,7 +174,7 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
                       ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400 border border-violet-100 dark:border-violet-900/40'
                       : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-100 dark:border-amber-900/40'
                   }`}
-                  title={!question.isGlobal ? (question.bookTitle || question.bookId || undefined) : undefined}
+                  title={!question.isGlobal ? displayBookTitle : undefined}
                 >
                   {question.isGlobal ? (
                     <Globe size={11} className="shrink-0" />
@@ -174,11 +183,14 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
                   )}
                   {question.isGlobal ? (
                     <span>{t('admin.questions.scopeGlobal')}</span>
-                  ) : question.bookTitle || question.bookId ? (
+                  ) : displayBookTitle ? (
                     <>
                       <span className="shrink-0">{t('admin.questions.scopeBook')}:</span>
-                      <span className="truncate max-w-[200px] sm:max-w-xs font-semibold uyghur-text">
-                        {question.bookTitle || question.bookId}
+                      <span
+                        dir={hasEnBookTitle ? 'ltr' : 'rtl'}
+                        className={`truncate max-w-[200px] sm:max-w-xs font-semibold ${hasEnBookTitle ? '' : 'uyghur-text'}`}
+                      >
+                        {displayBookTitle}
                       </span>
                     </>
                   ) : (
@@ -467,7 +479,8 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
           question={question.question}
           answer={question.answer}
           bookId={question.bookId || undefined}
-          bookTitle={question.bookTitle || undefined}
+          bookTitle={displayBookTitle}
+          bookAuthor={displayBookAuthor}
           onClose={() => setShowShare(false)}
         />
       )}

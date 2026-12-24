@@ -116,6 +116,16 @@ async def seed_system_configs(session: AsyncSession):
             "description": "Gemini model used by summary_job to generate deep book-level Uyghur summaries (falls back to rag_gemini_chat_model if unset).",
         },
         {
+            "key": "summary_editor_enabled",
+            "value": "true",
+            "description": "When true, runs a second-pass literary copy-edit (natural modern Uyghur) and faithful English translation after summary draft generation.",
+        },
+        {
+            "key": "summary_editor_model",
+            "value": "gemini-4-carbon",
+            "description": "Most capable Gemini model used for Pass 2 book summary Uyghur copy-editing and English translation (runs via Gemini Batch API when summary_batch_enabled=true).",
+        },
+        {
             "key": "summary_max_chars",
             "value": "3000000",
             "description": "Maximum characters of concatenated book page text sent to the summary LLM before 40%/20%/40% sampling kicks in.",

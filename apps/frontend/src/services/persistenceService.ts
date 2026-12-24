@@ -5,12 +5,18 @@ import { authFetch } from './authService';
 const API_BASE = '/api';
 
 export const PersistenceService = {
-  async getBookSummary(bookId: string): Promise<{ summary: string; generatedAt: string | null } | null> {
+  async getBookSummary(bookId: string): Promise<{ summary: string; summaryEn: string | null; generatedAt: string | null } | null> {
     try {
       const response = await authFetch(`${API_BASE}/books/${bookId}/summary`);
       if (!response.ok) return null;
       const data = await response.json();
-      return data.summary ? { summary: data.summary, generatedAt: data.generated_at || null } : null;
+      return data.summary
+        ? {
+            summary: data.summary,
+            summaryEn: data.summary_en || null,
+            generatedAt: data.generated_at || null,
+          }
+        : null;
     } catch {
       return null;
     }

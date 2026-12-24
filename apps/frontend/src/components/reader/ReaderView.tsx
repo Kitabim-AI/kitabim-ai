@@ -24,6 +24,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
 import { BookmarksDrawer } from './BookmarksDrawer';
 import { ChatInterface } from '../chat/ChatInterface';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
 import { GlassPanel } from '../ui/GlassPanel';
 import { BookCoverPage } from './BookCoverPage';
@@ -63,6 +64,19 @@ export const ReaderView: React.FC = () => {
   if (!selectedBook) return null;
 
   const { t, language } = useI18n();
+  const displayBookTitle = getBookDisplayTitle(selectedBook, language);
+  const rawDisplayBookAuthor = getBookDisplayAuthor(selectedBook, language).trim();
+  const displayBookAuthor =
+    rawDisplayBookAuthor && rawDisplayBookAuthor !== 'Unknown Author'
+      ? rawDisplayBookAuthor
+      : '';
+  const hasEnglishBookTitle =
+    language === 'en' &&
+    Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim());
+  const hasEnglishBookAuthor =
+    language === 'en' &&
+    Boolean(displayBookAuthor) &&
+    Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim());
   const isEditor = useIsEditor();
   const { isAuthenticated, user } = useAuth();
   const { bookmarks, create: createBookmark, rename: renameBookmark, remove: removeBookmark } = useBookmarks(selectedBook.id);
@@ -547,18 +561,20 @@ export const ReaderView: React.FC = () => {
               </div>
               <div className="min-w-0 flex flex-col justify-center">
                 <h2
-                  className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate"
+                  dir={hasEnglishBookTitle ? 'ltr' : 'rtl'}
+                  className={`font-bold text-[#1a1a1a] dark:text-slate-100 truncate ${hasEnglishBookTitle ? '' : 'uyghur-text'}`}
                   style={{ fontSize: '18px' }}
                 >
-                  {selectedBook.title}
+                  {displayBookTitle}
                   {selectedBook.volume ? ` (${t('book.volume', { volume: selectedBook.volume })})` : ''}
                 </h2>
-                {selectedBook.author && (
+                {displayBookAuthor && (
                   <p
-                    className="text-[#64748b] dark:text-slate-400 mt-0.5 truncate hidden sm:block"
+                    dir={hasEnglishBookAuthor ? 'ltr' : 'rtl'}
+                    className={`text-[#64748b] dark:text-slate-400 mt-0.5 truncate hidden sm:block ${hasEnglishBookAuthor ? '' : 'uyghur-text'}`}
                     style={{ fontSize: '14px' }}
                   >
-                    {selectedBook.author}
+                    {displayBookAuthor}
                   </p>
                 )}
               </div>
@@ -719,8 +735,8 @@ export const ReaderView: React.FC = () => {
                 isChatCollapsed={isSidebarCollapsed}
                 editingPageNum={editingPageNum}
                 tempPageText={tempPageText}
-                bookTitle={selectedBook.title}
-                bookAuthor={selectedBook.author}
+                bookTitle={displayBookTitle}
+                bookAuthor={displayBookAuthor || undefined}
                 coverUrl={selectedBookCoverUrl}
                 pendingQuoteHighlight={pendingQuoteHighlight}
                 onQuoteHighlightApplied={() => setPendingQuoteHighlight(null)}
@@ -753,7 +769,7 @@ export const ReaderView: React.FC = () => {
                 {editingPageNum === null && selectedBookCoverUrl && !fullDocCoverFailed && (
                   <BookCoverPage
                     coverUrl={selectedBookCoverUrl}
-                    bookTitle={selectedBook.title}
+                    bookTitle={displayBookTitle}
                     priority={(currentPage || 1) === 1}
                     onImageError={() => setFullDocCoverFailed(true)}
                   />
@@ -777,8 +793,8 @@ export const ReaderView: React.FC = () => {
                         contentFontFamily={readerContentFontFamily}
                         contentFontClassName={readerContentFontClassName}
                         bookId={selectedBook.id}
-                        bookTitle={selectedBook.title}
-                        bookAuthor={selectedBook.author}
+                        bookTitle={displayBookTitle}
+                        bookAuthor={displayBookAuthor || undefined}
                         highlightQuote={currentPage === page.pageNumber ? (pendingQuoteHighlight ?? undefined) : undefined}
                         onHighlightApplied={() => setPendingQuoteHighlight(null)}
                         onSetActive={() => setCurrentPage(page.pageNumber)}
@@ -827,13 +843,21 @@ export const ReaderView: React.FC = () => {
                     <BookOpen size={20} />
                   </div>
                   <div className="min-w-0 flex flex-col justify-center">
-                    <h2 className="font-bold text-[#1a1a1a] dark:text-slate-100 truncate" style={{ fontSize: '18px' }}>
-                      {selectedBook.title}
+                    <h2
+                      dir={hasEnglishBookTitle ? 'ltr' : 'rtl'}
+                      className={`font-bold text-[#1a1a1a] dark:text-slate-100 truncate ${hasEnglishBookTitle ? '' : 'uyghur-text'}`}
+                      style={{ fontSize: '18px' }}
+                    >
+                      {displayBookTitle}
                       {selectedBook.volume ? ` (${t('book.volume', { volume: selectedBook.volume })})` : ''}
                     </h2>
-                    {selectedBook.author && (
-                      <p className="text-[#64748b] dark:text-slate-400 mt-0.5 truncate hidden sm:block" style={{ fontSize: '14px' }}>
-                        {selectedBook.author}
+                    {displayBookAuthor && (
+                      <p
+                        dir={hasEnglishBookAuthor ? 'ltr' : 'rtl'}
+                        className={`text-[#64748b] dark:text-slate-400 mt-0.5 truncate hidden sm:block ${hasEnglishBookAuthor ? '' : 'uyghur-text'}`}
+                        style={{ fontSize: '14px' }}
+                      >
+                        {displayBookAuthor}
                       </p>
                     )}
                   </div>
@@ -886,8 +910,8 @@ export const ReaderView: React.FC = () => {
                   <ChatInterface
                     type="book"
                     bookId={selectedBook.id}
-                    bookTitle={selectedBook.title ?? undefined}
-                    bookAuthor={selectedBook.author ?? undefined}
+                    bookTitle={displayBookTitle || undefined}
+                    bookAuthor={displayBookAuthor || undefined}
                     chatMessages={chat.chatMessages}
                     chatInput={chat.chatInput}
                     setChatInput={chat.setChatInput}

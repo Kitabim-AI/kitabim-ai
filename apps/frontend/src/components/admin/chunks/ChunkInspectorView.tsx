@@ -26,6 +26,7 @@ import { REPROCESS_STEP } from '../../../constants/milestones';
 import { useAppContext } from '../../../context/AppContext';
 import { useI18n } from '../../../i18n/I18nContext';
 import { PersistenceService } from '../../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../../utils/bookLocalization';
 
 const FOOTNOTE_LINE_RE = /^(?:[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳¹²³⁴⁵⁶⁷⁸⁹]\s+|\[\d{1,3}\]:\s+)/;
 const ISOLATED_PAGE_NUM_RE = /^[\(\[\-–—\s]*[0-9\u0660-\u0669\u06F0-\u06F9]{1,4}[\)\]\-–—\s]*$/;
@@ -502,14 +503,34 @@ export const ChunkInspectorView: React.FC = () => {
           </button>
 
           <div className="min-w-0 flex flex-wrap items-center gap-2">
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-              {selectedBook.title}
-            </h1>
-            {selectedBook.author && (
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                — {selectedBook.author}
-              </span>
-            )}
+            {(() => {
+              const displayTitle = getBookDisplayTitle(selectedBook, language);
+              const displayAuthor = getBookDisplayAuthor(selectedBook, language).trim();
+              const hasEnTitle =
+                language === 'en' &&
+                Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim());
+              const hasEnAuthor =
+                language === 'en' &&
+                Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim());
+              return (
+                <>
+                  <h1
+                    dir={hasEnTitle ? 'ltr' : 'rtl'}
+                    className={`text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate ${hasEnTitle ? '' : 'uyghur-text'}`}
+                  >
+                    {displayTitle}
+                  </h1>
+                  {displayAuthor && displayAuthor !== 'Unknown Author' && (
+                    <span
+                      dir={hasEnAuthor ? 'ltr' : 'rtl'}
+                      className={`text-xs text-slate-500 dark:text-slate-400 ${hasEnAuthor ? '' : 'uyghur-text'}`}
+                    >
+                      — {displayAuthor}
+                    </span>
+                  )}
+                </>
+              );
+            })()}
             <button
               type="button"
               onClick={() => handleCopy('book-id', selectedBook.id)}

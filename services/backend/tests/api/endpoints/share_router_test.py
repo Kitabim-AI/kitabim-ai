@@ -206,3 +206,169 @@ async def test_share_page_redirects_when_page_missing():
         )
 
     assert result.status_code == 302
+
+
+@pytest.mark.asyncio
+async def test_share_book_redirects_non_scraper_default_and_en():
+    setup_paths()
+    from api.endpoints.share_router import share_book
+
+    default_res = await share_book(
+        book_id="b1",
+        request=make_request("Mozilla/5.0"),
+        lang=None,
+        session=MagicMock(),
+    )
+    assert default_res.status_code == 302
+    assert default_res.headers["location"] == f"{settings.frontend_base_url}/books/b1"
+
+    en_res = await share_book(
+        book_id="b1",
+        request=make_request("Mozilla/5.0"),
+        lang="en",
+        session=MagicMock(),
+    )
+    assert en_res.status_code == 302
+    assert en_res.headers["location"] == f"{settings.frontend_base_url}/en/books/b1"
+
+
+@pytest.mark.asyncio
+async def test_share_book_scraper_uses_english_metadata_when_lang_en():
+    setup_paths()
+    from api.endpoints.share_router import share_book
+
+    async def fake_get(*args, **kwargs):
+        return SimpleNamespace(
+            status="ready",
+            visibility="public",
+            title="ھاۋارەڭ كۆڭلەك",
+            author="تۇرسۇن لېتىپ",
+            title_en="The Blue Dress",
+            author_en="Tursun Letip",
+        )
+
+    mock_books_repo = MagicMock()
+    mock_books_repo.get = fake_get
+
+    with patch(
+        "api.endpoints.share_router.BooksRepository", return_value=mock_books_repo
+    ):
+        en_res = await share_book(
+            book_id="b1",
+            request=make_request("facebookexternalhit/1.1"),
+            lang="en",
+            session=MagicMock(),
+        )
+        ug_res = await share_book(
+            book_id="b1",
+            request=make_request("facebookexternalhit/1.1"),
+            lang=None,
+            session=MagicMock(),
+        )
+
+    en_body = en_res.body.decode()
+    assert 'lang="en" dir="ltr"' in en_body
+    assert 'property="og:title" content="The Blue Dress"' in en_body
+    assert (
+        'property="og:description" content="The Blue Dress — Tursun Letip"' in en_body
+    )
+    assert 'property="og:site_name" content="Kitabim.AI"' in en_body
+    assert "/api/share/book/b1?lang=en" in en_body
+
+    ug_body = ug_res.body.decode()
+    assert 'lang="ug" dir="rtl"' in ug_body
+    assert 'property="og:title" content="ھاۋارەڭ كۆڭلەك"' in ug_body
+    assert (
+        'property="og:description" content="ھاۋارەڭ كۆڭلەك — تۇرسۇن لېتىپ"' in ug_body
+    )
+    assert 'property="og:site_name" content="كىتابىم"' in ug_body
+
+
+@pytest.mark.asyncio
+async def test_share_book_scraper_en_falls_back_to_uyghur_when_missing():
+    setup_paths()
+    from api.endpoints.share_router import share_book
+
+    async def fake_get(*args, **kwargs):
+        return SimpleNamespace(
+            status="ready",
+            visibility="public",
+            title="ھاۋارەڭ كۆڭلەك",
+            author="تۇرسۇن لېتىپ",
+            title_en=None,
+            author_en="  ",
+        )
+
+    mock_books_repo = MagicMock()
+    mock_books_repo.get = fake_get
+
+    with patch(
+        "api.endpoints.share_router.BooksRepository", return_value=mock_books_repo
+    ):
+        en_res = await share_book(
+            book_id="b1",
+            request=make_request("facebookexternalhit/1.1"),
+            lang="en",
+            session=MagicMock(),
+        )
+
+    en_body = en_res.body.decode()
+    assert 'property="og:title" content="ھاۋارەڭ كۆڭلەك"' in en_body
+    assert (
+        'property="og:description" content="ھاۋارەڭ كۆڭلەك — تۇرسۇن لېتىپ"' in en_body
+    )
+
+
+@pytest.mark.asyncio
+async def test_share_page_en_redirect_and_scraper_og():
+    setup_paths()
+    from api.endpoints.share_router import share_page
+
+    redirect_res = await share_page(
+        book_id="b1",
+        page_number=5,
+        request=make_request("Mozilla/5.0"),
+        quote=None,
+        lang="en",
+        session=MagicMock(),
+    )
+    assert redirect_res.status_code == 302
+    assert (
+        redirect_res.headers["location"]
+        == f"{settings.frontend_base_url}/en/books/b1/5"
+    )
+
+    async def fake_get(*args, **kwargs):
+        return SimpleNamespace(
+            status="ready",
+            visibility="public",
+            title="ھاۋارەڭ كۆڭلەك",
+            title_en="The Blue Dress",
+        )
+
+    async def fake_find_one(*args, **kwargs):
+        return make_page("Some page content.")
+
+    mock_books_repo = MagicMock()
+    mock_books_repo.get = fake_get
+    mock_pages_repo = MagicMock()
+    mock_pages_repo.find_one = fake_find_one
+
+    with patch(
+        "api.endpoints.share_router.BooksRepository", return_value=mock_books_repo
+    ), patch(
+        "api.endpoints.share_router.PagesRepository", return_value=mock_pages_repo
+    ):
+        og_res = await share_page(
+            book_id="b1",
+            page_number=5,
+            request=make_request("facebookexternalhit/1.1"),
+            quote=None,
+            lang="en",
+            session=MagicMock(),
+        )
+
+    body = og_res.body.decode()
+    assert 'lang="en" dir="ltr"' in body
+    assert 'property="og:title" content="The Blue Dress — Page 5"' in body
+    assert 'property="og:site_name" content="Kitabim.AI"' in body

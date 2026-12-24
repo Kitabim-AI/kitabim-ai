@@ -117,6 +117,7 @@ beforeEach(() => {
   vi.spyOn(PersistenceService, 'getTopCategories').mockResolvedValue(['تارىخ', 'رومان']);
   vi.spyOn(PersistenceService, 'getBookSummary').mockResolvedValue({
     summary: '1. بايان: قىسقىچە مەزمۇنى',
+    summaryEn: null,
     generatedAt: new Date().toISOString(),
   });
   vi.spyOn(PersistenceService, 'getBookGraph').mockResolvedValue({ nodes: [], links: [] });
@@ -597,7 +598,7 @@ test('Continue Reading preview modal renders full book page count and metadata e
   const dialog = container.querySelector('dialog.book-preview-dialog')!;
   await waitFor(() => {
     expect(dialog.textContent).toContain('يۈسۈپ ئىلياس');
-    expect(dialog.textContent).toContain('تارىخىي رومان');
+    expect(dialog.textContent).toContain('Historical Novel');
     expect(dialog.textContent).toContain('book.pagesCount');
   });
   expect(getBookByIdSpy).not.toHaveBeenCalled();
@@ -662,7 +663,7 @@ test('BookPreviewModal hydrates via getBookById and hides 0 pages when opened fr
 
   await waitFor(() => {
     expect(dialog.textContent).toContain('يۈسۈپ ئىلياس');
-    expect(dialog.textContent).toContain('تارىخىي رومان');
+    expect(dialog.textContent).toContain('Historical Novel');
     expect(dialog.textContent).toContain('book.pagesCount');
   });
 });
@@ -751,7 +752,7 @@ test('hero spotlight places category tags inline with author and appends summary
       (el) => el.textContent === 'Author 1'
     );
     const categoryPill = Array.from(heroSection.querySelectorAll('button')).find(
-      (btn) => btn.textContent === 'تارىخ'
+      (btn) => btn.textContent === 'History'
     );
     expect(authorSpan).toBeDefined();
     expect(categoryPill).toBeDefined();
@@ -760,6 +761,12 @@ test('hero spotlight places category tags inline with author and appends summary
     fireEvent.click(categoryPill!);
     expect(setSelectedCategory).toHaveBeenCalledWith('تارىخ');
     expect(setActiveTab).toHaveBeenCalledWith('all-books');
+
+    // Clicking the synopsis text itself also opens the summary modal
+    fireEvent.click(synopsisPara!.querySelector('span')!);
+    await waitFor(() => {
+      expect(screen.getByText('قىسقىچە مەزمۇنى')).toBeInTheDocument();
+    });
   } finally {
     if (origClientWidth) {
       Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);

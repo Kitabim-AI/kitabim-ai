@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { authFetch } from '../../services/authService';
+import { PersistenceService } from '../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ActionMenu } from './ActionMenu';
 import { TagEditor } from './TagEditor';
 
@@ -140,6 +142,7 @@ const isBookReadable = (book: any): boolean => {
 
 export const AdminView: React.FC = () => {
   const [spellCheckEnabled, setSpellCheckEnabled] = React.useState(true);
+  const [knownCategories, setKnownCategories] = React.useState<string[]>([]);
   const {
     books,
     totalBooks,
@@ -258,8 +261,39 @@ export const AdminView: React.FC = () => {
     };
     fetchConfigs();
 
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    // Fetch existing categories across all books for tag autocomplete
+    let cancelled = false;
+    if (typeof PersistenceService.getTopCategories === 'function') {
+      PersistenceService.getTopCategories(200, 'count')
+        .then(cats => {
+          if (!cancelled && Array.isArray(cats)) {
+            setKnownCategories(cats);
+          }
+        })
+        .catch(() => { /* fallback to categories visible in loaded books */ });
+    }
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   }, []);
+
+  // Merge API categories (frequency-ordered) with any categories already on loaded books
+  const allCategorySuggestions = React.useMemo(() => {
+    const seen = new Set<string>();
+    const merged: string[] = [];
+    const add = (cat: string) => {
+      const cleaned = cat.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        merged.push(cleaned);
+      }
+    };
+    knownCategories.forEach(add);
+    books.forEach(b => (b.categories || []).forEach(add));
+    return merged;
+  }, [knownCategories, books]);
 
   const handleEditRow = (book: any) => {
     setEditingId(book.id);
@@ -305,6 +339,19 @@ export const AdminView: React.FC = () => {
     });
 
     if (success) {
+      if (currentCategories.length > 0) {
+        setKnownCategories(prev => {
+          const seen = new Set(prev);
+          const next = [...prev];
+          for (const cat of currentCategories) {
+            if (!seen.has(cat)) {
+              seen.add(cat);
+              next.push(cat);
+            }
+          }
+          return next;
+        });
+      }
       setEditingId(null);
       setEditData(null);
     }
@@ -427,7 +474,7 @@ export const AdminView: React.FC = () => {
                               disabled={!isBookReadable(book) || isEditing}
                             >
                               <span className={`font-black text-[14px] md:text-[16px] lg:text-[18px] transition-colors block ${isBookReadable(book) && !isEditing ? 'text-[#1a1a1a] dark:text-slate-100 group-hover/title:text-[#0369a1] dark:group-hover/title:text-[#38bdf8]' : 'text-slate-400'}`}>
-                                <bdi dir="auto">{book.title}</bdi>
+                                <bdi dir="auto">{getBookDisplayTitle(book, language)}</bdi>
                                 {book.volume !== null && (
                                   <span className="lg:hidden text-[#0369a1] dark:text-[#38bdf8] ms-2">
                                     {' '}{t('book.volume', { volume: book.volume })}
@@ -487,7 +534,7 @@ export const AdminView: React.FC = () => {
                           />
                         ) : (
                           <div className="p-1 md:p-2 text-[14px] md:text-[16px] font-normal text-[#1a1a1a] dark:text-slate-100">
-                            {book.author ? <bdi dir="auto">{book.author}</bdi> : <User size={12} className="text-slate-200 dark:text-slate-700 md:w-[14px] md:h-[14px]" />}
+                            {getBookDisplayAuthor(book, language) ? <bdi dir="auto">{getBookDisplayAuthor(book, language)}</bdi> : <User size={12} className="text-slate-200 dark:text-slate-700 md:w-[14px] md:h-[14px]" />}
                           </div>
                         )}
                       </td>
@@ -506,6 +553,7 @@ export const AdminView: React.FC = () => {
                           onRemoveItem={(idx) => setEditData(prev => prev ? { ...prev, categories: prev.categories.filter((_, i) => i !== idx) } : null)}
                           onClose={handleCancelEdit}
                           existingItems={book.categories || []}
+                          suggestedCategories={allCategorySuggestions}
                           placeholder={t('admin.categories.add')}
                           hideActions={true}
                         />

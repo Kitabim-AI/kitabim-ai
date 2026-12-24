@@ -85,8 +85,13 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return items;
-    return items.filter((item) => (item.bookTitle || '').toLowerCase().includes(q));
-  }, [items, query]);
+    return items.filter((item) => {
+      const matched = booksById.get(item.bookId);
+      const ug = (item.bookTitle || matched?.title || '').toLowerCase();
+      const en = (item.bookTitleEn || matched?.titleEn || '').toLowerCase();
+      return ug.includes(q) || en.includes(q);
+    });
+  }, [items, query, booksById]);
 
   if (!isAuthenticated) {
     return <GuestAuthWall />;
@@ -181,7 +186,16 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
         <div className="w-full grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-9 justify-items-center">
           {filteredItems.map((item) => {
             const matchedBook = booksById.get(item.bookId);
-            const rawAuthor = matchedBook?.author || item.bookAuthor || '';
+            const titleEn = (matchedBook?.titleEn || item.bookTitleEn || '').trim();
+            const authorEn = (matchedBook?.authorEn || item.bookAuthorEn || '').trim();
+            const showingEnglishTitle = language === 'en' && Boolean(titleEn);
+            const displayTitle = showingEnglishTitle
+              ? titleEn
+              : item.bookTitle || matchedBook?.title || '';
+            const showingEnglishAuthor = language === 'en' && Boolean(authorEn);
+            const rawAuthor = showingEnglishAuthor
+              ? authorEn
+              : matchedBook?.author || item.bookAuthor || '';
             const displayAuthor =
               rawAuthor && rawAuthor.trim() && rawAuthor.trim() !== 'Unknown Author'
                 ? rawAuthor.trim()
@@ -209,7 +223,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
                     {showCoverImg ? (
                       <img
                         src={item.bookCoverUrl!}
-                        alt={item.bookTitle || ''}
+                        alt={displayTitle}
                         className="absolute inset-0 w-full h-full object-cover"
                         loading="lazy"
                         onError={() =>
@@ -239,16 +253,17 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                   {/* Book Title */}
                   <h3
-                    className="text-right font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] uyghur-text"
-                    title={item.bookTitle || ''}
+                    dir={showingEnglishTitle ? 'ltr' : 'rtl'}
+                    className={`text-start font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] ${showingEnglishTitle ? '' : 'uyghur-text'}`}
+                    title={displayTitle}
                   >
-                    {item.bookTitle}
+                    {displayTitle}
                   </h3>
                 </div>
 
                 {/* Footer Metadata */}
                 <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-                  <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] uyghur-text">
+                  <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] ${showingEnglishAuthor ? '' : 'uyghur-text'}`}>
                     {displayAuthor}
                   </div>
                   <div className="flex items-center gap-1.5 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">

@@ -124,11 +124,18 @@ export const ReviewPanel: React.FC<ReviewPanelProps> = ({
               </span>
             )}
           </div>
-          {correction.bookTitle && (
-            <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-bold uyghur-text leading-tight w-full break-words lg:truncate">
-              {correction.bookTitle}
-            </span>
-          )}
+          {correction.bookTitle && (() => {
+            const hasEnTitle = language === 'en' && Boolean(correction.bookTitleEn?.trim());
+            const displayBookTitle = hasEnTitle ? correction.bookTitleEn!.trim() : correction.bookTitle;
+            return (
+              <span
+                dir={hasEnTitle ? 'ltr' : 'rtl'}
+                className={`block text-[10px] text-slate-400 dark:text-slate-500 font-bold leading-tight w-full break-words lg:truncate ${hasEnTitle ? '' : 'uyghur-text'}`}
+              >
+                {displayBookTitle}
+              </span>
+            );
+          })()}
         </div>
 
         {/* Action Content wrapper for mobile alignment */}

@@ -2,6 +2,8 @@ import { Book } from '@shared/types';
 import { Check, ClipboardPaste, Copy, X } from 'lucide-react';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { withLocalePrefix } from '../../i18n/localePath';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { buildSafeTweetText, DEFAULT_SHARE_HASHTAGS } from '../../utils/shareText';
 import { FacebookIcon, XIcon } from './ShareIcons';
 
@@ -77,14 +79,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
     }
   };
 
-  const shareUrl = `${window.location.origin}/api/share/book/${book.id}`;
-  const deepLink = `${window.location.origin}/books/${book.id}`;
+  const isEnglish = language === 'en';
+  const uiTextClass = isEnglish ? '' : 'uyghur-text';
+  const shareUrl = `${window.location.origin}/api/share/book/${book.id}${isEnglish ? '?lang=en' : ''}`;
+  const deepLink = `${window.location.origin}${withLocalePrefix(`/books/${book.id}`, language)}`;
 
-  const displayAuthor = book.author?.trim();
+  const displayTitle = getBookDisplayTitle(book, language);
+  const hasEnglishTitle =
+    isEnglish && Boolean((book.titleEn ?? (book as any).title_en ?? '').trim());
+  const rawDisplayAuthor = getBookDisplayAuthor(book, language).trim();
+  const displayAuthor =
+    rawDisplayAuthor && rawDisplayAuthor !== 'Unknown Author' ? rawDisplayAuthor : '';
+  const hasEnglishAuthor =
+    isEnglish &&
+    Boolean(displayAuthor) &&
+    Boolean((book.authorEn ?? (book as any).author_en ?? '').trim());
   const titleWithVolume =
     book.volume != null
-      ? `${book.title} (${t('book.volume', { volume: book.volume })})`
-      : book.title;
+      ? `${displayTitle} (${t('book.volume', { volume: book.volume })})`
+      : displayTitle;
 
   const fullTextToShare = [
     `📖 ${titleWithVolume}${displayAuthor ? ` - ${displayAuthor}` : ''}`,
@@ -133,7 +146,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
             <div className="p-2 bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl">
               <XIcon />
             </div>
-            <span id={titleId} className="font-normal text-[#1a1a1a] dark:text-slate-100 uyghur-text">{t('share.shareBook')}</span>
+            <span id={titleId} className={`font-normal text-[#1a1a1a] dark:text-slate-100 ${uiTextClass}`}>{t('share.shareBook')}</span>
           </div>
           <button
             type="button"
@@ -156,7 +169,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
               {book.coverUrl ? (
                 <img
                   src={book.coverUrl}
-                  alt={book.title}
+                  alt={displayTitle}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -164,13 +177,29 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
               )}
             </div>
             {/* OG text preview */}
-            <div className="p-3 text-left bg-[#f0f2f5] dark:bg-slate-900/50">
-              <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase tracking-wide">kitabim.ai</p>
-              <p className="text-sm font-semibold text-[#1c1e21] dark:text-slate-200 leading-snug mt-0.5 line-clamp-1">
-                {titleWithVolume}
+            <div className="p-3 text-start bg-[#f0f2f5] dark:bg-slate-900/50">
+              <p dir="ltr" className="text-[10px] text-slate-400 dark:text-slate-500 uppercase tracking-wide text-left">kitabim.ai</p>
+              <p
+                dir={hasEnglishTitle ? 'ltr' : 'rtl'}
+                lang={hasEnglishTitle ? 'en' : 'ug'}
+                className={`text-sm font-semibold text-[#1c1e21] dark:text-slate-200 leading-snug mt-0.5 line-clamp-1 ${hasEnglishTitle ? 'text-left' : 'text-right uyghur-text'}`}
+              >
+                <bdi dir={hasEnglishTitle ? 'ltr' : 'rtl'}>{displayTitle}</bdi>
+                {book.volume != null && (
+                  <>
+                    {' '}
+                    <bdi dir={isEnglish ? 'ltr' : 'rtl'}>({t('book.volume', { volume: book.volume })})</bdi>
+                  </>
+                )}
               </p>
               {displayAuthor && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">{displayAuthor}</p>
+                <p
+                  dir={hasEnglishAuthor ? 'ltr' : 'rtl'}
+                  lang={hasEnglishAuthor ? 'en' : 'ug'}
+                  className={`text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1 ${hasEnglishAuthor ? 'text-left' : 'text-right uyghur-text'}`}
+                >
+                  {displayAuthor}
+                </p>
               )}
             </div>
           </div>
@@ -180,21 +209,21 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
         {fbClicked && (
           <div className="mx-5 mb-3 flex items-center gap-2 px-4 py-2.5 bg-[#1877F2]/8 dark:bg-[#1877F2]/10 border border-[#1877F2]/20 rounded-2xl">
             <ClipboardPaste size={15} className="text-[#1877F2] shrink-0" strokeWidth={2} />
-            <p className="text-xs text-[#1877F2] font-normal uyghur-text leading-relaxed text-start">
+            <p className={`text-xs text-[#1877F2] font-normal leading-relaxed text-start ${uiTextClass}`}>
               {t('share.pasteHint')}
             </p>
           </div>
         )}
 
         {/* Actions */}
-        <div className="grid grid-cols-3 gap-2 p-5 pt-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2 p-5 pt-0">
           <button
             type="button"
             onClick={handleCopy}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#1a1a1a] dark:text-slate-200 rounded-2xl text-xs font-normal transition-all active:scale-95"
+            className="flex-auto flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#1a1a1a] dark:text-slate-200 rounded-2xl text-xs font-normal whitespace-nowrap transition-all active:scale-95"
           >
-            {copied ? <Check size={15} className="text-emerald-500" strokeWidth={2.5} /> : <Copy size={15} strokeWidth={2.5} />}
-            <span className="uyghur-text">
+            {copied ? <Check size={15} className="text-emerald-500 shrink-0" strokeWidth={2.5} /> : <Copy size={15} className="shrink-0" strokeWidth={2.5} />}
+            <span className={uiTextClass}>
               {copied ? t('share.linkCopied') : t('share.copyLink')}
             </span>
           </button>
@@ -202,20 +231,20 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
           <button
             type="button"
             onClick={handleTwitter}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-black hover:bg-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-2xl text-xs font-normal transition-all active:scale-95 shadow-md"
+            className="flex-auto flex items-center justify-center gap-1.5 px-3 py-2.5 bg-black hover:bg-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-2xl text-xs font-normal whitespace-nowrap transition-all active:scale-95 shadow-md"
           >
             <XIcon />
-            <span className="uyghur-text whitespace-nowrap">{t('share.postToX')}</span>
+            <span className={uiTextClass}>{t('share.postToX')}</span>
           </button>
 
           <button
             type="button"
             onClick={handleFacebook}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#1877F2] hover:bg-[#166fe5] text-white rounded-2xl text-xs font-normal transition-all active:scale-95 shadow-md shadow-[#1877F2]/30 dark:shadow-[#1877F2]/10"
+            className="flex-auto flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#1877F2] hover:bg-[#166fe5] text-white rounded-2xl text-xs font-normal whitespace-nowrap transition-all active:scale-95 shadow-md shadow-[#1877F2]/30 dark:shadow-[#1877F2]/10"
           >
             {fbClicked
-              ? <><Check size={15} strokeWidth={2.5} /><span className="uyghur-text whitespace-nowrap">{t('share.textCopied')}</span></>
-              : <><FacebookIcon /><span className="uyghur-text whitespace-nowrap">{t('share.postToFacebook')}</span></>
+              ? <><Check size={15} className="shrink-0" strokeWidth={2.5} /><span className={uiTextClass}>{t('share.textCopied')}</span></>
+              : <><FacebookIcon /><span className={uiTextClass}>{t('share.postToFacebook')}</span></>
             }
           </button>
         </div>

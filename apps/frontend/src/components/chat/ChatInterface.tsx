@@ -720,8 +720,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                 conversations.map((conv) => {
                   const isActive = conversationId === conv.id;
                   const isReaderChat = !conv.isGlobal || Boolean(conv.bookId);
-                  const displayTitle = conv.bookTitle
-                    ? t('chat.bookAboutTitle', { title: conv.bookTitle })
+                  const convBookTitle =
+                    language === 'en' && conv.bookTitleEn?.trim()
+                      ? conv.bookTitleEn.trim()
+                      : conv.bookTitle;
+                  const displayTitle = convBookTitle
+                    ? t('chat.bookAboutTitle', { title: convBookTitle })
                     : (conv.title || t('chat.conversationFallback'));
 
                   return (

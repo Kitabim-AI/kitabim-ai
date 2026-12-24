@@ -22,6 +22,7 @@ import { getCategoryLabel } from '../../constants/categories';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { PersistenceService } from '../../services/persistenceService';
+import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { getBookPalette, LibraryBookCover } from './LibraryBookCover';
 import { LibraryShelfCarousel } from './LibraryShelfCarousel';
 
@@ -52,12 +53,16 @@ interface HeroSynopsisWithLinkProps {
   synopsis: string;
   moreLabel: string;
   onOpenSummary: () => void;
+  isEnglish?: boolean;
+  isUiEnglish?: boolean;
 }
 
 const HeroSynopsisWithLink: React.FC<HeroSynopsisWithLinkProps> = ({
   synopsis,
   moreLabel,
   onOpenSummary,
+  isEnglish = false,
+  isUiEnglish = false,
 }) => {
   const paraRef = useRef<HTMLParagraphElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
@@ -180,13 +185,19 @@ const HeroSynopsisWithLink: React.FC<HeroSynopsisWithLinkProps> = ({
   return (
     <p
       ref={paraRef}
-      className="text-xs sm:text-base text-slate-200/90 max-w-2xl leading-relaxed uyghur-text"
+      dir={isEnglish ? 'ltr' : 'rtl'}
+      lang={isEnglish ? 'en' : 'ug'}
+      onClick={onOpenSummary}
+      className={`text-xs sm:text-base text-slate-200/90 hover:text-white max-w-2xl leading-relaxed cursor-pointer transition-colors ${isEnglish ? '' : 'uyghur-text'}`}
     >
       {synopsis.trim() && <span ref={textRef}>{displayText}</span>}
       <button
         type="button"
-        onClick={onOpenSummary}
-        className="inline p-0 m-0 bg-transparent border-0 text-[length:inherit] leading-[inherit] font-semibold text-amber-300 hover:text-amber-200 underline decoration-amber-300/70 hover:decoration-amber-200 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 rounded-sm cursor-pointer transition-colors whitespace-nowrap uyghur-text"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenSummary();
+        }}
+        className={`inline p-0 m-0 bg-transparent border-0 text-[length:inherit] leading-[inherit] font-semibold text-amber-300 hover:text-amber-200 underline decoration-amber-300/70 hover:decoration-amber-200 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 rounded-sm cursor-pointer transition-colors whitespace-nowrap ${isUiEnglish ? '' : 'uyghur-text'}`}
       >
         {moreLabel}
       </button>
@@ -492,14 +503,14 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
     total: number,
     options?: { showAddedBadge?: boolean; showReadTime?: boolean }
   ) => {
+    const displayTitle = getBookDisplayTitle(book, language);
     const titleWithVolume =
       book.volume !== null && book.volume !== undefined
-        ? `${book.title} (${t('book.volume', { volume: book.volume })})`
-        : book.title;
+        ? `${displayTitle} (${t('book.volume', { volume: book.volume })})`
+        : displayTitle;
+    const rawDisplayAuthor = getBookDisplayAuthor(book, language).trim();
     const displayAuthor =
-      book.author && book.author.trim() && book.author.trim() !== 'Unknown Author'
-        ? book.author.trim()
-        : '';
+      rawDisplayAuthor && rawDisplayAuthor !== 'Unknown Author' ? rawDisplayAuthor : '';
     const isSaved = bookmarkedIds.has(book.id);
     const estHours = Math.max(1, Math.round(((book.totalPages || 60) / 65) * 2) / 2);
 
@@ -575,7 +586,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
           </LibraryBookCover>
 
           <h3
-            className="font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] leading-snug uyghur-text"
+            className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] leading-snug ${language === 'en' && book.titleEn ? '' : 'uyghur-text'}`}
             title={titleWithVolume}
           >
             {titleWithVolume}
@@ -583,7 +594,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-          <div className="text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] uyghur-text">
+          <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] ${language === 'en' && book.authorEn ? '' : 'uyghur-text'}`}>
             {displayAuthor}
           </div>
           <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
@@ -593,7 +604,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                 {formatCompactCount(book.readCount)}
               </span>
             )}
-            <span className="uyghur-text">
+            <span className={language === 'en' ? '' : 'uyghur-text'}>
               {t('book.pagesCount', { count: book.totalPages || 0 })}
             </span>
           </div>
@@ -948,26 +959,30 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                         )}
 
                         {/* Title */}
-                        <h1 className="text-lg sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 uyghur-text">
-                          {heroBook.volume !== null && heroBook.volume !== undefined
-                            ? `${heroBook.title} (${t('book.volume', { volume: heroBook.volume })})`
-                            : heroBook.title}
+                        <h1 className={`text-lg sm:text-3xl lg:text-[42px] font-bold text-white leading-snug lg:leading-tight line-clamp-2 ${language === 'en' && heroBook.titleEn ? '' : 'uyghur-text'}`}>
+                          {(() => {
+                            const ht = getBookDisplayTitle(heroBook, language);
+                            return heroBook.volume !== null && heroBook.volume !== undefined
+                              ? `${ht} (${t('book.volume', { volume: heroBook.volume })})`
+                              : ht;
+                          })()}
                         </h1>
 
                         {/* Author, Reading Stats & Category Pills on the same line (wraps cleanly on mobile) */}
-                        <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1.5 text-xs sm:text-sm text-slate-200/90 uyghur-text">
-                          {heroBook.author &&
-                            heroBook.author.trim() &&
-                            heroBook.author !== 'Unknown Author' && (
+                        <div className={`flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1.5 text-xs sm:text-sm text-slate-200/90 ${language === 'en' ? '' : 'uyghur-text'}`}>
+                          {(() => {
+                            const ha = getBookDisplayAuthor(heroBook, language).trim();
+                            return ha && ha !== 'Unknown Author' ? (
                               <>
                                 <span className="font-semibold text-amber-300">
-                                  {heroBook.author}
+                                  {ha}
                                 </span>
                                 <span className="text-white/35" aria-hidden="true">
                                   •
                                 </span>
                               </>
-                            )}
+                            ) : null;
+                          })()}
                           <span>
                             {t('book.pagesCount', { count: heroBook.totalPages || 0 })}
                           </span>
@@ -988,9 +1003,9 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                               key={cat}
                               type="button"
                               onClick={() => onSelectCategory(cat)}
-                              className="px-2 sm:px-2.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white/95 text-[11px] sm:text-xs font-medium cursor-pointer transition-colors max-w-full truncate uyghur-text"
+                              className={`px-2 sm:px-2.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-white/95 text-[11px] sm:text-xs font-medium cursor-pointer transition-colors max-w-full truncate ${language === 'en' ? '' : 'uyghur-text'}`}
                             >
-                              {cat}
+                              {getCategoryLabel(cat, language)}
                             </button>
                           ))}
                         </div>
@@ -998,17 +1013,27 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     </div>
 
                     {/* Editorial AI Overview Synopsis (3 lines) with inline Book Summary link */}
-                    {(Boolean(featuredItem.synopsis) || heroBook.hasSummary !== false) && (
-                      <HeroSynopsisWithLink
-                        synopsis={featuredItem.synopsis || ''}
-                        moreLabel={
-                          featuredItem.synopsis?.trim()
-                            ? t('library.showcase.moreInfo')
-                            : t('library.showcase.modalSummaryTab')
-                        }
-                        onOpenSummary={() => onOpenPreview(heroBook)}
-                      />
-                    )}
+                    {(() => {
+                      const useEnglishSynopsis =
+                        language === 'en' && Boolean(featuredItem.synopsisEn?.trim());
+                      const displaySynopsis = useEnglishSynopsis
+                        ? featuredItem.synopsisEn!.trim()
+                        : featuredItem.synopsis || '';
+                      if (!displaySynopsis && heroBook.hasSummary === false) return null;
+                      return (
+                        <HeroSynopsisWithLink
+                          synopsis={displaySynopsis}
+                          isEnglish={useEnglishSynopsis}
+                          isUiEnglish={language === 'en'}
+                          moreLabel={
+                            displaySynopsis.trim()
+                              ? t('library.showcase.moreInfo')
+                              : t('library.showcase.modalSummaryTab')
+                          }
+                          onOpenSummary={() => onOpenPreview(heroBook)}
+                        />
+                      );
+                    })()}
 
                     {/* Sample Reader Question Chip */}
                     {featuredItem.sampleQuestion && (
@@ -1165,7 +1190,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                         key={item.book.id}
                         type="button"
                         aria-current={active ? 'true' : 'false'}
-                        aria-label={item.book.title}
+                        aria-label={getBookDisplayTitle(item.book, language)}
                         onClick={() => goToHeroDot(idx)}
                         className="h-6 px-1 flex items-center cursor-pointer"
                       >
@@ -1201,10 +1226,16 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
             const matchedBook = booksLookup.get(prog.bookId);
             const totalPages = matchedBook?.totalPages || prog.bookTotalPages || 0;
             const bookVolume = matchedBook?.volume ?? prog.bookVolume ?? null;
+            const titleEn = (matchedBook?.titleEn || prog.bookTitleEn || '').trim();
+            const authorEn = (matchedBook?.authorEn || prog.bookAuthorEn || '').trim();
+            const showingEnglishTitle = language === 'en' && Boolean(titleEn);
+            const baseTitle = showingEnglishTitle
+              ? titleEn
+              : prog.bookTitle || matchedBook?.title || '';
             const titleWithVolume =
-              bookVolume !== null && bookVolume !== undefined && prog.bookTitle
-                ? `${prog.bookTitle} (${t('book.volume', { volume: bookVolume })})`
-                : prog.bookTitle || matchedBook?.title || '';
+              bookVolume !== null && bookVolume !== undefined && baseTitle
+                ? `${baseTitle} (${t('book.volume', { volume: bookVolume })})`
+                : baseTitle;
             const pct =
               totalPages > 0
                 ? Math.min(100, Math.max(2, Math.round((prog.pageNumber / totalPages) * 100)))
@@ -1212,7 +1243,9 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
             const syntheticBook: Book = matchedBook || ({
               id: prog.bookId,
               title: prog.bookTitle || '',
+              titleEn: titleEn || null,
               author: prog.bookAuthor || '',
+              authorEn: authorEn || null,
               volume: bookVolume,
               coverUrl: prog.bookCoverUrl,
               categories: prog.bookCategories || [],
@@ -1248,7 +1281,10 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     </div>
                   </LibraryBookCover>
 
-                  <h3 className="font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug uyghur-text">
+                  <h3
+                    dir={showingEnglishTitle ? 'ltr' : 'rtl'}
+                    className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug text-start ${showingEnglishTitle ? '' : 'uyghur-text'}`}
+                  >
                     {titleWithVolume}
                   </h3>
                 </div>
@@ -1303,7 +1339,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
               key={book.id}
               role="group"
               aria-roledescription="slide"
-              aria-label={`#${idx + 1}: ${book.title}`}
+              aria-label={`#${idx + 1}: ${getBookDisplayTitle(book, language)}`}
               onClick={() => onOpenPreview(book)}
               className="group shrink-0 flex items-end pt-2 cursor-pointer"
               style={{ scrollSnapAlign: 'start' }}
@@ -1324,10 +1360,13 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     </span>
                   </div>
                 </LibraryBookCover>
-                <h3 className="font-bold text-xs sm:text-sm text-[#1a1a1a] dark:text-slate-100 line-clamp-1 px-0.5 uyghur-text">
-                  {book.volume !== null && book.volume !== undefined
-                    ? `${book.title} (${t('book.volume', { volume: book.volume })})`
-                    : book.title}
+                <h3 className={`font-bold text-xs sm:text-sm text-[#1a1a1a] dark:text-slate-100 line-clamp-1 px-0.5 ${language === 'en' && book.titleEn ? '' : 'uyghur-text'}`}>
+                  {(() => {
+                    const bt = getBookDisplayTitle(book, language);
+                    return book.volume !== null && book.volume !== undefined
+                      ? `${bt} (${t('book.volume', { volume: book.volume })})`
+                      : bt;
+                  })()}
                 </h3>
               </div>
             </article>
@@ -1394,7 +1433,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                           e.stopPropagation();
                           onOpenBook(item.book);
                         }}
-                        aria-label={`${t('library.showcase.readNow')}: ${item.book.title}`}
+                        aria-label={`${t('library.showcase.readNow')}: ${getBookDisplayTitle(item.book, language)}`}
                         className="flex-1 h-7 sm:h-8 rounded-lg bg-white text-slate-950 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 cursor-pointer hover:bg-sky-100 transition-colors"
                       >
                         <BookOpen size={12} strokeWidth={2.4} className="shrink-0" />
@@ -1431,8 +1470,8 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     </div>
                   </LibraryBookCover>
 
-                  <h3 className="font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-1 uyghur-text">
-                    {item.book.title}
+                  <h3 className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-1 ${language === 'en' && item.book.titleEn ? '' : 'uyghur-text'}`}>
+                    {getBookDisplayTitle(item.book, language)}
                   </h3>
                 </div>
 
@@ -1486,12 +1525,29 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
               'z-10 -translate-y-1 scale-105',
               'rotate-6 translate-y-2',
             ];
+            const firstBook = col.previewBooks[0];
+            const colDisplayTitle =
+              language === 'en' && firstBook
+                ? col.kind === 'author'
+                  ? (firstBook.authorEn ?? (firstBook as any).author_en ?? '').trim() || col.title
+                  : (firstBook.titleEn ?? (firstBook as any).title_en ?? '').trim() || col.title
+                : col.title;
+            const colDisplaySubtitle =
+              language === 'en' && col.subtitle
+                ? col.kind === 'author'
+                  ? col.subtitle
+                      .split('•')
+                      .map((part) => getCategoryLabel(part.trim(), language))
+                      .join(' • ')
+                  : (firstBook?.authorEn ?? (firstBook as any)?.author_en ?? '').trim() || col.subtitle
+                : col.subtitle;
+
             return (
               <article
                 key={col.id}
                 role="group"
                 aria-roledescription="slide"
-                aria-label={col.title}
+                aria-label={colDisplayTitle}
                 onClick={() => onSelectCollection(col)}
                 className="group shrink-0 w-[260px] sm:w-[320px] lg:w-[348px] rounded-3xl p-4 sm:p-5 text-white relative overflow-hidden cursor-pointer transition-transform hover:-translate-y-1.5 shadow-xl border border-white/15 flex flex-col justify-between gap-4"
                 style={{
@@ -1524,17 +1580,17 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                 {/* Full-Width Text & Link at Bottom */}
                 <div className="space-y-1.5">
                   <h3
-                    className="font-bold text-base sm:text-xl leading-snug line-clamp-1 uyghur-text"
-                    title={col.title}
+                    className={`font-bold text-base sm:text-xl leading-snug line-clamp-1 ${language === 'en' ? '' : 'uyghur-text'}`}
+                    title={colDisplayTitle}
                   >
-                    {col.title}
+                    {colDisplayTitle}
                   </h3>
-                  {col.subtitle && (
-                    <p className="text-xs text-slate-200/85 truncate uyghur-text">
-                      {col.subtitle}
+                  {colDisplaySubtitle && (
+                    <p className={`text-xs text-slate-200/85 truncate ${language === 'en' ? '' : 'uyghur-text'}`}>
+                      {colDisplaySubtitle}
                     </p>
                   )}
-                  <div className="pt-2 mt-1 border-t border-white/15 flex items-center justify-between text-xs font-bold text-amber-300 uyghur-text">
+                  <div className={`pt-2 mt-1 border-t border-white/15 flex items-center justify-between text-xs font-bold text-amber-300 ${language === 'en' ? '' : 'uyghur-text'}`}>
                     <span>{t('library.showcase.exploreCollection')}</span>
                     <ForwardArrow size={14} />
                   </div>
