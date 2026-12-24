@@ -19,6 +19,8 @@ import { getCategoryLabel } from '../../constants/categories';
 import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
+import { inputToUey, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { BookCard } from './BookCard';
 import { BookmarksTab } from './BookmarksTab';
@@ -53,7 +55,7 @@ export const LibraryView: React.FC = () => {
   const { t, language } = useI18n();
   const { addNotification } = useNotification();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
-  const dir = language === 'en' ? 'ltr' : 'rtl';
+  const dir = isLtrLanguage(language) ? 'ltr' : 'rtl';
   const BackArrow = language === 'en' ? ArrowLeft : ArrowRight;
 
   const [readingCount, setReadingCount] = useState<number | null>(null);
@@ -108,23 +110,27 @@ export const LibraryView: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAllBooksActive, setSearchQuery]);
 
-  // Sync local search box with context searchQuery
+  // Sync local search box with context searchQuery (avoid overwriting ULY input on round-trip)
   useEffect(() => {
-    setLocalFilterInput(searchQuery || '');
+    const expectedApi = isConvertedUyghurScript(language) ? inputToUey(localFilterInput.trim(), language) : localFilterInput.trim();
+    if ((searchQuery || '') !== expectedApi) {
+      setLocalFilterInput(searchQuery || '');
+    }
   }, [searchQuery]);
 
   // Debounce library text filter into context searchQuery
   useEffect(() => {
     if (!setSearchQuery) return;
     const trimmed = localFilterInput.trim();
-    if (trimmed === (searchQuery || '')) return;
+    const apiQuery = isConvertedUyghurScript(language) ? inputToUey(trimmed, language) : trimmed;
+    if (apiQuery === (searchQuery || '')) return;
     const timer = window.setTimeout(() => {
-      if (trimmed.length === 0 || trimmed.length >= 3) {
-        setSearchQuery(trimmed);
+      if (apiQuery.length === 0 || apiQuery.length >= 3) {
+        setSearchQuery(apiQuery);
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [localFilterInput, searchQuery, setSearchQuery]);
+  }, [localFilterInput, searchQuery, setSearchQuery, language]);
 
   // Load user's existing bookmarks so cards & modal reflect saved state
   useEffect(() => {

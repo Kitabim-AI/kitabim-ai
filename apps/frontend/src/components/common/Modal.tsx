@@ -1,6 +1,7 @@
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import React, { useEffect } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
 
 interface ModalProps {
   isOpen: boolean;
@@ -26,7 +27,7 @@ export const Modal: React.FC<ModalProps> = ({
   isLoading = false,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
 
   useEffect(() => {
     if (isOpen) {
@@ -38,7 +39,7 @@ export const Modal: React.FC<ModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-6" dir={effectiveDir} lang={language}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-6" dir={effectiveDir} lang={toHtmlLang(language)}>
       <div
         className="absolute inset-0 bg-slate-900/40 backdrop-blur-md animate-fade-in"
         onClick={() => (type === 'alert' || type === 'success') && onClose()}

@@ -3,6 +3,8 @@ import { BookOpen, Clock, HardDrive, Loader2, Share2, Sparkles, Wand2, X } from 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
@@ -114,7 +116,9 @@ const renderSummary = (text: string): React.ReactNode =>
 
 export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isLtr = isLtrLanguage(language);
+  const isUly = isConvertedUyghurScript(language);
+  const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const [showSummary, setShowSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [summaryText, setSummaryText] = useState<string | null>(null);
@@ -123,7 +127,8 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
 
   const showingEnglishSummary = language === 'en' && Boolean(summaryEnText);
-  const displayedSummary = showingEnglishSummary ? summaryEnText : summaryText;
+  const rawSummary = showingEnglishSummary ? summaryEnText : summaryText;
+  const displayedSummary = isUly && rawSummary ? convertUyghurForDisplay(rawSummary, language, { sentenceCase: true }) : rawSummary;
 
   const displayTitle = getBookDisplayTitle(book, language);
   const titleWithVolume = book.volume !== null && book.volume !== undefined
@@ -194,8 +199,8 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
 
           {/* Book Title */}
           <h3
-            dir={language === 'en' && book.titleEn ? 'ltr' : 'rtl'}
-            className={`${language === 'en' && book.titleEn ? 'text-left' : 'text-start uyghur-text'} font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem]`}
+            dir={isUly || (language === 'en' && book.titleEn) ? 'ltr' : 'rtl'}
+            className={`${isUly || (language === 'en' && book.titleEn) ? 'text-left' : 'text-start uyghur-text'} font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem]`}
             title={titleWithVolume}
           >
             {titleWithVolume}
@@ -205,7 +210,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
         {/* Book Footer Metadata */}
         <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10" dir={effectiveDir}>
           {/* Author */}
-          <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] ${language === 'en' && book.authorEn ? '' : 'uyghur-text'}`}>
+          <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] ${isUly || (language === 'en' && book.authorEn) ? '' : 'uyghur-text'}`}>
             {displayAuthor && displayAuthor !== 'Unknown Author' ? displayAuthor : ''}
           </div>
 
@@ -287,9 +292,9 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
                 <div className="w-full max-w-4xl mx-auto">
                   <div className="bg-white dark:bg-slate-900/60 p-6 rounded-[24px] shadow-xl border border-[#0369a1]/10 dark:border-[#38bdf8]/10 relative">
                     <div
-                      className={`text-[#1e293b] dark:text-slate-200 ${showingEnglishSummary ? 'leading-[1.75]' : 'leading-[2] uyghur-text'} text-base sm:text-lg relative z-10`}
-                      dir={showingEnglishSummary ? 'ltr' : 'rtl'}
-                      lang={showingEnglishSummary ? 'en' : 'ug'}
+                      className={`text-[#1e293b] dark:text-slate-200 ${showingEnglishSummary || isUly ? 'leading-[1.75] text-left' : 'leading-[2] uyghur-text'} text-base sm:text-lg relative z-10`}
+                      dir={showingEnglishSummary || isUly ? 'ltr' : 'rtl'}
+                      lang={showingEnglishSummary ? 'en' : toHtmlLang(language)}
                     >
                       {renderSummary(displayedSummary)}
                     </div>

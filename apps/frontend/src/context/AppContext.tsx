@@ -144,7 +144,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } else {
       base = `/${v}`;
     }
-    const activeLang = getLocaleFromPath(window.location.pathname) === 'en' ? 'en' : 'ug';
+    const activeLang = getLocaleFromPath(window.location.pathname) ?? 'ug';
     return withLocalePrefix(base, activeLang);
   };
 
@@ -250,7 +250,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setViewInternal('reader');
         if (initialPageNumber) setCurrentPage(initialPageNumber);
         if (initialQuote) setPendingQuoteHighlight(initialQuote);
-        const activeLang = getLocaleFromPath(window.location.pathname) === 'en' ? 'en' : 'ug';
+        const activeLang = getLocaleFromPath(window.location.pathname) ?? 'ug';
         window.history.replaceState({}, '', withLocalePrefix('/', activeLang));
       }
     });

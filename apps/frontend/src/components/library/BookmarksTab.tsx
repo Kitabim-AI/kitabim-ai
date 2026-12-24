@@ -14,6 +14,12 @@ import {
 import { Bookmark } from '@shared/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
+import {
+  convertUyghurForDisplay,
+  formatShortPageBadge,
+  isConvertedUyghurScript,
+} from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { GuestAuthWall } from '../reader/GuestAuthWall';
 
@@ -39,7 +45,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   onCountChange,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const { isAuthenticated } = useAuth();
 
   const [books, setBooks] = useState<BookWithBookmarks[]>([]);
@@ -339,7 +345,13 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   >
                     <img
                       src={coverSrc}
-                      alt={language === 'en' && book.bookTitleEn ? book.bookTitleEn : book.bookTitle}
+                      alt={
+                        language === 'en' && book.bookTitleEn
+                          ? book.bookTitleEn
+                          : isConvertedUyghurScript(language)
+                            ? convertUyghurForDisplay(book.bookTitle || '', language, { titleCase: true })
+                            : book.bookTitle
+                      }
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
@@ -375,13 +387,19 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
 
                   {/* Book Title */}
                   {(() => {
+                    const isUly = isConvertedUyghurScript(language);
                     const showingEnglish = language === 'en' && Boolean(book.bookTitleEn);
-                    const displayTitle = showingEnglish ? book.bookTitleEn! : book.bookTitle;
+                    const isLtrTitle = showingEnglish || isUly;
+                    const displayTitle = showingEnglish
+                      ? book.bookTitleEn!
+                      : isUly
+                        ? convertUyghurForDisplay(book.bookTitle || '', language, { titleCase: true })
+                        : book.bookTitle;
                     return (
                       <h3
-                        dir={showingEnglish ? 'ltr' : 'rtl'}
+                        dir={isLtrTitle ? 'ltr' : 'rtl'}
                         onClick={() => onOpenBook(book.bookId, book.pageNumber)}
-                        className={`font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 ${showingEnglish ? '' : 'uyghur-text'} line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full`}
+                        className={`font-bold text-sm sm:text-base text-slate-800 dark:text-slate-100 ${isLtrTitle ? '' : 'uyghur-text'} line-clamp-2 mt-2.5 cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors text-center sm:text-start w-full`}
                         title={displayTitle}
                       >
                         {displayTitle || t('common.untitled')}
@@ -426,8 +444,8 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             {/* Page Badge */}
-                            <span className="px-2 py-0.5 text-[11px] font-bold rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] shrink-0 uyghur-text">
-                              {bm.pageNumber}-بەت
+                            <span className={`px-2 py-0.5 text-[11px] font-bold rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] shrink-0 ${isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}>
+                              {formatShortPageBadge(bm.pageNumber, language)}
                             </span>
 
                             {/* Title / Inline Rename Input */}
@@ -469,9 +487,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                                     bm.quoteText
                                   )
                                 }
-                                className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 truncate cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors uyghur-text flex-1"
+                                className={`text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 truncate cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors ${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}flex-1`}
                               >
-                                {bm.name}
+                                {isConvertedUyghurScript(language) ? convertUyghurForDisplay(bm.name || '', language, { sentenceCase: true }) : bm.name}
                               </span>
                             )}
                           </div>
@@ -509,14 +527,14 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                                 bm.quoteText
                               )
                             }
-                            className="mt-2.5 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border-r-2 border-[#0369a1] dark:border-[#38bdf8] flex items-start gap-2 cursor-pointer hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 transition-colors"
+                            className="mt-2.5 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border-s-2 border-[#0369a1] dark:border-[#38bdf8] flex items-start gap-2 cursor-pointer hover:bg-[#0369a1]/5 dark:hover:bg-[#38bdf8]/5 transition-colors"
                           >
                             <Quote
                               size={12}
                               className="text-[#0369a1] dark:text-[#38bdf8] shrink-0 mt-0.5 rotate-180"
                             />
-                            <p className="text-xs text-slate-600 dark:text-slate-300 font-serif italic line-clamp-2 leading-relaxed uyghur-text">
-                              "{bm.quoteText}"
+                            <p className={`text-xs text-slate-600 dark:text-slate-300 font-serif italic line-clamp-2 leading-relaxed ${isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}>
+                              "{isConvertedUyghurScript(language) ? convertUyghurForDisplay(bm.quoteText, language, { sentenceCase: true }) : bm.quoteText}"
                             </p>
                           </div>
                         )}

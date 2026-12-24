@@ -5,6 +5,8 @@
 import { AlertCircle, BookOpen, Globe, Loader, MessageSquare, RefreshCw, Search, Volume2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { authFetch } from '../../services/authService';
 import { formatAnswerCost } from '../../utils/costUtils';
 import { formatLocalizedDateTime } from '../../utils/dateUtils';
@@ -50,7 +52,7 @@ interface QuestionsPage {
 
 export function AdminQuestions() {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const [questions, setQuestions] = useState<RagQuestion[]>([]);
   const [total, setTotal] = useState(0);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -323,21 +325,31 @@ export function AdminQuestions() {
                           }}
                         >
                           <p
-                            className={`${q.language === 'en' ? '' : 'uyghur-text'} text-[#1a1a1a] dark:text-slate-100 font-semibold text-[13px] sm:text-[15px] md:text-[16px] lg:text-[17px] leading-relaxed line-clamp-3 break-words group-hover/title:text-[#0369a1] dark:group-hover/title:text-[#38bdf8] transition-colors`}
-                            lang={q.language === 'en' ? 'en' : 'ug'}
+                            className={`${q.language === 'en' || isConvertedUyghurScript(language) ? '' : 'uyghur-text'} text-[#1a1a1a] dark:text-slate-100 font-semibold text-[13px] sm:text-[15px] md:text-[16px] lg:text-[17px] leading-relaxed line-clamp-3 break-words group-hover/title:text-[#0369a1] dark:group-hover/title:text-[#38bdf8] transition-colors`}
+                            lang={isConvertedUyghurScript(language) ? toHtmlLang(language) : (q.language === 'en' ? 'en' : 'ug')}
+                            dir={isConvertedUyghurScript(language) || q.language === 'en' ? 'ltr' : 'rtl'}
                             title={t('admin.questions.viewDetails')}
                           >
-                            <bdi dir="auto">{q.question}</bdi>
+                            <bdi dir={isConvertedUyghurScript(language) ? 'ltr' : 'auto'}>
+                              {isConvertedUyghurScript(language) ? convertUyghurForDisplay(q.question, language, { sentenceCase: true }) : q.question}
+                            </bdi>
                           </p>
                           {(!q.isGlobal || q.bookTitle || q.bookId) && (q.bookTitle || q.bookId) && (() => {
+                            const isUly = isConvertedUyghurScript(language);
                             const hasEnBookTitle = language === 'en' && Boolean(q.bookTitleEn?.trim());
-                            const displayBookTitle = (hasEnBookTitle ? q.bookTitleEn!.trim() : q.bookTitle) || q.bookId || undefined;
+                            const isLtrBookTitle = isUly || hasEnBookTitle;
+                            const displayBookTitle =
+                              (hasEnBookTitle
+                                ? q.bookTitleEn!.trim()
+                                : isUly && q.bookTitle
+                                  ? convertUyghurForDisplay(q.bookTitle, language, { titleCase: true })
+                                  : q.bookTitle) || q.bookId || undefined;
                             return (
                               <div className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400/90 font-medium mt-0.5">
                                 <span className="opacity-60">—</span>
                                 <span
-                                  dir={hasEnBookTitle ? 'ltr' : 'rtl'}
-                                  className={`truncate ${hasEnBookTitle ? '' : 'uyghur-text'}`}
+                                  dir={isLtrBookTitle ? 'ltr' : 'rtl'}
+                                  className={`truncate ${isLtrBookTitle ? '' : 'uyghur-text'}`}
                                   title={displayBookTitle}
                                 >
                                   {displayBookTitle}

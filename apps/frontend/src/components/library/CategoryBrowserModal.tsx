@@ -3,6 +3,7 @@ import { ArrowDownWideNarrow, ArrowUpAZ, Check, LayoutGrid, Search, X } from 'lu
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getCategoryLabel } from '../../constants/categories';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 
 interface CategoryBrowserModalProps {
   isOpen: boolean;
@@ -20,7 +21,7 @@ export const CategoryBrowserModal: React.FC<CategoryBrowserModalProps> = ({
   onClose,
 }) => {
   const { t, language } = useI18n();
-  const dir = language === 'en' ? 'ltr' : 'rtl';
+  const dir = isLtrLanguage(language) ? 'ltr' : 'rtl';
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 

@@ -1,7 +1,9 @@
 import { CheckCircle2, RefreshCw, Search, XCircle } from 'lucide-react';
 import React from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 import { SpellingCheckResult } from '../../services/searchTabsService';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 
 interface SpellCheckResultProps {
   result: SpellingCheckResult | null;
@@ -11,7 +13,9 @@ interface SpellCheckResultProps {
 
 export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, isLoading, hasQuery }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isLtr = isLtrLanguage(language);
+  const isUly = isConvertedUyghurScript(language);
+  const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
 
   if (isLoading) {
     return (
@@ -31,6 +35,8 @@ export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, 
     );
   }
 
+  const displayWord = isUly ? convertUyghurForDisplay(result.word || '', language) : (result.word || '');
+
   return (
     <div className="w-full flex flex-col gap-4" dir={effectiveDir}>
       <div
@@ -45,8 +51,8 @@ export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, 
         ) : (
           <XCircle className="w-6 h-6 text-amber-600 dark:text-amber-400 flex-shrink-0" />
         )}
-        <p className="uyghur-text text-base text-[#1a1a1a] dark:text-slate-100">
-          {t(result.isKnown ? 'home.spellCheck.known' : 'home.spellCheck.unknown', { word: result.word || '' })}
+        <p className={`${isLtr ? '' : 'uyghur-text'} text-base text-[#1a1a1a] dark:text-slate-100`}>
+          {t(result.isKnown ? 'home.spellCheck.known' : 'home.spellCheck.unknown', { word: displayWord })}
         </p>
       </div>
 
@@ -58,7 +64,9 @@ export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, 
               key={s.id}
               className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl rounded-2xl border border-[#0369a1]/10 dark:border-slate-800 px-5 py-3 shadow-sm"
             >
-              <p className="uyghur-text text-base text-[#1a1a1a] dark:text-slate-100">{s.word}</p>
+              <p className={`${isLtr ? '' : 'uyghur-text'} text-base text-[#1a1a1a] dark:text-slate-100`}>
+                {isUly ? convertUyghurForDisplay(s.word, language) : s.word}
+              </p>
             </div>
           ))}
         </div>

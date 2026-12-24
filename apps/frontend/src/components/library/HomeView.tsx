@@ -2,6 +2,8 @@ import { Book as BookIcon, Bot, Keyboard, RefreshCw, Search, X, Delete } from 'l
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { inputToUey, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { getCollectionPageSize } from '../../services/authService';
 import { PersistenceService } from '../../services/persistenceService';
 import { ProverbDisplay } from '../common/ProverbDisplay';
@@ -63,6 +65,117 @@ const KEYBOARD_ROWS: KeyDef[][] = [
   ]
 ];
 
+interface ScriptKeyDef {
+  glyph: string;
+  shift: string;
+  uey: string;
+}
+
+const ULY_KEYBOARD_ROWS: ScriptKeyDef[][] = [
+  [
+    { glyph: 'ë', shift: 'Ë', uey: 'ې' },
+    { glyph: 'ö', shift: 'Ö', uey: 'ۆ' },
+    { glyph: 'ü', shift: 'Ü', uey: 'ۈ' },
+    { glyph: 'ch', shift: 'Ch', uey: 'چ' },
+    { glyph: 'sh', shift: 'Sh', uey: 'ش' },
+    { glyph: 'gh', shift: 'Gh', uey: 'غ' },
+    { glyph: 'ng', shift: 'Ng', uey: 'ڭ' },
+    { glyph: 'zh', shift: 'Zh', uey: 'ژ' },
+    { glyph: "'", shift: "'", uey: 'ئ' },
+  ],
+  [
+    { glyph: 'q', shift: 'Q', uey: 'ق' },
+    { glyph: 'w', shift: 'W', uey: 'ۋ' },
+    { glyph: 'e', shift: 'E', uey: 'ە' },
+    { glyph: 'r', shift: 'R', uey: 'ر' },
+    { glyph: 't', shift: 'T', uey: 'ت' },
+    { glyph: 'y', shift: 'Y', uey: 'ي' },
+    { glyph: 'u', shift: 'U', uey: 'ۇ' },
+    { glyph: 'i', shift: 'I', uey: 'ى' },
+    { glyph: 'o', shift: 'O', uey: 'و' },
+    { glyph: 'p', shift: 'P', uey: 'پ' },
+  ],
+  [
+    { glyph: 'a', shift: 'A', uey: 'ا' },
+    { glyph: 's', shift: 'S', uey: 'س' },
+    { glyph: 'd', shift: 'D', uey: 'د' },
+    { glyph: 'f', shift: 'F', uey: 'ف' },
+    { glyph: 'g', shift: 'G', uey: 'گ' },
+    { glyph: 'h', shift: 'H', uey: 'ھ' },
+    { glyph: 'j', shift: 'J', uey: 'ج' },
+    { glyph: 'k', shift: 'K', uey: 'ك' },
+    { glyph: 'l', shift: 'L', uey: 'ل' },
+    { glyph: ';', shift: ':', uey: '؛' },
+  ],
+  [
+    { glyph: 'z', shift: 'Z', uey: 'ز' },
+    { glyph: 'x', shift: 'X', uey: 'خ' },
+    { glyph: 'b', shift: 'B', uey: 'ب' },
+    { glyph: 'n', shift: 'N', uey: 'ن' },
+    { glyph: 'm', shift: 'M', uey: 'م' },
+    { glyph: ',', shift: ',', uey: '،' },
+    { glyph: '?', shift: '?', uey: '؟' },
+    { glyph: '-', shift: '-', uey: '-' },
+  ],
+];
+
+const CYR_KEYBOARD_ROWS: ScriptKeyDef[][] = [
+  // Highlighted Uyghur-specific Cyrillic letters + iotated я/ю + hard sign ъ
+  [
+    { glyph: 'ә', shift: 'Ә', uey: 'ە' },
+    { glyph: 'ғ', shift: 'Ғ', uey: 'غ' },
+    { glyph: 'җ', shift: 'Җ', uey: 'ج' },
+    { glyph: 'қ', shift: 'Қ', uey: 'ق' },
+    { glyph: 'ң', shift: 'Ң', uey: 'ڭ' },
+    { glyph: 'ө', shift: 'Ө', uey: 'ۆ' },
+    { glyph: 'ү', shift: 'Ү', uey: 'ۈ' },
+    { glyph: 'һ', shift: 'Һ', uey: 'ھ' },
+    { glyph: 'я', shift: 'Я', uey: 'يا' },
+    { glyph: 'ю', shift: 'Ю', uey: 'يۇ' },
+    { glyph: 'ъ', shift: 'Ъ', uey: 'ئ' },
+  ],
+  // Russian JCUKEN Row 1
+  [
+    { glyph: 'й', shift: 'Й', uey: 'ي' },
+    { glyph: 'ц', shift: 'Ц', uey: '' },
+    { glyph: 'у', shift: 'У', uey: 'ۇ' },
+    { glyph: 'к', shift: 'К', uey: 'ك' },
+    { glyph: 'е', shift: 'Е', uey: 'ې' },
+    { glyph: 'н', shift: 'Н', uey: 'ن' },
+    { glyph: 'г', shift: 'Г', uey: 'گ' },
+    { glyph: 'ш', shift: 'Ш', uey: 'ش' },
+    { glyph: 'щ', shift: 'Щ', uey: '' },
+    { glyph: 'з', shift: 'З', uey: 'ز' },
+    { glyph: 'х', shift: 'Х', uey: 'خ' },
+  ],
+  // Russian JCUKEN Row 2
+  [
+    { glyph: 'ф', shift: 'Ф', uey: 'ف' },
+    { glyph: 'ы', shift: 'Ы', uey: '' },
+    { glyph: 'в', shift: 'В', uey: 'ۋ' },
+    { glyph: 'а', shift: 'А', uey: 'ا' },
+    { glyph: 'п', shift: 'П', uey: 'پ' },
+    { glyph: 'р', shift: 'Р', uey: 'ر' },
+    { glyph: 'о', shift: 'О', uey: 'و' },
+    { glyph: 'л', shift: 'Л', uey: 'ل' },
+    { glyph: 'д', shift: 'Д', uey: 'د' },
+    { glyph: 'ж', shift: 'Ж', uey: 'ژ' },
+    { glyph: 'э', shift: 'Э', uey: '' },
+  ],
+  // Russian JCUKEN Row 3 (я/ю live in the top accent row)
+  [
+    { glyph: 'ч', shift: 'Ч', uey: 'چ' },
+    { glyph: 'с', shift: 'С', uey: 'س' },
+    { glyph: 'м', shift: 'М', uey: 'م' },
+    { glyph: 'и', shift: 'И', uey: 'ى' },
+    { glyph: 'т', shift: 'Т', uey: 'ت' },
+    { glyph: 'ь', shift: 'Ь', uey: '' },
+    { glyph: 'б', shift: 'Б', uey: 'ب' },
+    { glyph: ',', shift: ',', uey: '،' },
+    { glyph: '?', shift: '?', uey: '؟' },
+  ],
+];
+
 export const HomeView: React.FC = () => {
   const {
     sortedBooks: books,
@@ -88,7 +201,11 @@ export const HomeView: React.FC = () => {
   } = useAppContext();
 
   const { t, language, dir } = useI18n();
-  const isEn = language === 'en';
+  const isEn = isLtrLanguage(language);
+  const isUly = language === 'uly';
+  const isCyr = language === 'cyr';
+  const isConvertedScript = isConvertedUyghurScript(language);
+  const dualKeyboardRows = isCyr ? CYR_KEYBOARD_ROWS : ULY_KEYBOARD_ROWS;
   const isBookTab = activeTab === 'books';
   const isEnUg = activeTab === 'en-ug';
   const isDictionaryTab = isDictionarySubTab(activeTab);
@@ -284,12 +401,13 @@ export const HomeView: React.FC = () => {
         setHomeSearchText(trimmed);
       }
       if (isBookTab) {
-        if (trimmed === searchQuery) return;
-        setSearchQuery(trimmed);
+        const apiQuery = isConvertedScript ? inputToUey(trimmed, language) : trimmed;
+        if (apiQuery === searchQuery) return;
+        setSearchQuery(apiQuery);
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [localSearch, searchQuery, homeSearchText, setSearchQuery, setHomeSearchText, isBookTab]);
+  }, [localSearch, searchQuery, homeSearchText, setSearchQuery, setHomeSearchText, isBookTab, isConvertedScript, language]);
 
   // Sync local search when the persisted query is cleared or changed externally
   // (e.g. the clear button, a chat handoff, or navigating away and back to home).
@@ -325,7 +443,7 @@ export const HomeView: React.FC = () => {
       setHomeSearchText('');
       setView('global-chat');
     } else if (activeTab === 'books' && trimmed.length > 0) {
-      setSearchQuery(trimmed);
+      setSearchQuery(isConvertedScript ? inputToUey(trimmed, language) : trimmed);
     }
   };
 
@@ -397,8 +515,8 @@ export const HomeView: React.FC = () => {
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') handleSearchSubmit(); }}
-            dir={isEnUg ? 'ltr' : dir}
-            lang={isEnUg ? 'en' : language}
+            dir={isEnUg || isEn ? 'ltr' : dir}
+            lang={isEnUg ? 'en' : toHtmlLang(language)}
             data-latin={isEnUg ? 'true' : undefined}
           />
           <div className="pe-3 sm:pe-4 flex items-center gap-0.5 shrink-0">
@@ -432,7 +550,7 @@ export const HomeView: React.FC = () => {
           </div>
         </div>
 
-        {/* Keyboard Map Panel */}
+        {/* Keyboard Map Panel (UEY, Dual ULY/UEY, or Dual Cyrillic/UEY) */}
         {!isEnUg && showKeyboardMap && (
           <div
             ref={keyboardRef}
@@ -442,11 +560,19 @@ export const HomeView: React.FC = () => {
             {/* Keyboard Header */}
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-800" dir={dir}>
               <div className="flex flex-col gap-0.5">
-                <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200 uyghur-text">
-                  {t('home.keyboardMapTitle')}
+                <h4 className={`text-sm font-semibold text-slate-800 dark:text-slate-200 ${isConvertedScript ? '' : 'uyghur-text'}`}>
+                  {isCyr
+                    ? 'Кирилл / UEY кунупка тахтиси'
+                    : isUly
+                      ? 'ULY / UEY kunupka taxtisi'
+                      : t('home.keyboardMapTitle')}
                 </h4>
-                <p className="text-[11px] text-slate-400 dark:text-slate-500 uyghur-text">
-                  {t('home.keyboardMapSubtitle')}
+                <p className={`text-[11px] text-slate-400 dark:text-slate-500 ${isConvertedScript ? '' : 'uyghur-text'}`}>
+                  {isCyr
+                    ? 'Уйғурчә кирилл һәрплири билән тәң UEY мас һәрплири көрситилди. Бесип киргүзүң.'
+                    : isUly
+                      ? 'ULY herpliri bilen teng UEY mas herpliri körsitildi. Bësip kirgüzüng.'
+                      : t('home.keyboardMapSubtitle')}
                 </p>
               </div>
               <button
@@ -459,7 +585,150 @@ export const HomeView: React.FC = () => {
               </button>
             </div>
             
-            {/* Keys Layout */}
+            {isConvertedScript ? (
+              /* Dual ULY/UEY or Cyrillic/UEY Keys Layout */
+              <div
+                className="flex flex-col gap-2 items-center w-full"
+                data-testid={isCyr ? 'cyr-soft-keyboard' : 'uly-soft-keyboard'}
+              >
+                {/* Special Script Accent Row */}
+                <div className="flex gap-1.5 w-full justify-center">
+                  {dualKeyboardRows[0].map((key) => (
+                    <button
+                      key={key.glyph}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleKeyClick(isShiftPressed ? key.shift : key.glyph)}
+                      className="h-12 flex-1 max-w-[58px] min-w-[34px] bg-[#0369a1]/8 dark:bg-[#38bdf8]/12 hover:bg-[#0369a1]/15 dark:hover:bg-[#38bdf8]/20 border border-[#0369a1]/25 dark:border-[#38bdf8]/30 rounded-lg flex flex-col justify-between p-1.5 shadow-sm text-[#0369a1] dark:text-[#7dd3fc] transition-all active:scale-95 cursor-pointer select-none"
+                    >
+                      <span
+                        className="text-[11px] leading-none text-slate-500 dark:text-slate-400 self-end font-normal min-h-[11px]"
+                        style={{ fontFamily: 'var(--font-uyghur)' }}
+                        lang="ug"
+                        dir="rtl"
+                      >
+                        {key.uey}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold self-center leading-none">
+                        {isShiftPressed ? key.shift : key.glyph}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Row 1 */}
+                <div className="flex gap-1.5 w-full justify-center">
+                  {dualKeyboardRows[1].map((key) => (
+                    <button
+                      key={key.glyph}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleKeyClick(isShiftPressed ? key.shift : key.glyph)}
+                      className="h-12 flex-1 max-w-[54px] min-w-[34px] bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg flex flex-col justify-between p-1.5 shadow-sm text-slate-800 dark:text-slate-200 transition-all active:scale-95 cursor-pointer hover:border-slate-300 dark:hover:border-slate-600 select-none"
+                    >
+                      <span
+                        className="text-[11px] leading-none text-slate-400 dark:text-slate-500 self-end font-normal min-h-[11px]"
+                        style={{ fontFamily: 'var(--font-uyghur)' }}
+                        lang="ug"
+                        dir="rtl"
+                      >
+                        {key.uey}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold self-center leading-none">
+                        {isShiftPressed ? key.shift : key.glyph}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Row 2 */}
+                <div className="flex gap-1.5 w-full justify-center pl-4">
+                  {dualKeyboardRows[2].map((key) => (
+                    <button
+                      key={key.glyph}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleKeyClick(isShiftPressed ? key.shift : key.glyph)}
+                      className="h-12 flex-1 max-w-[54px] min-w-[34px] bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg flex flex-col justify-between p-1.5 shadow-sm text-slate-800 dark:text-slate-200 transition-all active:scale-95 cursor-pointer hover:border-slate-300 dark:hover:border-slate-600 select-none"
+                    >
+                      <span
+                        className="text-[11px] leading-none text-slate-400 dark:text-slate-500 self-end font-normal min-h-[11px]"
+                        style={{ fontFamily: 'var(--font-uyghur)' }}
+                        lang="ug"
+                        dir="rtl"
+                      >
+                        {key.uey}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold self-center leading-none">
+                        {isShiftPressed ? key.shift : key.glyph}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Row 3 */}
+                <div className="flex gap-1.5 w-full justify-center pl-8">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setIsShiftPressed(!isShiftPressed)}
+                    className={`h-12 px-3 border rounded-lg flex items-center justify-center font-semibold text-xs transition-all active:scale-95 cursor-pointer select-none ${
+                      isShiftPressed
+                        ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white border-[#0369a1] dark:border-[#38bdf8]'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    Shift
+                  </button>
+
+                  {dualKeyboardRows[3].map((key) => (
+                    <button
+                      key={key.glyph}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleKeyClick(isShiftPressed ? key.shift : key.glyph)}
+                      className="h-12 flex-1 max-w-[54px] min-w-[34px] bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg flex flex-col justify-between p-1.5 shadow-sm text-slate-800 dark:text-slate-200 transition-all active:scale-95 cursor-pointer hover:border-slate-300 dark:hover:border-slate-600 select-none"
+                    >
+                      <span
+                        className="text-[11px] leading-none text-slate-400 dark:text-slate-500 self-end font-normal min-h-[11px]"
+                        style={{ fontFamily: 'var(--font-uyghur)' }}
+                        lang="ug"
+                        dir="rtl"
+                      >
+                        {key.uey}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold self-center leading-none">
+                        {isShiftPressed ? key.shift : key.glyph}
+                      </span>
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleBackspaceClick}
+                    className="h-12 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-300 transition-all active:scale-95 cursor-pointer select-none"
+                    aria-label={t('home.backspaceKey')}
+                    title={t('home.backspaceKey')}
+                  >
+                    <Delete size={16} aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Space Bar */}
+                <div className="flex gap-1.5 w-full justify-center mt-0.5">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleKeyClick(' ')}
+                    className="h-12 w-48 sm:w-64 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center shadow-sm text-slate-800 dark:text-slate-200 text-xs font-semibold transition-all active:scale-95 cursor-pointer select-none hover:border-slate-300 dark:hover:border-slate-600"
+                  >
+                    {t('home.spaceKey')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+            /* UEY Keys Layout */
             <div className="flex flex-col gap-2 items-center w-full">
               {/* Row 1 */}
               <div className="flex gap-1.5 w-full justify-center">
@@ -545,6 +814,7 @@ export const HomeView: React.FC = () => {
                 </button>
               </div>
             </div>
+            )}
           </div>
         )}
 

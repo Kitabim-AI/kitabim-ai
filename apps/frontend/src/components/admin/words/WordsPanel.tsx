@@ -18,7 +18,8 @@ import { useNotification } from '../../../context/NotificationContext';
 import { useIsAdmin } from '../../../hooks/useAuth';
 import { useI18n } from '../../../i18n/I18nContext';
 import { authFetch } from '../../../services/authService';
-import { UYGHUR_ALPHABET, sortByUyghurAlphabet } from '../../../utils/uyghurAlphabet';
+import { UYGHUR_ALPHABET, getAlphabetLabel, sortByUyghurAlphabet } from '../../../utils/uyghurAlphabet';
+import { convertUyghurForDisplay, inputToUey, isConvertedUyghurScript } from '../../../utils/uyghurScript';
 
 interface WordsWord {
   id: number;
@@ -107,7 +108,7 @@ export const WordsPanel: React.FC = () => {
 
     setIsSearching(true);
     try {
-      const resp = await authFetch(`/api/spell-check/words/search?q=${encodeURIComponent(trimmed)}&limit=10`, {
+      const resp = await authFetch(`/api/spell-check/words/search?q=${encodeURIComponent(isConvertedUyghurScript(language) ? inputToUey(trimmed, language) : trimmed)}&limit=10`, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -268,13 +269,13 @@ export const WordsPanel: React.FC = () => {
             <button
               key={group}
               onClick={() => handleGroupSelect(group)}
-              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] uyghur-text transition-all border ${
+              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] ${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}transition-all border ${
                 activeGroup === group
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 border-[#0369a1] dark:border-[#38bdf8]'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/40 hover:text-[#0369a1] dark:hover:text-[#38bdf8]'
               }`}
             >
-              {group}
+              {getAlphabetLabel(group, language)}
             </button>
           ))}
         </div>
@@ -316,8 +317,8 @@ export const WordsPanel: React.FC = () => {
                         <div className={`p-1.5 md:p-2 rounded-lg ${entry.word === searchQuery.trim() ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'}`}>
                            <Check size={14} strokeWidth={3} className="w-3 h-3 md:w-3.5 md:h-3.5" />
                         </div>
-                        <span className={`uyghur-text text-sm sm:text-lg ${entry.word === searchQuery.trim() ? 'font-bold text-[#0369a1] dark:text-[#38bdf8]' : 'text-slate-700 dark:text-slate-200 font-normal'}`}>
-                           {entry.word}
+                        <span className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-sm sm:text-lg ${entry.word === searchQuery.trim() ? 'font-bold text-[#0369a1] dark:text-[#38bdf8]' : 'text-slate-700 dark:text-slate-200 font-normal'}`}>
+                           {isConvertedUyghurScript(language) ? convertUyghurForDisplay(entry.word, language) : entry.word}
                         </span>
                         {entry.word === searchQuery.trim() && (
                           <span className="text-[8px] md:text-[10px] font-bold text-[#0369a1]/60 dark:text-[#38bdf8]/60 uppercase tracking-widest bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-2 md:px-2.5 py-0.5 md:py-1 rounded-full border border-[#0369a1]/10 dark:border-[#38bdf8]/10">

@@ -21,6 +21,8 @@ import { useAppContext } from '../../context/AppContext';
 import { useAuth, useIsEditor } from '../../hooks/useAuth';
 import { useBookmarks } from '../../hooks/useBookmarks';
 import { useI18n } from '../../i18n/I18nContext';
+import { toHtmlLang } from '../../i18n/i18n';
+import { isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { BookmarksDrawer } from './BookmarksDrawer';
 import { ChatInterface } from '../chat/ChatInterface';
@@ -71,12 +73,14 @@ export const ReaderView: React.FC = () => {
       ? rawDisplayBookAuthor
       : '';
   const hasEnglishBookTitle =
-    language === 'en' &&
-    Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim());
+    isConvertedUyghurScript(language) ||
+    (language === 'en' &&
+      Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim()));
   const hasEnglishBookAuthor =
-    language === 'en' &&
-    Boolean(displayBookAuthor) &&
-    Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim());
+    (isConvertedUyghurScript(language) && Boolean(displayBookAuthor)) ||
+    (language === 'en' &&
+      Boolean(displayBookAuthor) &&
+      Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim()));
   const isEditor = useIsEditor();
   const { isAuthenticated, user } = useAuth();
   const { bookmarks, create: createBookmark, rename: renameBookmark, remove: removeBookmark } = useBookmarks(selectedBook.id);
@@ -538,7 +542,7 @@ export const ReaderView: React.FC = () => {
       <div className={isFullscreen
         ? 'fixed inset-0 z-50 flex flex-col bg-[#f0f4f8] dark:bg-slate-950 notranslate'
         : `h-[calc(100dvh-72px)] sm:h-[calc(100dvh-88px)] md:h-[calc(100dvh-120px)] xl:h-[calc(100dvh-96px)] flex flex-col xl:flex-row-reverse ${mobileTab === 'chat' ? 'gap-3' : 'gap-4'} xl:gap-6 py-0 md:py-4 notranslate`
-      } lang={language} translate="no">
+      } lang={toHtmlLang(language)} translate="no">
 
         {/* Main Content Area */}
         <div className={`flex-grow glass-panel flex-col overflow-hidden rounded-[32px] border border-[#0369a1]/10 dark:border-[#38bdf8]/10 shadow-2xl relative ${mobileTab === 'reader' ? 'flex' : 'hidden xl:flex'}`}>
@@ -709,7 +713,7 @@ export const ReaderView: React.FC = () => {
           </div>
 
           {/* Reading Canvas */}
-          <div ref={mainScrollRef} dir="rtl" style={{ overflowAnchor: 'none' }} className={`flex-grow overflow-y-auto custom-scrollbar paper-background ${isEditing ? 'p-3 sm:p-4' : 'p-4 sm:p-6'} flex flex-col`}>
+          <div ref={mainScrollRef} dir={isConvertedUyghurScript(language) ? 'ltr' : 'rtl'} style={{ overflowAnchor: 'none' }} className={`flex-grow overflow-y-auto custom-scrollbar paper-background ${isEditing ? 'p-3 sm:p-4' : 'p-4 sm:p-6'} flex flex-col`}>
             {isEditing ? (
               <div className="h-full relative w-full max-w-4xl mx-auto">
                 {isFetchingContent && <div className="absolute inset-0 bg-white/60 dark:bg-slate-900/60 backdrop-blur-sm z-20 flex items-center justify-center"><Loader2 className="w-8 h-8 text-[#0369a1] dark:text-[#38bdf8] animate-spin" /></div>}

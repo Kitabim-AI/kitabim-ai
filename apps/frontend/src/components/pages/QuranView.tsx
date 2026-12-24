@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
 import { authFetch } from '../../services/authService';
 
 interface QuranAyahEntry {
@@ -33,11 +34,13 @@ interface SurahEntry {
   surah_name_ug: string;
 }
 
-import { formatQuranAyahUg, normalizeArabicWithAyah } from '../../utils/quranUtils';
+import { formatQuranAyahForLanguage, normalizeArabicWithAyah } from '../../utils/quranUtils';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 
 export const QuranView: React.FC = () => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const isUly = isConvertedUyghurScript(language);
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const isRtl = effectiveDir === 'rtl';
   const [suggestions, setSuggestions] = useState<QuranAyahEntry[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -271,11 +274,16 @@ export const QuranView: React.FC = () => {
     fetchVerses(1);
   };
 
-  const filteredSurahs = surahs.filter(s =>
-    s.surah_name_ug.toLowerCase().includes(surahSearchQuery.toLowerCase()) ||
-    s.surah_name_en.toLowerCase().includes(surahSearchQuery.toLowerCase()) ||
-    s.surah.toString().includes(surahSearchQuery)
-  );
+  const filteredSurahs = surahs.filter(s => {
+    const q = surahSearchQuery.toLowerCase();
+    return (
+      s.surah_name_ug.toLowerCase().includes(q) ||
+      convertUyghurForDisplay(s.surah_name_ug, 'uly').toLowerCase().includes(q) ||
+      convertUyghurForDisplay(s.surah_name_ug, 'cyr').toLowerCase().includes(q) ||
+      s.surah_name_en.toLowerCase().includes(q) ||
+      s.surah.toString().includes(surahSearchQuery)
+    );
+  });
 
   const ayahOptions = Array.from({ length: verses.length }, (_, i) => i + 1);
   const filteredAyahs = ayahOptions.filter(num =>
@@ -581,11 +589,11 @@ export const QuranView: React.FC = () => {
 
                         {/* Uyghur Text */}
                         <div 
-                          className="uyghur-text text-base md:text-lg text-slate-700 dark:text-slate-200 leading-relaxed text-right mt-2"
-                          dir="rtl"
-                          lang="ug"
+                          className={`${isUly ? '' : 'uyghur-text '}text-base md:text-lg text-slate-700 dark:text-slate-200 leading-relaxed ${isUly ? 'text-left' : 'text-right'} mt-2`}
+                          dir={isUly ? 'ltr' : 'rtl'}
+                          lang={isUly ? toHtmlLang(language) : 'ug'}
                         >
-                          {formatQuranAyahUg(entry.text_ug)}
+                          {formatQuranAyahForLanguage(entry.text_ug, language)}
                         </div>
 
                         {/* English Text */}
@@ -599,10 +607,14 @@ export const QuranView: React.FC = () => {
 
                         {/* Verse Badge / Info */}
                         <div className="flex justify-between items-center mt-2 pt-3 border-t border-slate-50 dark:border-slate-800">
-                          <span className="text-[11px] md:text-xs text-[#0369a1] dark:text-[#38bdf8] font-semibold bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-3 py-1 rounded-full border border-[#0369a1]/20 dark:border-[#38bdf8]/20 shadow-sm whitespace-nowrap self-end uyghur-text">
+                          <span className={`text-[11px] md:text-xs text-[#0369a1] dark:text-[#38bdf8] font-semibold bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 px-3 py-1 rounded-full border border-[#0369a1]/20 dark:border-[#38bdf8]/20 shadow-sm whitespace-nowrap self-end ${isUly ? '' : 'uyghur-text'}`}>
                             {t('quran.badgeTemplate', { 
                               surah: entry.surah, 
-                              surahName: language === 'ug' ? entry.surah_name_ug : entry.surah_name_en, 
+                              surahName: language === 'ug'
+                                ? entry.surah_name_ug
+                                : isUly
+                                  ? convertUyghurForDisplay(entry.surah_name_ug, language, { titleCase: true })
+                                  : entry.surah_name_en, 
                               ayah: entry.ayah 
                             })}
                           </span>

@@ -2,16 +2,17 @@ import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import React from 'react';
 import { useNotification } from '../../context/NotificationContext';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
 
 export const NotificationContainer: React.FC = () => {
   const { notifications, removeNotification } = useNotification();
   const { language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
 
   if (notifications.length === 0) return null;
 
   return (
-    <div className="fixed top-24 end-8 z-[2000] flex flex-col gap-4 w-full max-w-sm pointer-events-none" dir={effectiveDir} lang={language}>
+    <div className="fixed top-24 end-8 z-[2000] flex flex-col gap-4 w-full max-w-sm pointer-events-none" dir={effectiveDir} lang={toHtmlLang(language)}>
       {notifications.map((notification) => (
         <div
           key={notification.id}

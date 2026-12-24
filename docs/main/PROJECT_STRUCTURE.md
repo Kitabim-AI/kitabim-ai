@@ -22,7 +22,7 @@
 - An **OCR & structure ingestion pipeline** (worker + optional standalone `clients/kitabim-ocr` Surya/Pütük ONNX client) that extracts text page-by-page, solves printed page numbers, builds two-tier `book_sections`, and indexes vector + morphology-aware BM25 chunks.
 - A **curation workspace** (frontend + backend) for morphological spell-checking, optical OCR auto-healing, dictionary lookups, and editorial review.
 - A **RAG chat & TTS system** (`ChatOrchestrator` + `tts_service`) — an LLM-driven Google ADK agent loop searching `pgvector` + `pg_textsearch` BM25 passages and a Neo4j knowledge graph, with streaming/cached Gemini TTS playback for answers.
-- **User identity & multi-client security**: `HS384` HMAC JWT auth with Web OAuth, native iOS Google/Apple OIDC, UserCheck signup domain gating, Apple App Attest / Cloudflare Turnstile / CLI key client attestation, and role-based access control.
+- **User identity & multi-client security**: `HS384` HMAC JWT auth with Web OAuth, native iOS Google/Apple OIDC, UserCheck signup domain gating, Apple App Attest / Google Play Integrity / Cloudflare Turnstile / CLI key client attestation, and role-based access control.
 
 ---
 
@@ -174,6 +174,7 @@ services/backend/
 │                                 graph_admin, history_dictionary, names_dictionary, proverbs, questions,
 │                                 quran, share, spell_check, stats, synonyms, system_configs, tts, users, words
 ├── auth/
+│   ├── android_integrity.py    # Google Play Integrity token verification (ADC + package/hash/verdict checks)
 │   ├── app_attest.py           # Self-hosted Apple DCAppAttestService & Cloudflare Turnstile verification
 │   ├── dependencies.py           # get_current_user, CLI API key resolution, require_role() dependency factory
 │   ├── email_domain_guard.py       # UserCheck pre-signup disposable email domain gate
@@ -301,7 +302,7 @@ Standalone desktop OCR tooling lives in `clients/kitabim-ocr/` (not deployed via
 - **Graph DB**: Neo4j 5.26 (Bolt protocol, Cypher queries)
 - **Queue / cache**: Redis 7 + ARQ
 - **AI stack**: `google-adk` (`google-adk[gcp]==2.14.1` — agent tool orchestration for `ChatOrchestrator`'s retrieval + answer agents) and `google-genai` (direct generation, embeddings, Batch API, Gemini Decisions API `gemini-decision-2`, and Gemini TTS)
-- **Other notable deps**: `pymupdf` (PDF parsing/rendering), `PyJWT>=2.10.1` (`HS384`/`HS256`/`HS512` JWTs & JWKS OIDC), `cbor2` (Apple App Attest CBOR), `publicsuffix2` (UserCheck `eTLD+1` domain gating), `slowapi` (rate limiting), `neo4j` (driver), `flashrank`, `tenacity` (retry), `python-docx`
+- **Other notable deps**: `pymupdf` (PDF parsing/rendering), `PyJWT>=2.10.1` (`HS384`/`HS256`/`HS512` JWTs & JWKS OIDC), `cbor2` (Apple App Attest CBOR), `google-auth[requests]>=2.29` (Google Play Integrity ADC), `publicsuffix2` (UserCheck `eTLD+1` domain gating), `slowapi` (rate limiting), `neo4j` (driver), `flashrank`, `tenacity` (retry), `python-docx`
 
 ### Infrastructure
 - **Local dev**: `docker-compose.yml` runs Redis, backend, worker, frontend, and Neo4j as containers; PostgreSQL runs standalone on the host (`host.docker.internal:5432`).
@@ -338,6 +339,7 @@ Standalone desktop OCR tooling lives in `clients/kitabim-ocr/` (not deployed via
 | `packages/backend-core/app/db/seeds.py` | Default `system_configs` rows, including default model names, security gates, and pipeline-tuning toggles. |
 | `packages/backend-core/app/llm/models.py` | `ProtectedLLM`/`GeminiEmbeddings`/`stream_tts_pcm` clients wrapping `google-genai`, with per-call-type `CircuitBreaker`s and `RedisRateLimiter`. |
 | `packages/backend-core/app/services/rag/agent/tools.py` | The 20 ADK-callable tool functions used by the retrieval agent. |
+| `services/backend/auth/android_integrity.py` | Google Play Integrity `decodeIntegrityToken` verifier bound to single-use attestation challenges and `ANDROID_PACKAGE_NAME`. |
 | `services/backend/auth/app_attest.py` | Self-hosted Apple `DCAppAttestService` X.509/CBOR verifier and Cloudflare Turnstile verifier. |
 | `services/backend/main.py` | FastAPI app factory — `enforce_app_id` multi-client verification, router registration, CORS, rate limiting, `/health`. |
 | `services/worker/worker.py` | ARQ `WorkerSettings` entrypoint wiring 16 scheduled cron scanners and 11 jobs into the worker process. |

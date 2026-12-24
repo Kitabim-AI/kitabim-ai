@@ -25,6 +25,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { REPROCESS_STEP } from '../../../constants/milestones';
 import { useAppContext } from '../../../context/AppContext';
 import { useI18n } from '../../../i18n/I18nContext';
+import { isConvertedUyghurScript } from '../../../utils/uyghurScript';
 import { PersistenceService } from '../../../services/persistenceService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../../utils/bookLocalization';
 
@@ -507,11 +508,13 @@ export const ChunkInspectorView: React.FC = () => {
               const displayTitle = getBookDisplayTitle(selectedBook, language);
               const displayAuthor = getBookDisplayAuthor(selectedBook, language).trim();
               const hasEnTitle =
-                language === 'en' &&
-                Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim());
+                isConvertedUyghurScript(language) ||
+                (language === 'en' &&
+                  Boolean((selectedBook.titleEn ?? (selectedBook as any).title_en ?? '').trim()));
               const hasEnAuthor =
-                language === 'en' &&
-                Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim());
+                isConvertedUyghurScript(language) ||
+                (language === 'en' &&
+                  Boolean((selectedBook.authorEn ?? (selectedBook as any).author_en ?? '').trim()));
               return (
                 <>
                   <h1

@@ -3,6 +3,7 @@ import { Bookmark } from '@shared/types';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
 
 interface BookmarksDrawerProps {
   bookmarks: Bookmark[];
@@ -20,7 +21,7 @@ export const BookmarksDrawer: React.FC<BookmarksDrawerProps> = ({
   onClose,
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const sorted = [...bookmarks].sort((a, b) => a.pageNumber - b.pageNumber);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [editingName, setEditingName] = React.useState('');

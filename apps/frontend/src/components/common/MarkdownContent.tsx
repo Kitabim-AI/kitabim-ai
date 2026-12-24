@@ -1,4 +1,5 @@
 import React from 'react';
+import { convertUyghurMarkdownForDisplay, isConvertedHtmlLang } from '../../utils/uyghurScript';
 
 type MarkdownContentProps = {
   content: string;
@@ -12,6 +13,7 @@ type MarkdownContentProps = {
   allowDashLists?: boolean;
   dir?: 'rtl' | 'ltr' | 'auto';
   lang?: string;
+  transliterateToUly?: boolean;
 };
 
 export const isTocPageContent = (text: string): boolean => {
@@ -393,17 +395,23 @@ const resolveTargetPhysicalPage = (
   return null;
 };
 
-export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className, style, onReferenceClick, contentPageOffset, contentPageMap, onTocPageClick, isTocPage, allowDashLists = false, dir = 'rtl', lang = 'ug' }) => {
-  const blockDir: 'rtl' | 'ltr' | 'auto' | undefined = dir === 'rtl' ? undefined : dir;
+export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className, style, onReferenceClick, contentPageOffset, contentPageMap, onTocPageClick, isTocPage, allowDashLists = false, dir = 'rtl', lang = 'ug', transliterateToUly = false }) => {
+  const shouldConvert = transliterateToUly || isConvertedHtmlLang(lang);
+  const effectiveDir: 'rtl' | 'ltr' | 'auto' = shouldConvert ? 'ltr' : dir;
+  const blockDir: 'rtl' | 'ltr' | 'auto' | undefined = effectiveDir === 'rtl' ? undefined : effectiveDir;
   const effectiveIsTocPage = isTocPage !== undefined ? isTocPage : isTocPageContent(content);
-  const normalized = (content || '').replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const rawNormalized = (content || '').replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const targetScript = isConvertedHtmlLang(lang) ? lang : (transliterateToUly ? 'ug-Latn' : 'ug');
+  const normalized = shouldConvert
+    ? convertUyghurMarkdownForDisplay(rawNormalized, targetScript, { preserveArabic: true, sentenceCase: true })
+    : rawNormalized;
   const lines = normalized
     .split('\n')
     .map(line => line.replace(/\[(Header|Footer)\]/g, '').trim())
     .filter(line => {
       if (!line) return true;
-      // Allow lines that contain text OR start with markdown block markers (including table rows/separators)
-      return /[A-Za-z\u0600-\u06FF]/.test(line) || isBlockStart(line, effectiveIsTocPage, allowDashLists) || isTableSeparator(line) || isNumberedEntry(line);
+      // Allow lines that contain text (Latin, Cyrillic, or Arabic script) OR start with markdown block markers (including table rows/separators)
+      return /[A-Za-z\u0400-\u04FF\u0600-\u06FF]/.test(line) || isBlockStart(line, effectiveIsTocPage, allowDashLists) || isTableSeparator(line) || isNumberedEntry(line);
     });
   const blocks: React.ReactNode[] = [];
   let i = 0;

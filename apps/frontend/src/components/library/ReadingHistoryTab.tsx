@@ -3,6 +3,8 @@ import { Search, X, BookOpen, Clock } from 'lucide-react';
 import { Book, ReadingProgressEntry } from '@shared/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { GuestAuthWall } from '../reader/GuestAuthWall';
 
@@ -20,7 +22,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   booksPool = [],
 }) => {
   const { t, language, dir } = useI18n();
-  const effectiveDir = dir ?? (language === 'en' ? 'ltr' : 'rtl');
+  const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const { isAuthenticated } = useAuth();
 
   const [items, setItems] = useState<ReadingProgressEntry[]>([]);
@@ -189,17 +191,24 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
             const titleEn = (matchedBook?.titleEn || item.bookTitleEn || '').trim();
             const authorEn = (matchedBook?.authorEn || item.bookAuthorEn || '').trim();
             const showingEnglishTitle = language === 'en' && Boolean(titleEn);
-            const displayTitle = showingEnglishTitle
+            const isConverted = isConvertedUyghurScript(language);
+            const rawDisplayTitle = showingEnglishTitle
               ? titleEn
               : item.bookTitle || matchedBook?.title || '';
+            const displayTitle = isConverted && rawDisplayTitle
+              ? convertUyghurForDisplay(rawDisplayTitle, language, { titleCase: true })
+              : rawDisplayTitle;
             const showingEnglishAuthor = language === 'en' && Boolean(authorEn);
             const rawAuthor = showingEnglishAuthor
               ? authorEn
               : matchedBook?.author || item.bookAuthor || '';
-            const displayAuthor =
+            const trimmedAuthor =
               rawAuthor && rawAuthor.trim() && rawAuthor.trim() !== 'Unknown Author'
                 ? rawAuthor.trim()
                 : '';
+            const displayAuthor = isConverted && trimmedAuthor
+              ? convertUyghurForDisplay(trimmedAuthor, language, { titleCase: true })
+              : trimmedAuthor;
             const showCoverImg =
               Boolean(item.bookCoverUrl) && !failedImages.has(item.bookId);
 
@@ -245,7 +254,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                     {/* Last Page Pill Overlay */}
                     {item.pageNumber && (
-                      <div className="absolute top-2 end-2 z-20 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/10 shadow-sm uyghur-text">
+                      <div className={`absolute top-2 end-2 z-20 px-2 py-0.5 rounded-lg bg-slate-950/80 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/10 shadow-sm ${isLtrLanguage(language) ? '' : 'uyghur-text'}`}>
                         {t('library.readingHistory.lastReadPage', { page: item.pageNumber })}
                       </div>
                     )}
@@ -253,8 +262,8 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                   {/* Book Title */}
                   <h3
-                    dir={showingEnglishTitle ? 'ltr' : 'rtl'}
-                    className={`text-start font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] ${showingEnglishTitle ? '' : 'uyghur-text'}`}
+                    dir={showingEnglishTitle || isConvertedUyghurScript(language) ? 'ltr' : 'rtl'}
+                    className={`text-start font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] ${showingEnglishTitle || isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}
                     title={displayTitle}
                   >
                     {displayTitle}
@@ -263,7 +272,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                 {/* Footer Metadata */}
                 <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-                  <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] ${showingEnglishAuthor ? '' : 'uyghur-text'}`}>
+                  <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] ${showingEnglishAuthor || isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}>
                     {displayAuthor}
                   </div>
                   <div className="flex items-center gap-1.5 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">

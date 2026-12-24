@@ -14,6 +14,8 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { getCategoryLabel } from '../../constants/categories';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
@@ -120,7 +122,8 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
 }) => {
   const { t, language } = useI18n();
   const { isAuthenticated } = useAuth();
-  const dir = language === 'en' ? 'ltr' : 'rtl';
+  const dir = isLtrLanguage(language) ? 'ltr' : 'rtl';
+  const isUly = isConvertedUyghurScript(language);
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -132,7 +135,8 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
   const [hydratedBook, setHydratedBook] = useState<Book | null>(null);
 
   const showingEnglishSummary = language === 'en' && Boolean(summaryEnText);
-  const displayedSummary = showingEnglishSummary ? summaryEnText : summaryText;
+  const rawSummary = showingEnglishSummary ? summaryEnText : summaryText;
+  const displayedSummary = isUly && rawSummary ? convertUyghurForDisplay(rawSummary, language, { sentenceCase: true }) : rawSummary;
 
   // Open native modal dialog and attach light-dismiss fallback where closedBy is absent
   useEffect(() => {
@@ -429,9 +433,9 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
             ) : displayedSummary ? (
               <div className="space-y-4">
                 <div
-                  dir={showingEnglishSummary ? 'ltr' : 'rtl'}
-                  lang={showingEnglishSummary ? 'en' : 'ug'}
-                  className={`p-4 sm:p-5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 ${showingEnglishSummary ? 'leading-[1.75]' : 'uyghur-text leading-[1.95]'}`}
+                  dir={showingEnglishSummary || isUly ? 'ltr' : 'rtl'}
+                  lang={showingEnglishSummary ? 'en' : toHtmlLang(language)}
+                  className={`p-4 sm:p-5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-[#0369a1]/10 dark:border-[#38bdf8]/10 ${showingEnglishSummary || isUly ? 'leading-[1.75] text-left' : 'uyghur-text leading-[1.95]'}`}
                 >
                   {renderStructuredSummary(displayedSummary)}
                 </div>
