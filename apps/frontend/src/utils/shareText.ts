@@ -20,12 +20,12 @@ export interface ShareSourceInfo {
   language?: string;
 }
 
-/** Formats a clean citation/source line for social media posts (UG / ULY / EN).
- * E.g.: `— «مېھرابتەن چايان» (ئابدۇللا قادىرى)، 2-بەت` or `— “Mëhrabten chayan” (Abdulla Qadiri), 2-bet` */
+/** Formats a clean citation/source line for social media posts (UG / ULY / CYR / EN). */
 export const formatShareSource = ({ bookTitle, bookAuthor, pageNumber, language = 'ug' }: ShareSourceInfo): string => {
   const cleanTitle = bookTitle?.trim();
   const cleanAuthor = bookAuthor?.trim();
   const isUly = language === 'uly';
+  const isCyr = language === 'cyr';
   const isEn = language === 'en';
 
   let pageText = '';
@@ -33,6 +33,8 @@ export const formatShareSource = ({ bookTitle, bookAuthor, pageNumber, language 
     const rawPage = String(pageNumber).replace(/^📖\s*/, '').trim();
     if (isUly) {
       pageText = rawPage.toLowerCase().includes('bet') ? rawPage : `${rawPage}-bet`;
+    } else if (isCyr) {
+      pageText = rawPage.toLowerCase().includes('бәт') ? rawPage : `${rawPage}-бәт`;
     } else if (isEn) {
       pageText = /^p\./i.test(rawPage) ? rawPage : `p. ${rawPage}`;
     } else {
@@ -44,7 +46,7 @@ export const formatShareSource = ({ bookTitle, bookAuthor, pageNumber, language 
   const authorPart = cleanAuthor ? `(${cleanAuthor})` : '';
 
   const bookAndAuthor = [titlePart, authorPart].filter(Boolean).join(' ');
-  const sep = isUly || isEn ? ', ' : '، ';
+  const sep = isUly || isCyr || isEn ? ', ' : '، ';
 
   if (bookAndAuthor && pageText) {
     return `— ${bookAndAuthor}${sep}${pageText}`;

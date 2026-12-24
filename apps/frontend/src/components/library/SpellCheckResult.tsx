@@ -3,7 +3,7 @@ import React from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
 import { SpellingCheckResult } from '../../services/searchTabsService';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 
 interface SpellCheckResultProps {
   result: SpellingCheckResult | null;
@@ -14,7 +14,7 @@ interface SpellCheckResultProps {
 export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, isLoading, hasQuery }) => {
   const { t, language, dir } = useI18n();
   const isLtr = isLtrLanguage(language);
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
 
   if (isLoading) {
@@ -35,7 +35,7 @@ export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, 
     );
   }
 
-  const displayWord = isUly ? ueyToUly(result.word || '') : (result.word || '');
+  const displayWord = isUly ? convertUyghurForDisplay(result.word || '', language) : (result.word || '');
 
   return (
     <div className="w-full flex flex-col gap-4" dir={effectiveDir}>
@@ -65,7 +65,7 @@ export const SpellCheckResultView: React.FC<SpellCheckResultProps> = ({ result, 
               className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl rounded-2xl border border-[#0369a1]/10 dark:border-slate-800 px-5 py-3 shadow-sm"
             >
               <p className={`${isLtr ? '' : 'uyghur-text'} text-base text-[#1a1a1a] dark:text-slate-100`}>
-                {isUly ? ueyToUly(s.word) : s.word}
+                {isUly ? convertUyghurForDisplay(s.word, language) : s.word}
               </p>
             </div>
           ))}

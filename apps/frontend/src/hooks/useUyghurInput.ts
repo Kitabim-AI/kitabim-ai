@@ -186,7 +186,7 @@ function handleKeyDown(e: KeyboardEvent) {
   }
 }
 
-export function useUyghurInput(language: 'ug' | 'en' | 'uly' = 'ug') {
+export function useUyghurInput(language: 'ug' | 'en' | 'uly' | 'cyr' = 'ug') {
   useEffect(() => {
     // Sync default typing mode with the active UI language (Ctrl+K still toggles).
     imode = language === 'ug' ? 0 : 1;

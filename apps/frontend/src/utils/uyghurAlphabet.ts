@@ -1,4 +1,4 @@
-import { ueyToUly } from './uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from './uyghurScript';
 
 export const UYGHUR_ALPHABET = [
   'ئا', 'ئە', 'ب', 'پ', 'ت', 'ج', 'چ', 'خ', 'د', 'ر', 'ز', 'ژ', 'س', 'ش',
@@ -7,8 +7,8 @@ export const UYGHUR_ALPHABET = [
 ];
 
 export function getAlphabetLabel(letter: string, language: string): string {
-  if (language !== 'uly') return letter;
-  const converted = ueyToUly(letter);
+  if (!isConvertedUyghurScript(language)) return letter;
+  const converted = convertUyghurForDisplay(letter, language);
   return converted ? converted.charAt(0).toUpperCase() + converted.slice(1) : letter;
 }
 

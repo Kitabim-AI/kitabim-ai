@@ -22,7 +22,7 @@ import { getCategoryLabel } from '../../constants/categories';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { getBookPalette, LibraryBookCover } from './LibraryBookCover';
@@ -588,7 +588,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
           </LibraryBookCover>
 
           <h3
-            className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] leading-snug ${language === 'uly' || (language === 'en' && book.titleEn) ? '' : 'uyghur-text'}`}
+            className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] leading-snug ${isConvertedUyghurScript(language) || (language === 'en' && book.titleEn) ? '' : 'uyghur-text'}`}
             title={titleWithVolume}
           >
             {titleWithVolume}
@@ -596,7 +596,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-          <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] ${language === 'uly' || (language === 'en' && book.authorEn) ? '' : 'uyghur-text'}`}>
+          <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[58%] ${isConvertedUyghurScript(language) || (language === 'en' && book.authorEn) ? '' : 'uyghur-text'}`}>
             {displayAuthor}
           </div>
           <div className="flex items-center gap-2 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">
@@ -1018,12 +1018,12 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     {(() => {
                       const useEnglishSynopsis =
                         language === 'en' && Boolean(featuredItem.synopsisEn?.trim());
-                      const isUly = language === 'uly';
+                      const isUly = isConvertedUyghurScript(language);
                       const rawSynopsis = useEnglishSynopsis
                         ? featuredItem.synopsisEn!.trim()
                         : featuredItem.synopsis || '';
                       const displaySynopsis = isUly && rawSynopsis
-                        ? ueyToUly(rawSynopsis, { sentenceCase: true })
+                        ? convertUyghurForDisplay(rawSynopsis, language, { sentenceCase: true })
                         : rawSynopsis;
                       if (!displaySynopsis && heroBook.hasSummary === false) return null;
                       return (
@@ -1058,8 +1058,8 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                           AI
                         </span>
                         <span className="truncate flex-1">
-                          {language === 'uly'
-                            ? ueyToUly(featuredItem.sampleQuestion, { sentenceCase: true })
+                          {isConvertedUyghurScript(language)
+                            ? convertUyghurForDisplay(featuredItem.sampleQuestion, language, { sentenceCase: true })
                             : featuredItem.sampleQuestion}
                         </span>
                         <ForwardArrow size={14} className="shrink-0 text-sky-300" />
@@ -1290,8 +1290,8 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                   </LibraryBookCover>
 
                   <h3
-                    dir={showingEnglishTitle || language === 'uly' ? 'ltr' : 'rtl'}
-                    className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug text-start ${showingEnglishTitle || language === 'uly' ? '' : 'uyghur-text'}`}
+                    dir={showingEnglishTitle || isConvertedUyghurScript(language) ? 'ltr' : 'rtl'}
+                    className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-2 min-h-[2.25rem] sm:min-h-[2.75rem] leading-snug text-start ${showingEnglishTitle || isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}
                   >
                     {titleWithVolume}
                   </h3>
@@ -1368,7 +1368,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     </span>
                   </div>
                 </LibraryBookCover>
-                <h3 className={`font-bold text-xs sm:text-sm text-[#1a1a1a] dark:text-slate-100 line-clamp-1 px-0.5 ${language === 'uly' || (language === 'en' && book.titleEn) ? '' : 'uyghur-text'}`}>
+                <h3 className={`font-bold text-xs sm:text-sm text-[#1a1a1a] dark:text-slate-100 line-clamp-1 px-0.5 ${isConvertedUyghurScript(language) || (language === 'en' && book.titleEn) ? '' : 'uyghur-text'}`}>
                   {(() => {
                     const bt = getBookDisplayTitle(book, language);
                     return book.volume !== null && book.volume !== undefined
@@ -1478,7 +1478,7 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                     </div>
                   </LibraryBookCover>
 
-                  <h3 className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-1 ${language === 'uly' || (language === 'en' && item.book.titleEn) ? '' : 'uyghur-text'}`}>
+                  <h3 className={`font-bold text-xs sm:text-base text-[#1a1a1a] dark:text-slate-100 line-clamp-1 ${isConvertedUyghurScript(language) || (language === 'en' && item.book.titleEn) ? '' : 'uyghur-text'}`}>
                     {getBookDisplayTitle(item.book, language)}
                   </h3>
                 </div>
@@ -1491,11 +1491,13 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                       e.stopPropagation();
                       onAskBook(item.book, item.question, item.evalId);
                     }}
-                    dir={language === 'uly' ? 'ltr' : undefined}
-                    className={`flex items-center w-full text-start p-2.5 rounded-xl text-[11px] sm:text-xs bg-[#0369a1]/6 dark:bg-[#38bdf8]/10 hover:bg-[#0369a1]/14 dark:hover:bg-[#38bdf8]/20 border border-[#0369a1]/12 dark:border-[#38bdf8]/18 hover:border-[#0369a1]/35 dark:hover:border-[#38bdf8]/40 text-slate-800 dark:text-slate-100 min-h-[2.75rem] transition-all cursor-pointer ${language === 'uly' ? '' : 'uyghur-text'}`}
+                    dir={isConvertedUyghurScript(language) ? 'ltr' : undefined}
+                    className={`flex items-center w-full text-start p-2.5 rounded-xl text-[11px] sm:text-xs bg-[#0369a1]/6 dark:bg-[#38bdf8]/10 hover:bg-[#0369a1]/14 dark:hover:bg-[#38bdf8]/20 border border-[#0369a1]/12 dark:border-[#38bdf8]/18 hover:border-[#0369a1]/35 dark:hover:border-[#38bdf8]/40 text-slate-800 dark:text-slate-100 min-h-[2.75rem] transition-all cursor-pointer ${isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}
                   >
                     <span className="w-full min-w-0 leading-relaxed line-clamp-2 break-words">
-                      {language === 'uly' ? ueyToUly(item.question, { sentenceCase: true }) : item.question}
+                      {isConvertedUyghurScript(language)
+                        ? convertUyghurForDisplay(item.question, language, { sentenceCase: true })
+                        : item.question}
                     </span>
                   </button>
 
@@ -1540,8 +1542,8 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                 ? col.kind === 'author'
                   ? (firstBook.authorEn ?? (firstBook as any).author_en ?? '').trim() || col.title
                   : (firstBook.titleEn ?? (firstBook as any).title_en ?? '').trim() || col.title
-                : language === 'uly'
-                  ? ueyToUly(col.title, { titleCase: true })
+                : isConvertedUyghurScript(language)
+                  ? convertUyghurForDisplay(col.title, language, { titleCase: true })
                   : col.title;
             const colDisplaySubtitle =
               language === 'en' && col.subtitle
@@ -1551,10 +1553,10 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
                       .map((part) => getCategoryLabel(part.trim(), language))
                       .join(' • ')
                   : (firstBook?.authorEn ?? (firstBook as any)?.author_en ?? '').trim() || col.subtitle
-                : language === 'uly' && col.subtitle
+                : isConvertedUyghurScript(language) && col.subtitle
                   ? col.subtitle
                       .split('•')
-                      .map((part) => ueyToUly(part.trim(), { titleCase: true }))
+                      .map((part) => convertUyghurForDisplay(part.trim(), language, { titleCase: true }))
                       .join(' • ')
                   : col.subtitle;
 

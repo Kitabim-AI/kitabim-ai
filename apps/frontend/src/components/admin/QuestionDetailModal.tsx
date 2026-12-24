@@ -21,8 +21,8 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnswerTts } from '../../hooks/useAnswerTts';
 import { useI18n } from '../../i18n/I18nContext';
-import { isLtrLanguage } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { formatAnswerCost } from '../../utils/costUtils';
 import { formatLocalizedDateTime } from '../../utils/dateUtils';
 import { AnswerAudioPlayer } from '../chat/AnswerAudioPlayer';
@@ -73,11 +73,11 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
   isToggling = false,
 }) => {
   const { t, language, dir } = useI18n();
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const detectTextDir = (text: string, fallback: 'ltr' | 'rtl'): 'ltr' | 'rtl' => {
     if (isUly) return 'ltr';
-    const latinWords = (text.match(/[A-Za-z]{2,}/g) || []).length;
+    const latinWords = (text.match(/[A-Za-z\u0400-\u04FF]{2,}/g) || []).length;
     const arabicWords = (text.match(/[\u0600-\u06FF]{2,}/g) || []).length;
     if (latinWords === 0 && arabicWords === 0) return fallback;
     return latinWords >= arabicWords ? 'ltr' : 'rtl';
@@ -87,20 +87,20 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
     (language === 'en' && question.bookTitleEn?.trim()
       ? question.bookTitleEn!.trim()
       : isUly && question.bookTitle
-        ? ueyToUly(question.bookTitle, { titleCase: true })
+        ? convertUyghurForDisplay(question.bookTitle, language, { titleCase: true })
         : question.bookTitle) || question.bookId || undefined;
   const hasEnBookAuthor = isUly || (language === 'en' && Boolean(question.bookAuthorEn?.trim()));
   const displayBookAuthor =
     (language === 'en' && question.bookAuthorEn?.trim()
       ? question.bookAuthorEn!.trim()
       : isUly && question.bookAuthor
-        ? ueyToUly(question.bookAuthor, { titleCase: true })
+        ? convertUyghurForDisplay(question.bookAuthor, language, { titleCase: true })
         : question.bookAuthor) || undefined;
   const questionDir = detectTextDir(question.question, effectiveDir);
-  const questionLang = isUly ? 'ug-Latn' : (questionDir === 'ltr' ? 'en' : 'ug');
+  const questionLang = isUly ? toHtmlLang(language) : (questionDir === 'ltr' ? 'en' : 'ug');
   const answerFallback: 'ltr' | 'rtl' = isUly ? 'ltr' : question.language === 'en' ? 'ltr' : question.language === 'ug' ? 'rtl' : effectiveDir;
   const answerDir = question.answer ? detectTextDir(question.answer, answerFallback) : answerFallback;
-  const answerLang = isUly ? 'ug-Latn' : (answerDir === 'ltr' ? 'en' : 'ug');
+  const answerLang = isUly ? toHtmlLang(language) : (answerDir === 'ltr' ? 'en' : 'ug');
   const [copied, setCopied] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const ttsKey = `admin-eval:${question.id}`;
@@ -254,7 +254,7 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
               lang={questionLang}
               className={`bg-[#0369a1]/5 dark:bg-[#38bdf8]/5 border border-[#0369a1]/15 dark:border-[#38bdf8]/15 rounded-2xl p-4 sm:p-5 text-slate-900 dark:text-slate-100 font-bold text-base sm:text-lg ${questionDir === 'ltr' ? 'font-sans' : 'uyghur-text'} leading-relaxed select-text shadow-xs`}
             >
-              {isUly ? ueyToUly(question.question, { sentenceCase: true }) : question.question}
+              {isUly ? convertUyghurForDisplay(question.question, language, { sentenceCase: true }) : question.question}
             </div>
           </div>
 
@@ -347,7 +347,7 @@ export const QuestionDetailModal: React.FC<QuestionDetailModalProps> = ({
                     onReferenceClick={handleReferenceClick}
                     dir={answerDir}
                     lang={answerLang}
-                    transliterateToUly={isUly}
+                    transliterateToUly={language === 'uly'}
                   />
                 </div>
                 {question.hasCachedAudio && tts.activeKey === ttsKey && (

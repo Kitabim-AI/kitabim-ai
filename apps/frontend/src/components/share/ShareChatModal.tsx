@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import { withLocalePrefix } from '../../i18n/localePath';
 import { cleanShareText, buildSafeTweetText, formatShareSource, DEFAULT_SHARE_HASHTAGS } from '../../utils/shareText';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { FacebookIcon, XIcon } from './ShareIcons';
 
 interface ShareChatModalProps {
@@ -19,25 +19,27 @@ interface ShareChatModalProps {
 export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer, bookId, bookTitle, bookAuthor, onClose }) => {
   const { t, dir, language } = useI18n();
   const isEnglish = language === 'en';
-  const isUly = language === 'uly';
-  const isLtr = isEnglish || isUly;
+  const isConverted = isConvertedUyghurScript(language);
+  const isLtr = isEnglish || isConverted;
   const uiTextClass = isLtr ? '' : 'uyghur-text';
   const [copied, setCopied] = useState(false);
   const [fbClicked, setFbClicked] = useState(false);
 
-  const safeQ = isUly ? ueyToUly(cleanShareText(question || ''), { sentenceCase: true }) : cleanShareText(question || '');
-  const safeA = isUly ? ueyToUly(cleanShareText(answer || ''), { sentenceCase: true }) : cleanShareText(answer || '');
+  const safeQ = isConverted ? convertUyghurForDisplay(cleanShareText(question || ''), language, { sentenceCase: true }) : cleanShareText(question || '');
+  const safeA = isConverted ? convertUyghurForDisplay(cleanShareText(answer || ''), language, { sentenceCase: true }) : cleanShareText(answer || '');
 
   const shareUrl = `${window.location.origin}${withLocalePrefix('/', language)}`;
   const sourceLine = formatShareSource({ bookTitle, bookAuthor, language });
 
-  const questionPrefix = isEnglish ? 'Question: ' : isUly ? "So'al: " : 'سوئال: ';
-  const answerPrefix = isEnglish ? 'Zérekchaq: ' : isUly ? 'Zërekchaq: ' : 'زېرەكچاق: ';
+  const questionPrefix = isEnglish ? 'Question: ' : language === 'uly' ? "So'al: " : language === 'cyr' ? 'Соал: ' : 'سوئال: ';
+  const answerPrefix = isEnglish ? 'Zérekchaq: ' : language === 'uly' ? 'Zërekchaq: ' : language === 'cyr' ? 'Зерәкчақ: ' : 'زېرەكچاق: ';
   const footerText = isEnglish
     ? `-- Kitabim.AI\n${shareUrl}`
-    : isUly
+    : language === 'uly'
       ? `-- Kitabim tori\n${shareUrl}`
-      : `-- كىتابىم تورى\n${window.location.origin}`;
+      : language === 'cyr'
+        ? `-- Китабим тори\n${shareUrl}`
+        : `-- كىتابىم تورى\n${window.location.origin}`;
   const qaText = [
     safeQ ? `${questionPrefix}${safeQ}` : '',
     safeA ? `${answerPrefix}${safeA}` : '',
@@ -68,7 +70,7 @@ export const ShareChatModal: React.FC<ShareChatModalProps> = ({ question, answer
 
   const handleFacebook = async () => {
     await navigator.clipboard.writeText(qaText).catch(() => { });
-    const langQuery = isEnglish ? '?lang=en' : isUly ? '?lang=uly' : '';
+    const langQuery = isEnglish ? '?lang=en' : isConverted ? `?lang=${language}` : '';
     const fbUrl = bookId
       ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${window.location.origin}/api/share/book/${bookId}${langQuery}`)}`
       : `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;

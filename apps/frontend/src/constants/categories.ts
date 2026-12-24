@@ -1,5 +1,5 @@
 import type { Language } from '../i18n/i18n';
-import { ueyToUly } from '../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../utils/uyghurScript';
 
 /**
  * Static Uyghur -> English display map for library book categories.
@@ -116,8 +116,8 @@ const CATEGORY_LABELS_EN: Record<string, string> = {
 export function getCategoryLabel(category: string, language: Language): string {
   if (!category || language === 'ug') return category;
   const trimmed = category.replace(/[\u200B\u200D\uFEFF]/g, '').trim();
-  if (language === 'uly') {
-    return ueyToUly(trimmed, { titleCase: true });
+  if (isConvertedUyghurScript(language)) {
+    return convertUyghurForDisplay(trimmed, language, { titleCase: true });
   }
   return CATEGORY_LABELS_EN[trimmed] ?? category;
 }

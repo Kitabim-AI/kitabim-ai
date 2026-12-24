@@ -32,7 +32,10 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const pathLang = typeof window !== 'undefined' ? getLocaleFromPath(window.location.pathname) : null;
   const savedRaw = localStorage.getItem('kitabim_language');
   const savedLang: Language =
-    pathLang ?? (savedRaw === 'en' || savedRaw === 'ug' || savedRaw === 'uly' ? savedRaw : defaultLanguage);
+    pathLang ??
+    (savedRaw === 'en' || savedRaw === 'ug' || savedRaw === 'uly' || savedRaw === 'cyr'
+      ? savedRaw
+      : defaultLanguage);
   const [language, setLanguageState] = useState<Language>(savedLang);
 
   useEffect(() => {

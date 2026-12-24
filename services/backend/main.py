@@ -361,7 +361,7 @@ async def add_language_header(request: Request, call_next):
     lang = (
         request.headers.get("Accept-Language", "ug").split(",")[0].split("-")[0].lower()
     )
-    if lang == "uly":
+    if lang in ("uly", "cyr"):
         lang = "ug"
     elif lang not in ["ug", "en"]:
         lang = "ug"

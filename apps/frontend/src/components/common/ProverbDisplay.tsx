@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { toHtmlLang } from '../../i18n/i18n';
 import { PersistenceService } from '../../services/persistenceService';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay } from '../../utils/uyghurScript';
 
 interface ProverbDisplayProps {
   fontSize?: number;
@@ -45,9 +45,7 @@ export const ProverbDisplay: React.FC<ProverbDisplayProps> = ({
   if (!proverb && !defaultText) return null;
 
   const rawText = proverb?.text || defaultText || '';
-  const displayText = language === 'uly'
-    ? ueyToUly(rawText, { sentenceCase: true })
-    : rawText;
+  const displayText = convertUyghurForDisplay(rawText, language, { sentenceCase: true });
   const isArabicText = /[\u0600-\u06FF]/.test(displayText);
 
   return (

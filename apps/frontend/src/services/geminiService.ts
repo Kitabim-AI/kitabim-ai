@@ -4,10 +4,10 @@ import { authFetch } from './authService';
 
 const API_BASE = '/api';
 
-const getUILang = (): 'ug' | 'en' | 'uly' => {
+const getUILang = (): 'ug' | 'en' | 'uly' | 'cyr' => {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('kitabim_language') : null;
-    if (raw === 'en' || raw === 'uly') return raw;
+    if (raw === 'en' || raw === 'uly' || raw === 'cyr') return raw;
     return 'ug';
   } catch {
     return 'ug';
@@ -46,6 +46,22 @@ const getLocalizedChatError = (kind: '401' | '403' | '429' | '500' | 'network' |
         return 'Epsus, ulinish xataliqi körüldi. Tordin üzülüp qalghan bolushingiz mumkin.';
       case 'stream_network':
         return 'Epsus, ulinish xataliqi körüldi.';
+    }
+  }
+  if (lang === 'cyr') {
+    switch (kind) {
+      case '401':
+        return 'Бу иқтидарни ишлитиш үчүн тизимлитиң.';
+      case '403':
+        return 'Бу иқтидарни ишлитиш һоқуқиңиз йоқ.';
+      case '429':
+        return 'Кечүрүң, сестима алдираш яки күндилик чәклимиңиз тошти.';
+      case '500':
+        return 'Кечүрүң, сестима хаталиқи көрүлди (500).';
+      case 'network':
+        return 'Әпсус, улиниш хаталиқи көрүлди. Тордин үзүлүп қалған болушиңиз мумкин.';
+      case 'stream_network':
+        return 'Әпсус, улиниш хаталиқи көрүлди.';
     }
   }
   switch (kind) {

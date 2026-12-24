@@ -20,7 +20,7 @@ import { useNotification } from '../../context/NotificationContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
-import { ulyToUey } from '../../utils/uyghurTranslit';
+import { inputToUey, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { BookCard } from './BookCard';
 import { BookmarksTab } from './BookmarksTab';
@@ -112,7 +112,7 @@ export const LibraryView: React.FC = () => {
 
   // Sync local search box with context searchQuery (avoid overwriting ULY input on round-trip)
   useEffect(() => {
-    const expectedApi = language === 'uly' ? ulyToUey(localFilterInput.trim()) : localFilterInput.trim();
+    const expectedApi = isConvertedUyghurScript(language) ? inputToUey(localFilterInput.trim(), language) : localFilterInput.trim();
     if ((searchQuery || '') !== expectedApi) {
       setLocalFilterInput(searchQuery || '');
     }
@@ -122,7 +122,7 @@ export const LibraryView: React.FC = () => {
   useEffect(() => {
     if (!setSearchQuery) return;
     const trimmed = localFilterInput.trim();
-    const apiQuery = language === 'uly' ? ulyToUey(trimmed) : trimmed;
+    const apiQuery = isConvertedUyghurScript(language) ? inputToUey(trimmed, language) : trimmed;
     if (apiQuery === (searchQuery || '')) return;
     const timer = window.setTimeout(() => {
       if (apiQuery.length === 0 || apiQuery.length >= 3) {

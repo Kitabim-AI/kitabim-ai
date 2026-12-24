@@ -34,12 +34,12 @@ interface SurahEntry {
   surah_name_ug: string;
 }
 
-import { formatQuranAyahUg, formatQuranAyahUly, normalizeArabicWithAyah } from '../../utils/quranUtils';
-import { ueyToUly, ulyToUey } from '../../utils/uyghurTranslit';
+import { formatQuranAyahForLanguage, normalizeArabicWithAyah } from '../../utils/quranUtils';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 
 export const QuranView: React.FC = () => {
   const { t, language, dir } = useI18n();
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const isRtl = effectiveDir === 'rtl';
   const [suggestions, setSuggestions] = useState<QuranAyahEntry[]>([]);
@@ -278,7 +278,8 @@ export const QuranView: React.FC = () => {
     const q = surahSearchQuery.toLowerCase();
     return (
       s.surah_name_ug.toLowerCase().includes(q) ||
-      ueyToUly(s.surah_name_ug).toLowerCase().includes(q) ||
+      convertUyghurForDisplay(s.surah_name_ug, 'uly').toLowerCase().includes(q) ||
+      convertUyghurForDisplay(s.surah_name_ug, 'cyr').toLowerCase().includes(q) ||
       s.surah_name_en.toLowerCase().includes(q) ||
       s.surah.toString().includes(surahSearchQuery)
     );
@@ -590,9 +591,9 @@ export const QuranView: React.FC = () => {
                         <div 
                           className={`${isUly ? '' : 'uyghur-text '}text-base md:text-lg text-slate-700 dark:text-slate-200 leading-relaxed ${isUly ? 'text-left' : 'text-right'} mt-2`}
                           dir={isUly ? 'ltr' : 'rtl'}
-                          lang={isUly ? toHtmlLang('uly') : 'ug'}
+                          lang={isUly ? toHtmlLang(language) : 'ug'}
                         >
-                          {isUly ? formatQuranAyahUly(entry.text_ug) : formatQuranAyahUg(entry.text_ug)}
+                          {formatQuranAyahForLanguage(entry.text_ug, language)}
                         </div>
 
                         {/* English Text */}
@@ -612,7 +613,7 @@ export const QuranView: React.FC = () => {
                               surahName: language === 'ug'
                                 ? entry.surah_name_ug
                                 : isUly
-                                  ? ueyToUly(entry.surah_name_ug, { titleCase: true })
+                                  ? convertUyghurForDisplay(entry.surah_name_ug, language, { titleCase: true })
                                   : entry.surah_name_en, 
                               ayah: entry.ayah 
                             })}

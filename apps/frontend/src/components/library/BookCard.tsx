@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
@@ -117,7 +117,7 @@ const renderSummary = (text: string): React.ReactNode =>
 export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
   const { t, language, dir } = useI18n();
   const isLtr = isLtrLanguage(language);
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const [showSummary, setShowSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
@@ -128,7 +128,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
 
   const showingEnglishSummary = language === 'en' && Boolean(summaryEnText);
   const rawSummary = showingEnglishSummary ? summaryEnText : summaryText;
-  const displayedSummary = isUly && rawSummary ? ueyToUly(rawSummary, { sentenceCase: true }) : rawSummary;
+  const displayedSummary = isUly && rawSummary ? convertUyghurForDisplay(rawSummary, language, { sentenceCase: true }) : rawSummary;
 
   const displayTitle = getBookDisplayTitle(book, language);
   const titleWithVolume = book.volume !== null && book.volume !== undefined

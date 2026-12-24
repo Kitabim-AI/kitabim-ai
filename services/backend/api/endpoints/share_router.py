@@ -16,6 +16,7 @@ from app.db.repositories.books_repository import BooksRepository
 from app.db.repositories.pages_repository import PagesRepository
 from app.db.session import get_session
 from app.utils.observability import log_json
+from app.utils.uyghur_cyrillic import uey_to_cyr
 from app.utils.uyghur_translit import uey_to_uly
 
 logger = logging.getLogger(__name__)
@@ -71,12 +72,13 @@ async def share_book(
     lang_code = lang.lower() if isinstance(lang, str) else "ug"
     is_en = lang_code == "en"
     is_uly = lang_code == "uly"
+    is_cyr = lang_code == "cyr"
     base_url = settings.frontend_base_url
-    prefix = "/en" if is_en else "/uly" if is_uly else ""
+    prefix = "/en" if is_en else "/uly" if is_uly else "/cyr" if is_cyr else ""
     deep_link = f"{base_url}{prefix}/books/{safe_id}"
     share_url = (
         f"{base_url}/api/share/book/{safe_id}?lang={lang_code}"
-        if (is_en or is_uly)
+        if (is_en or is_uly or is_cyr)
         else f"{base_url}/api/share/book/{safe_id}"
     )
     cover_url = f"{base_url}/api/covers/{safe_id}.jpg"
@@ -110,12 +112,17 @@ async def share_book(
     if is_uly:
         raw_title = uey_to_uly(raw_title, title_case=True)
         raw_author = uey_to_uly(raw_author, title_case=True)
+    elif is_cyr:
+        raw_title = uey_to_cyr(raw_title, title_case=True)
+        raw_author = uey_to_cyr(raw_author, title_case=True)
     title = html.escape(raw_title)
     author = html.escape(raw_author)
     description = f"{title} — {author}".strip(" —") if author else title
-    html_lang = "en" if is_en else "ug-Latn" if is_uly else "ug"
-    html_dir = "ltr" if (is_en or is_uly) else "rtl"
-    site_name = "Kitabim.AI" if (is_en or is_uly) else "كىتابىم"
+    html_lang = (
+        "en" if is_en else "ug-Latn" if is_uly else "ug-Cyrl" if is_cyr else "ug"
+    )
+    html_dir = "ltr" if (is_en or is_uly or is_cyr) else "rtl"
+    site_name = "Kitabim.AI" if (is_en or is_uly or is_cyr) else "كىتابىم"
 
     log_json(
         logger,
@@ -241,8 +248,9 @@ async def share_page(
     lang_code = lang.lower() if isinstance(lang, str) else "ug"
     is_en = lang_code == "en"
     is_uly = lang_code == "uly"
+    is_cyr = lang_code == "cyr"
     base_url = settings.frontend_base_url
-    prefix = "/en" if is_en else "/uly" if is_uly else ""
+    prefix = "/en" if is_en else "/uly" if is_uly else "/cyr" if is_cyr else ""
     deep_link = f"{base_url}{prefix}/books/{safe_id}/{page_number}"
     if quote:
         deep_link = f"{deep_link}?quote={url_quote(quote)}"
@@ -292,23 +300,31 @@ async def share_page(
     raw_title = title_en or (book.title or "")
     if is_uly:
         raw_title = uey_to_uly(raw_title, title_case=True)
+    elif is_cyr:
+        raw_title = uey_to_cyr(raw_title, title_case=True)
     title = html.escape(raw_title)
     page_label = (
         f"Page {page_number}"
         if is_en
         else f"{page_number}-bet"
         if is_uly
+        else f"{page_number}-бәт"
+        if is_cyr
         else f"{page_number}-بەت"
     )
     og_title = f"{title} — {page_label}" if title else page_label
-    html_lang = "en" if is_en else "ug-Latn" if is_uly else "ug"
-    html_dir = "ltr" if (is_en or is_uly) else "rtl"
-    site_name = "Kitabim.AI" if (is_en or is_uly) else "كىتابىم"
+    html_lang = (
+        "en" if is_en else "ug-Latn" if is_uly else "ug-Cyrl" if is_cyr else "ug"
+    )
+    html_dir = "ltr" if (is_en or is_uly or is_cyr) else "rtl"
+    site_name = "Kitabim.AI" if (is_en or is_uly or is_cyr) else "كىتابىم"
 
     if quote:
         raw_desc = " ".join(quote.split())
         if is_uly:
             raw_desc = uey_to_uly(raw_desc, sentence_case=True)
+        elif is_cyr:
+            raw_desc = uey_to_cyr(raw_desc, sentence_case=True)
         description = html.escape(raw_desc)
     elif page_number > 20:
         description = og_title
@@ -318,6 +334,8 @@ async def share_page(
         raw_desc = " ".join(snippet.split())
         if is_uly:
             raw_desc = uey_to_uly(raw_desc, sentence_case=True)
+        elif is_cyr:
+            raw_desc = uey_to_cyr(raw_desc, sentence_case=True)
         description = html.escape(raw_desc)
 
     cover_url = f"{base_url}/api/covers/{safe_id}.jpg"

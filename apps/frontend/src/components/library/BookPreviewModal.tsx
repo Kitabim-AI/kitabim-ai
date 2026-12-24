@@ -15,7 +15,7 @@ import { getCategoryLabel } from '../../constants/categories';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 import { ShareModal } from '../share/ShareModal';
@@ -123,7 +123,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
   const { t, language } = useI18n();
   const { isAuthenticated } = useAuth();
   const dir = isLtrLanguage(language) ? 'ltr' : 'rtl';
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -136,7 +136,7 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({
 
   const showingEnglishSummary = language === 'en' && Boolean(summaryEnText);
   const rawSummary = showingEnglishSummary ? summaryEnText : summaryText;
-  const displayedSummary = isUly && rawSummary ? ueyToUly(rawSummary, { sentenceCase: true }) : rawSummary;
+  const displayedSummary = isUly && rawSummary ? convertUyghurForDisplay(rawSummary, language, { sentenceCase: true }) : rawSummary;
 
   // Open native modal dialog and attach light-dismiss fallback where closedBy is absent
   useEffect(() => {

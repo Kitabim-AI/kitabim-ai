@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { getCategoryLabel } from '../../constants/categories';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
+import { isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { getBookDisplayAuthor, getBookDisplayTitle } from '../../utils/bookLocalization';
 
 const COVER_PALETTES: readonly [string, string, string][] = [
@@ -41,7 +42,7 @@ export const LibraryBookCover: React.FC<LibraryBookCoverProps> = ({
 }) => {
   const { t, language } = useI18n();
   const isLtr = isLtrLanguage(language);
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const [imgFailed, setImgFailed] = useState(false);
   const [c1, c2, c3] = getBookPalette(book.id || book.title || 'book');
 

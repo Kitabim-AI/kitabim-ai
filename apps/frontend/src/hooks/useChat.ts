@@ -11,7 +11,7 @@ import {
   submitChatFeedback,
 } from '../services/geminiService';
 import { PersistenceService } from '../services/persistenceService';
-import { ulyToUey } from '../utils/uyghurTranslit';
+import { inputToUey, isConvertedUyghurScript } from '../utils/uyghurScript';
 import { useNotification } from '../context/NotificationContext';
 import { useAuth } from './useAuth';
 
@@ -408,7 +408,9 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
       const historyToSend = [...chatMessages, userMsg];
       const activeUiLang =
         typeof localStorage !== 'undefined' ? localStorage.getItem('kitabim_language') : null;
-      const apiQuestion = activeUiLang === 'uly' ? ulyToUey(userMsg.text) : userMsg.text;
+      const apiQuestion = activeUiLang && isConvertedUyghurScript(activeUiLang)
+        ? inputToUey(userMsg.text, activeUiLang)
+        : userMsg.text;
 
       await chatWithBookStream(
         {

@@ -6,7 +6,12 @@ import { useContentSearch } from '../../hooks/useContentSearch';
 import { useLookupSearch } from '../../hooks/useLookupSearch';
 import { useSpellingCheck } from '../../hooks/useSpellingCheck';
 import { useI18n } from '../../i18n/I18nContext';
-import { ueyToUly, ulyToUey } from '../../utils/uyghurTranslit';
+import {
+  convertUyghurForDisplay,
+  getScriptListSeparator,
+  inputToUey,
+  isConvertedUyghurScript,
+} from '../../utils/uyghurScript';
 import {
   DictionaryEntry,
   EnglishUyghurEntry,
@@ -36,14 +41,14 @@ const queryFor = (tab: SearchTabKey, activeTab: SearchTabKey, query: string) =>
 
 export const HomeSearchTabResults: React.FC<HomeSearchTabResultsProps> = ({ activeTab, query, pageSize, onOpenBook }) => {
   const { t, language } = useI18n();
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const isEditor = useIsEditor();
 
-  // Convert ULY queries back to canonical UEY for Uyghur search endpoints (keep en-ug in English).
-  const apiQuery = isUly && activeTab !== 'en-ug' ? ulyToUey(query) : query;
+  // Convert ULY/Cyrillic queries back to canonical UEY for Uyghur search endpoints (keep en-ug in English).
+  const apiQuery = isUly && activeTab !== 'en-ug' ? inputToUey(query, language) : query;
 
   const conv = (text?: string | null, opts?: { titleCase?: boolean; sentenceCase?: boolean }) =>
-    isUly && text ? ueyToUly(text, opts) : (text ?? '');
+    isUly && text ? convertUyghurForDisplay(text, language, opts) : (text ?? '');
 
   const mapDictionary = (e: DictionaryEntry): LookupItem => ({
     id: e.id,
@@ -69,7 +74,7 @@ export const HomeSearchTabResults: React.FC<HomeSearchTabResultsProps> = ({ acti
     id: e.id,
     primary: conv(e.word, { sentenceCase: true }),
     secondary: Array.isArray(e.synonyms)
-      ? e.synonyms.map((s) => conv(s)).join(isUly ? ', ' : '، ')
+      ? e.synonyms.map((s) => conv(s)).join(getScriptListSeparator(language))
       : '',
   });
   const mapEnUg = (e: EnglishUyghurEntry): LookupItem => ({

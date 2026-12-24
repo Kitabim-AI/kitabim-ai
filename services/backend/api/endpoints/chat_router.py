@@ -341,7 +341,7 @@ async def submit_chat_feedback(
 @router.get("/recent-questions")
 async def get_recent_questions(
     limit: int = Query(10, ge=1, le=50),
-    language: Optional[str] = Query(None, pattern="^(ug|en|uly)$"),
+    language: Optional[str] = Query(None, pattern="^(ug|en|uly|cyr)$"),
     session: AsyncSession = Depends(get_session),
 ):
     """Return recent distinct first-turn questions for the home page rotator.
@@ -351,7 +351,7 @@ async def get_recent_questions(
     from app.db.repositories.rag_evaluations_repository import RAGEvaluationsRepository
 
     repo = RAGEvaluationsRepository(session)
-    normalized_lang = "ug" if language == "uly" else language
+    normalized_lang = "ug" if language in ("uly", "cyr") else language
     questions = await repo.get_recent_standalone_questions(
         limit=limit, language=normalized_lang or get_current_lang()
     )

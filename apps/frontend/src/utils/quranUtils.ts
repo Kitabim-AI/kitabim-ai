@@ -82,9 +82,20 @@ export const formatQuranAyahUg = (text: string): string => {
   return t + '.';
 };
 
-import { ueyToUly } from './uyghurTranslit';
+import { convertUyghurForDisplay } from './uyghurScript';
 
 /** Formats a Quran ayah translation in standard 2008 ULY (keeps Arabic script untouched). */
 export const formatQuranAyahUly = (text: string): string => {
-  return ueyToUly(formatQuranAyahUg(text), { sentenceCase: true, preserveArabic: true });
+  return convertUyghurForDisplay(formatQuranAyahUg(text), 'uly', { sentenceCase: true, preserveArabic: true });
+};
+
+/** Formats a Quran ayah translation in authentic Uyghur Cyrillic (keeps Arabic script untouched). */
+export const formatQuranAyahCyr = (text: string): string => {
+  return convertUyghurForDisplay(formatQuranAyahUg(text), 'cyr', { sentenceCase: true, preserveArabic: true });
+};
+
+/** Formats a Quran ayah translation for the active script ('ug' | 'uly' | 'cyr'). */
+export const formatQuranAyahForLanguage = (text: string, language: string): string => {
+  const base = formatQuranAyahUg(text);
+  return convertUyghurForDisplay(base, language, { sentenceCase: true, preserveArabic: true });
 };

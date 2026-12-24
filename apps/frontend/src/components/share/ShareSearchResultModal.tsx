@@ -37,7 +37,7 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
 }) => {
   const { t, language, dir } = useI18n();
   const isEnglish = language === 'en';
-  const isUly = language === 'uly';
+  const isUly = language === 'uly' || language === 'cyr';
   const isLtr = isEnglish || isUly;
   const uiTextClass = isLtr ? '' : 'uyghur-text';
   const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
@@ -49,7 +49,8 @@ export const ShareSearchResultModal: React.FC<ShareSearchResultModalProps> = ({
   const ogParams = new URLSearchParams();
   if (quote) ogParams.set('quote', quote);
   if (isEnglish) ogParams.set('lang', 'en');
-  if (isUly) ogParams.set('lang', 'uly');
+  if (language === 'uly') ogParams.set('lang', 'uly');
+  if (language === 'cyr') ogParams.set('lang', 'cyr');
   const ogQueryString = ogParams.toString() ? `?${ogParams.toString()}` : '';
   const quoteQueryParam = quote ? `?quote=${encodeURIComponent(quote)}` : '';
   const deepLink = pagePath

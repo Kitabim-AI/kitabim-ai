@@ -15,7 +15,11 @@ import { Bookmark } from '@shared/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import {
+  convertUyghurForDisplay,
+  formatShortPageBadge,
+  isConvertedUyghurScript,
+} from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { GuestAuthWall } from '../reader/GuestAuthWall';
 
@@ -377,13 +381,13 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
 
                   {/* Book Title */}
                   {(() => {
-                    const isUly = language === 'uly';
+                    const isUly = isConvertedUyghurScript(language);
                     const showingEnglish = language === 'en' && Boolean(book.bookTitleEn);
                     const isLtrTitle = showingEnglish || isUly;
                     const displayTitle = showingEnglish
                       ? book.bookTitleEn!
                       : isUly
-                        ? ueyToUly(book.bookTitle || '', { titleCase: true })
+                        ? convertUyghurForDisplay(book.bookTitle || '', language, { titleCase: true })
                         : book.bookTitle;
                     return (
                       <h3
@@ -434,8 +438,8 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             {/* Page Badge */}
-                            <span className={`px-2 py-0.5 text-[11px] font-bold rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] shrink-0 ${language === 'uly' ? '' : 'uyghur-text'}`}>
-                              {language === 'uly' ? `${bm.pageNumber}-bet` : `${bm.pageNumber}-بەت`}
+                            <span className={`px-2 py-0.5 text-[11px] font-bold rounded-lg bg-[#0369a1]/10 dark:bg-[#38bdf8]/10 text-[#0369a1] dark:text-[#38bdf8] shrink-0 ${isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}>
+                              {formatShortPageBadge(bm.pageNumber, language)}
                             </span>
 
                             {/* Title / Inline Rename Input */}
@@ -477,9 +481,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                                     bm.quoteText
                                   )
                                 }
-                                className={`text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 truncate cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors ${language === 'uly' ? '' : 'uyghur-text '}flex-1`}
+                                className={`text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 truncate cursor-pointer hover:text-[#0369a1] dark:hover:text-[#38bdf8] transition-colors ${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}flex-1`}
                               >
-                                {language === 'uly' ? ueyToUly(bm.name || '', { sentenceCase: true }) : bm.name}
+                                {isConvertedUyghurScript(language) ? convertUyghurForDisplay(bm.name || '', language, { sentenceCase: true }) : bm.name}
                               </span>
                             )}
                           </div>
@@ -523,8 +527,8 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                               size={12}
                               className="text-[#0369a1] dark:text-[#38bdf8] shrink-0 mt-0.5 rotate-180"
                             />
-                            <p className={`text-xs text-slate-600 dark:text-slate-300 font-serif italic line-clamp-2 leading-relaxed ${language === 'uly' ? '' : 'uyghur-text'}`}>
-                              "{language === 'uly' ? ueyToUly(bm.quoteText, { sentenceCase: true }) : bm.quoteText}"
+                            <p className={`text-xs text-slate-600 dark:text-slate-300 font-serif italic line-clamp-2 leading-relaxed ${isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}>
+                              "{isConvertedUyghurScript(language) ? convertUyghurForDisplay(bm.quoteText, language, { sentenceCase: true }) : bm.quoteText}"
                             </p>
                           </div>
                         )}

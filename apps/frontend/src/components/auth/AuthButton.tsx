@@ -155,7 +155,9 @@ export function OAuthButtonGroup({ className = '', align = 'down', side = 'left'
                   ? `${option.name} بىلەن كىرىش`
                   : language === 'uly'
                     ? `${option.name} bilen kirish`
-                    : `Sign in with ${option.name}`}
+                    : language === 'cyr'
+                      ? `${option.name} билән кириш`
+                      : `Sign in with ${option.name}`}
               </span>
               <ChevronDown size={14} className="opacity-0 group-hover:opacity-100 -rotate-90 transition-all" style={{ color: option.color }} strokeWidth={3} />
             </button>

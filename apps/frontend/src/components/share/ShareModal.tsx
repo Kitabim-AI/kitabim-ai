@@ -81,10 +81,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ book, onClose }) => {
   };
 
   const isEnglish = language === 'en';
-  const isUly = language === 'uly';
+  const isUly = language === 'uly' || language === 'cyr';
   const isLtr = isEnglish || isUly;
   const uiTextClass = isLtr ? '' : 'uyghur-text';
-  const langQuery = isEnglish ? '?lang=en' : isUly ? '?lang=uly' : '';
+  const langQuery = isEnglish ? '?lang=en' : language === 'uly' ? '?lang=uly' : language === 'cyr' ? '?lang=cyr' : '';
   const shareUrl = `${window.location.origin}/api/share/book/${book.id}${langQuery}`;
   const deepLink = `${window.location.origin}${withLocalePrefix(`/books/${book.id}`, language)}`;
 

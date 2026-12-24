@@ -256,7 +256,7 @@ export function capitalizeFirst(text: string): string {
 export function capitalizeSentences(text: string): string {
   if (!text) return '';
   return text.replace(
-    /(^|[.!?]\s+|[.!?][\u201D"’\])]\s+|^\s*[-*•]\s+|\n+\s*)([\u201C"'\u2018(\[]*)(\p{Ll})/gu,
+    /(^|[.!?]\s+|[.!?][\u201D"’»\])]\s+|^\s*[-*•]\s+|\n+\s*)([\u201C"'«\u2018(\[]*)(\p{Ll})/gu,
     (_m, prefix: string, openQuote: string, letter: string) => `${prefix}${openQuote}${letter.toUpperCase()}`
   );
 }

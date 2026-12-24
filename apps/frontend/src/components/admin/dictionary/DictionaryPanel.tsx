@@ -18,7 +18,7 @@ import { useIsAdmin } from '../../../hooks/useAuth';
 import { useI18n } from '../../../i18n/I18nContext';
 import { authFetch } from '../../../services/authService';
 import { UYGHUR_ALPHABET, getAlphabetLabel, sortByUyghurAlphabet, parseDefinition } from '../../../utils/uyghurAlphabet';
-import { ueyToUly, ulyToUey } from '../../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, inputToUey, isConvertedUyghurScript } from '../../../utils/uyghurScript';
 
 interface DictionaryEntry {
   id: number;
@@ -108,7 +108,7 @@ export const DictionaryPanel: React.FC = () => {
 
     setIsSearching(true);
     try {
-      const apiQ = language === 'uly' ? ulyToUey(trimmed) : trimmed;
+      const apiQ = isConvertedUyghurScript(language) ? inputToUey(trimmed, language) : trimmed;
       const resp = await authFetch(`/api/dictionary/search?q=${encodeURIComponent(apiQ)}&limit=10`, {
         signal: controller.signal,
       });
@@ -270,7 +270,7 @@ export const DictionaryPanel: React.FC = () => {
             <button
               key={group}
               onClick={() => handleGroupSelect(group)}
-              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] ${language === 'uly' ? '' : 'uyghur-text '}transition-all border ${
+              className={`px-3 py-1 rounded-full text-[13px] md:text-[14px] ${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}transition-all border ${
                 activeGroup === group
                   ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 border-[#0369a1] dark:border-[#38bdf8]'
                   : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-[#0369a1]/40 dark:hover:border-[#38bdf8]/40 hover:text-[#0369a1] dark:hover:text-[#38bdf8]'
@@ -315,13 +315,13 @@ export const DictionaryPanel: React.FC = () => {
                     >
                       <div className="flex-1 min-w-0 pr-2">
                         <div className="flex items-center gap-3">
-                          <span className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100`}>
-                             {language === 'uly' ? ueyToUly(entry.word, { sentenceCase: true }) : entry.word}
+                          <span className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-sm sm:text-lg font-bold text-slate-800 dark:text-slate-100`}>
+                             {isConvertedUyghurScript(language) ? convertUyghurForDisplay(entry.word, language, { sentenceCase: true }) : entry.word}
                           </span>
                         </div>
                         {entry.definition && (
-                          <p className={`${language === 'uly' ? '' : 'uyghur-text '}text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap`}>
-                             {parseDefinition(language === 'uly' ? ueyToUly(entry.definition, { sentenceCase: true }) : entry.definition).map((chunk, idx) => {
+                          <p className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-sm sm:text-lg text-slate-500 dark:text-slate-400 font-normal leading-relaxed mt-1.5 whitespace-pre-wrap`}>
+                             {parseDefinition(isConvertedUyghurScript(language) ? convertUyghurForDisplay(entry.definition, language, { sentenceCase: true }) : entry.definition).map((chunk, idx) => {
                                if (chunk.type === 'br') {
                                  return <br key={idx} />;
                                }

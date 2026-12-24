@@ -19,6 +19,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
   const languages: { code: Language; label: string; shortLabel: string; inlineLabel: string }[] = [
     { code: 'ug', label: 'ئۇيغۇرچە', shortLabel: 'UG', inlineLabel: 'ئۇيغۇرچە' },
     { code: 'uly', label: 'Uyghurche', shortLabel: 'ULY', inlineLabel: 'ULY' },
+    { code: 'cyr', label: 'Уйғурчә', shortLabel: 'CYR', inlineLabel: 'Уйғурчә' },
     { code: 'en', label: 'English', shortLabel: 'EN', inlineLabel: 'EN' },
   ];
 
@@ -41,13 +42,13 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
 
   if (inline) {
     return (
-      <div className="flex items-center gap-2">
+      <div className="grid grid-cols-2 gap-2">
         {languages.map((lang) => (
           <button
             key={lang.code}
             type="button"
             onClick={() => handleChoose(lang.code)}
-            className={`flex-1 px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
+            className={`px-3 py-2.5 rounded-2xl text-sm font-medium transition-all ${
               language === lang.code
                 ? 'bg-[#0369a1] dark:bg-[#38bdf8] text-white dark:text-slate-950 shadow-sm'
                 : 'bg-slate-100/80 dark:bg-slate-800/80 text-[#4a5568] dark:text-slate-300 hover:bg-[#0369a1]/10 dark:hover:bg-[#38bdf8]/10'

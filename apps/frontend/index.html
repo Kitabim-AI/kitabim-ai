@@ -31,17 +31,17 @@
       if (meta) meta.setAttribute('content', t);
       var lang = 'ug';
       try {
-        var pathMatch = window.location.pathname.match(/^\/(en|uly)(\/|$)/i);
+        var pathMatch = window.location.pathname.match(/^\/(en|uly|cyr)(\/|$)/i);
         if (pathMatch) {
           lang = pathMatch[1].toLowerCase();
           localStorage.setItem('kitabim_language', lang);
         } else {
           var savedLang = localStorage.getItem('kitabim_language');
-          if (savedLang === 'en' || savedLang === 'ug' || savedLang === 'uly') lang = savedLang;
+          if (savedLang === 'en' || savedLang === 'ug' || savedLang === 'uly' || savedLang === 'cyr') lang = savedLang;
         }
       } catch (e) {}
-      document.documentElement.lang = lang === 'uly' ? 'ug-Latn' : lang;
-      document.documentElement.dir = (lang === 'en' || lang === 'uly') ? 'ltr' : 'rtl';
+      document.documentElement.lang = lang === 'uly' ? 'ug-Latn' : lang === 'cyr' ? 'ug-Cyrl' : lang;
+      document.documentElement.dir = (lang === 'en' || lang === 'uly' || lang === 'cyr') ? 'ltr' : 'rtl';
     })();
   </script>
   <style>

@@ -33,7 +33,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { AgentStep } from '../../hooks/useChat';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { translations } from '../../i18n/i18n';
 import { getShowChatCost, getTtsEnabled, initAppConfig } from '../../services/authService';
 import { formatAnswerCost, formatCostBreakdownTooltip } from '../../utils/costUtils';
@@ -162,11 +162,11 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
 }) => {
   const { t, language, dir } = useI18n();
   const isEn = isLtrLanguage(language);
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const uiTextClass = isEn ? '' : 'uyghur-text';
   const detectMessageDir = (text: string): 'rtl' | 'ltr' => {
     if (isUly) return 'ltr';
-    const latinWords = (text.match(/[A-Za-z]{2,}/g) || []).length;
+    const latinWords = (text.match(/[A-Za-z\u0400-\u04FF]{2,}/g) || []).length;
     const arabicWords = (text.match(/[\u0600-\u06FF]{2,}/g) || []).length;
     if (latinWords === 0 && arabicWords === 0) return dir;
     // In English UI, mixed answers (English prose citing Uyghur book titles/authors)
@@ -395,8 +395,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                         isTocPage={false}
                         allowDashLists={true}
                         dir={detectMessageDir(msg.text)}
-                        lang={isUly ? toHtmlLang('uly') : (detectMessageDir(msg.text) === 'ltr' ? 'en' : 'ug')}
-                        transliterateToUly={isUly}
+                        lang={isUly ? toHtmlLang(language) : (detectMessageDir(msg.text) === 'ltr' ? 'en' : 'ug')}
+                        transliterateToUly={language === 'uly'}
                         onReferenceClick={handleReferenceClick}
                         className={msg.role === 'user' ? (detectMessageDir(msg.text) === 'ltr' ? '' : 'uyghur-text') : `text-white ${detectMessageDir(msg.text) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                         style={{ fontSize: `${chatFontSize}px` }}
@@ -552,8 +552,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                         isTocPage={false}
                         allowDashLists={true}
                         dir={detectMessageDir(streamingMessage)}
-                        lang={isUly ? toHtmlLang('uly') : (detectMessageDir(streamingMessage) === 'ltr' ? 'en' : 'ug')}
-                        transliterateToUly={isUly}
+                        lang={isUly ? toHtmlLang(language) : (detectMessageDir(streamingMessage) === 'ltr' ? 'en' : 'ug')}
+                        transliterateToUly={language === 'uly'}
                         onReferenceClick={handleReferenceClick}
                         className={`text-white/90 ${detectMessageDir(streamingMessage) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                         style={{ fontSize: `${chatFontSize}px` }}
@@ -731,12 +731,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                       ? conv.bookTitleEn.trim()
                       : conv.bookTitle;
                   const convBookTitle = isUly && rawConvBookTitle
-                    ? ueyToUly(rawConvBookTitle, { titleCase: true })
+                    ? convertUyghurForDisplay(rawConvBookTitle, language, { titleCase: true })
                     : rawConvBookTitle;
                   const rawConvTitle = conv.title || t('chat.conversationFallback');
                   const displayTitle = convBookTitle
                     ? t('chat.bookAboutTitle', { title: convBookTitle })
-                    : (isUly ? ueyToUly(rawConvTitle, { sentenceCase: true }) : rawConvTitle);
+                    : (isUly ? convertUyghurForDisplay(rawConvTitle, language, { sentenceCase: true }) : rawConvTitle);
 
                   return (
                     <div
@@ -952,15 +952,15 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                 style={{ fontSize: `${chatFontSize}px`, lineHeight: '1.8' }}
               >
                 {msg.role === 'user' ? (
-                  isUly ? ueyToUly(msg.text, { sentenceCase: true }) : msg.text
+                  isUly ? convertUyghurForDisplay(msg.text, language, { sentenceCase: true }) : msg.text
                 ) : (
                   <MarkdownContent
                     content={msg.text}
                     isTocPage={false}
                     allowDashLists={true}
                     dir={detectMessageDir(msg.text)}
-                    lang={isUly ? toHtmlLang('uly') : (detectMessageDir(msg.text) === 'ltr' ? 'en' : 'ug')}
-                    transliterateToUly={isUly}
+                    lang={isUly ? toHtmlLang(language) : (detectMessageDir(msg.text) === 'ltr' ? 'en' : 'ug')}
+                    transliterateToUly={language === 'uly'}
                     onReferenceClick={handleReferenceClick}
                     className={`text-white ${detectMessageDir(msg.text) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                     style={{ fontSize: `${chatFontSize}px` }}
@@ -1115,8 +1115,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                     isTocPage={false}
                     allowDashLists={true}
                     dir={detectMessageDir(streamingMessage)}
-                    lang={isUly ? toHtmlLang('uly') : (detectMessageDir(streamingMessage) === 'ltr' ? 'en' : 'ug')}
-                    transliterateToUly={isUly}
+                    lang={isUly ? toHtmlLang(language) : (detectMessageDir(streamingMessage) === 'ltr' ? 'en' : 'ug')}
+                    transliterateToUly={language === 'uly'}
                     onReferenceClick={handleReferenceClick}
                     className={`text-white/90 ${detectMessageDir(streamingMessage) === 'ltr' ? '' : 'uyghur-text'} [&_strong]:font-bold [&_strong]:text-white [&_code]:bg-white/20 [&_code]:text-white [&_blockquote]:text-white/90 [&_blockquote]:border-white/30 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white [&_h4]:text-white [&_h5]:text-white [&_h6]:text-white [&_a]:text-blue-100 [&_button]:text-blue-100 [&_a]:decoration-blue-100/50 [&_button]:decoration-blue-100/50`}
                     style={{ fontSize: `${chatFontSize}px` }}

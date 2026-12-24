@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
 import { PersistenceService } from '../../services/persistenceService';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 
 interface QuestionRotatorProps {
   className?: string;
@@ -30,8 +30,8 @@ export const QuestionRotator: React.FC<QuestionRotatorProps> = ({
     setCurrent(0);
     setVisible(true);
 
-    // ULY shares the Uyghur featured questions pool; display is converted to ULY client-side.
-    const fetchLang = language === 'uly' ? 'ug' : language;
+    // ULY and Cyrillic share the Uyghur featured questions pool; display is converted client-side.
+    const fetchLang = isConvertedUyghurScript(language) ? 'ug' : language;
     PersistenceService.getFeaturedQuestions(20, fetchLang).then((featured) => {
       if (cancelled || !Array.isArray(featured)) return;
       const normalized: FeaturedQuestionItem[] = featured
@@ -71,8 +71,8 @@ export const QuestionRotator: React.FC<QuestionRotatorProps> = ({
   const item = questions[current];
   if (!item?.question) return null;
 
-  const displayQuestion = language === 'uly'
-    ? ueyToUly(item.question, { sentenceCase: true })
+  const displayQuestion = isConvertedUyghurScript(language)
+    ? convertUyghurForDisplay(item.question, language, { sentenceCase: true })
     : item.question;
 
   return (

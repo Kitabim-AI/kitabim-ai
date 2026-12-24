@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import ForceGraph2D from 'react-force-graph-2d';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { useTheme } from '../../context/ThemeContext';
 import { useAppContext } from '../../context/AppContext';
 import { useNotification } from '../../context/NotificationContext';
@@ -65,6 +65,9 @@ const formatCentury = (century: number, lang: string) => {
   if (lang === 'uly') {
     return `${century}-esir`;
   }
+  if (lang === 'cyr') {
+    return `${century}-әсир`;
+  }
   const suffix = (c: number) => {
     if (c > 3 && c < 21) return 'th';
     switch (c % 10) {
@@ -93,6 +96,9 @@ const formatYear = (year: number, type: 'hijri' | 'gregorian', lang: string) => 
   if (lang === 'uly') {
     return type === 'hijri' ? `${year}-yili (h)` : `${year}-yili (m)`;
   }
+  if (lang === 'cyr') {
+    return type === 'hijri' ? `${year}-йили (һ)` : `${year}-йили (м)`;
+  }
   return type === 'hijri' ? `${year} AH` : `${year} CE`;
 };
 
@@ -108,10 +114,10 @@ export const GraphView: React.FC<GraphViewProps> = ({
   isModal = false,
 }) => {
   const { t, language, dir } = useI18n();
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const formatGraphLabel = (label?: string | null) =>
-    isUly && label ? ueyToUly(label, { titleCase: true }) : (label || '');
+    isUly && label ? convertUyghurForDisplay(label, language, { titleCase: true }) : (label || '');
   const { theme } = useTheme();
   const isThemeDark = theme === 'dark';
   const isAdmin = useIsAdmin();
@@ -957,10 +963,10 @@ export const GraphView: React.FC<GraphViewProps> = ({
           {selectedNode.context_summary && (
             <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-slate-950/80 border-slate-800/80' : 'bg-slate-50 border-slate-100'}`}>
               <div className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} font-medium mb-1`}>
-                {language === 'ug' ? 'مەزمۇن قىسقىچە مەزمۇنى' : isUly ? 'Mezmun qisqiche mezmuni' : 'Context Summary'}
+                {language === 'ug' ? 'مەزمۇن قىسقىچە مەزمۇنى' : language === 'uly' ? 'Mezmun qisqiche mezmuni' : language === 'cyr' ? 'Мәзмун қисқичә мәзмуни' : 'Context Summary'}
               </div>
               <div className={`text-xs ${isDark ? 'text-slate-200' : 'text-slate-800'} italic`}>
-                "{isUly ? ueyToUly(selectedNode.context_summary, { sentenceCase: true }) : selectedNode.context_summary}"
+                "{isUly ? convertUyghurForDisplay(selectedNode.context_summary, language, { sentenceCase: true }) : selectedNode.context_summary}"
               </div>
             </div>
           )}
@@ -1832,7 +1838,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                     {(language === 'en' && chunkDetailData?.bookTitleEn?.trim()
                       ? chunkDetailData.bookTitleEn.trim()
                       : isUly && chunkDetailData?.bookTitle
-                        ? ueyToUly(chunkDetailData.bookTitle, { titleCase: true })
+                        ? convertUyghurForDisplay(chunkDetailData.bookTitle, language, { titleCase: true })
                         : chunkDetailData?.bookTitle) || t('graph.sourceDocument')}
                   </h3>
                   {chunkDetailData && (
@@ -1864,7 +1870,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800/80">
                     <p className={`text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-200 ${isUly ? '' : 'uyghur-text '}whitespace-pre-wrap`}>
-                      {isUly ? ueyToUly(chunkDetailData.text, { sentenceCase: true }) : chunkDetailData.text}
+                      {isUly ? convertUyghurForDisplay(chunkDetailData.text, language, { sentenceCase: true }) : chunkDetailData.text}
                     </p>
                   </div>
                 </div>

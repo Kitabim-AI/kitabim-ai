@@ -8,7 +8,7 @@ import { useTextSelectionShare } from '../../hooks/useTextSelectionShare';
 import { useI18n } from '../../i18n/I18nContext';
 import { toHtmlLang } from '../../i18n/i18n';
 import { cleanShareText } from '../../utils/shareText';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ShareSearchResultModal } from '../share/ShareSearchResultModal';
 import { BookmarkPrompt } from './BookmarkPrompt';
@@ -229,10 +229,10 @@ export const PageItem: React.FC<PageItemProps> = React.memo(({
           <div ref={contentRef}>
             <MarkdownContent
               content={displayText}
-              dir={language === 'uly' ? 'ltr' : 'rtl'}
-              lang={language === 'uly' ? toHtmlLang('uly') : 'ug'}
+              dir={isConvertedUyghurScript(language) ? 'ltr' : 'rtl'}
+              lang={toHtmlLang(language)}
               transliterateToUly={language === 'uly'}
-              className={`${language === 'uly' ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100 ${contentFontClassName || ''}`}
+              className={`${isConvertedUyghurScript(language) ? '' : 'uyghur-text '}text-[#1a1a1a] dark:text-slate-100 ${contentFontClassName || ''}`}
               style={contentStyle}
               contentPageOffset={contentPageOffset}
               contentPageMap={contentPageMap}

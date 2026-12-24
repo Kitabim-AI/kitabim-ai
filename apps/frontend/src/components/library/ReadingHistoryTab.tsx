@@ -4,6 +4,7 @@ import { Book, ReadingProgressEntry } from '@shared/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
+import { isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { PersistenceService } from '../../services/persistenceService';
 import { GuestAuthWall } from '../reader/GuestAuthWall';
 
@@ -254,8 +255,8 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                   {/* Book Title */}
                   <h3
-                    dir={showingEnglishTitle || language === 'uly' ? 'ltr' : 'rtl'}
-                    className={`text-start font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] ${showingEnglishTitle || language === 'uly' ? '' : 'uyghur-text'}`}
+                    dir={showingEnglishTitle || isConvertedUyghurScript(language) ? 'ltr' : 'rtl'}
+                    className={`text-start font-bold text-[#1a1a1a] dark:text-slate-100 text-xs sm:text-base leading-snug line-clamp-2 min-h-[2.25rem] sm:min-h-[2.85rem] ${showingEnglishTitle || isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}
                     title={displayTitle}
                   >
                     {displayTitle}
@@ -264,7 +265,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
 
                 {/* Footer Metadata */}
                 <div className="flex items-center justify-between text-[10px] sm:text-xs pt-2 mt-2 border-t border-[#0369a1]/5 dark:border-[#38bdf8]/10">
-                  <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] ${showingEnglishAuthor || language === 'uly' ? '' : 'uyghur-text'}`}>
+                  <div className={`text-[#0369a1] dark:text-[#38bdf8] font-medium truncate max-w-[55%] ${showingEnglishAuthor || isConvertedUyghurScript(language) ? '' : 'uyghur-text'}`}>
                     {displayAuthor}
                   </div>
                   <div className="flex items-center gap-1.5 text-[#64748b] dark:text-slate-400 shrink-0 font-medium">

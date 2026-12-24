@@ -3,8 +3,8 @@ import React, { useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
 import { QuranAyah } from '../../services/searchTabsService';
-import { formatQuranAyahUg, formatQuranAyahUly, normalizeArabicWithAyah } from '../../utils/quranUtils';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { formatQuranAyahForLanguage, normalizeArabicWithAyah } from '../../utils/quranUtils';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { ShareSearchResultModal } from '../share/ShareSearchResultModal';
 
 interface QuranResultsListProps {
@@ -17,7 +17,7 @@ interface QuranResultsListProps {
 export const QuranResultsList: React.FC<QuranResultsListProps> = ({ items, isLoading, hasQuery, noResultsTitleKey }) => {
   const { t, language, dir } = useI18n();
   const isLtr = isLtrLanguage(language);
-  const isUly = language === 'uly';
+  const isUly = isConvertedUyghurScript(language);
   const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const [shareAyah, setShareAyah] = useState<QuranAyah | null>(null);
 
@@ -52,11 +52,9 @@ export const QuranResultsList: React.FC<QuranResultsListProps> = ({ items, isLoa
     <div className="w-full flex flex-col gap-4">
       {items.map((ayah) => {
         const displaySurahName = isUly
-          ? ueyToUly(ayah.surahNameUg, { titleCase: true })
+          ? convertUyghurForDisplay(ayah.surahNameUg, language, { titleCase: true })
           : ayah.surahNameUg;
-        const displayTranslation = isUly
-          ? formatQuranAyahUly(ayah.textUg)
-          : formatQuranAyahUg(ayah.textUg);
+        const displayTranslation = formatQuranAyahForLanguage(ayah.textUg, language);
 
         return (
           <div
@@ -84,7 +82,7 @@ export const QuranResultsList: React.FC<QuranResultsListProps> = ({ items, isLoa
             <p dir="rtl" lang="ar" className="arabic-text text-xl sm:text-2xl leading-loose text-[#1a1a1a] dark:text-slate-100 mb-3">
               {normalizeArabicWithAyah(ayah.textAr, ayah.ayah)}
             </p>
-            <p dir={isUly ? 'ltr' : 'rtl'} lang={isUly ? toHtmlLang('uly') : 'ug'} className={`${isUly ? '' : 'uyghur-text'} text-base text-slate-600 dark:text-slate-300`}>
+            <p dir={isUly ? 'ltr' : 'rtl'} lang={isUly ? toHtmlLang(language) : 'ug'} className={`${isUly ? '' : 'uyghur-text'} text-base text-slate-600 dark:text-slate-300`}>
               {displayTranslation}
             </p>
           </div>
@@ -93,8 +91,8 @@ export const QuranResultsList: React.FC<QuranResultsListProps> = ({ items, isLoa
 
       {shareAyah && (
         <ShareSearchResultModal
-          title={`${isUly ? ueyToUly(shareAyah.surahNameUg, { titleCase: true }) : shareAyah.surahNameUg} (${shareAyah.surah}:${shareAyah.ayah})`}
-          content={`${normalizeArabicWithAyah(shareAyah.textAr, shareAyah.ayah)}\n\n${isUly ? formatQuranAyahUly(shareAyah.textUg) : formatQuranAyahUg(shareAyah.textUg)}`}
+          title={`${isUly ? convertUyghurForDisplay(shareAyah.surahNameUg, language, { titleCase: true }) : shareAyah.surahNameUg} (${shareAyah.surah}:${shareAyah.ayah})`}
+          content={`${normalizeArabicWithAyah(shareAyah.textAr, shareAyah.ayah)}\n\n${formatQuranAyahForLanguage(shareAyah.textUg, language)}`}
           sourceLabel={`Quran ${shareAyah.surah}:${shareAyah.ayah}`}
           onClose={() => setShareAyah(null)}
         />

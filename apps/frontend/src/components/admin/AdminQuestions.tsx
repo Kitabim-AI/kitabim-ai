@@ -5,8 +5,8 @@
 import { AlertCircle, BookOpen, Globe, Loader, MessageSquare, RefreshCw, Search, Volume2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18nContext';
-import { isLtrLanguage } from '../../i18n/i18n';
-import { ueyToUly } from '../../utils/uyghurTranslit';
+import { isLtrLanguage, toHtmlLang } from '../../i18n/i18n';
+import { convertUyghurForDisplay, isConvertedUyghurScript } from '../../utils/uyghurScript';
 import { authFetch } from '../../services/authService';
 import { formatAnswerCost } from '../../utils/costUtils';
 import { formatLocalizedDateTime } from '../../utils/dateUtils';
@@ -325,24 +325,24 @@ export function AdminQuestions() {
                           }}
                         >
                           <p
-                            className={`${q.language === 'en' || language === 'uly' ? '' : 'uyghur-text'} text-[#1a1a1a] dark:text-slate-100 font-semibold text-[13px] sm:text-[15px] md:text-[16px] lg:text-[17px] leading-relaxed line-clamp-3 break-words group-hover/title:text-[#0369a1] dark:group-hover/title:text-[#38bdf8] transition-colors`}
-                            lang={language === 'uly' ? 'ug-Latn' : (q.language === 'en' ? 'en' : 'ug')}
-                            dir={language === 'uly' || q.language === 'en' ? 'ltr' : 'rtl'}
+                            className={`${q.language === 'en' || isConvertedUyghurScript(language) ? '' : 'uyghur-text'} text-[#1a1a1a] dark:text-slate-100 font-semibold text-[13px] sm:text-[15px] md:text-[16px] lg:text-[17px] leading-relaxed line-clamp-3 break-words group-hover/title:text-[#0369a1] dark:group-hover/title:text-[#38bdf8] transition-colors`}
+                            lang={isConvertedUyghurScript(language) ? toHtmlLang(language) : (q.language === 'en' ? 'en' : 'ug')}
+                            dir={isConvertedUyghurScript(language) || q.language === 'en' ? 'ltr' : 'rtl'}
                             title={t('admin.questions.viewDetails')}
                           >
-                            <bdi dir={language === 'uly' ? 'ltr' : 'auto'}>
-                              {language === 'uly' ? ueyToUly(q.question, { sentenceCase: true }) : q.question}
+                            <bdi dir={isConvertedUyghurScript(language) ? 'ltr' : 'auto'}>
+                              {isConvertedUyghurScript(language) ? convertUyghurForDisplay(q.question, language, { sentenceCase: true }) : q.question}
                             </bdi>
                           </p>
                           {(!q.isGlobal || q.bookTitle || q.bookId) && (q.bookTitle || q.bookId) && (() => {
-                            const isUly = language === 'uly';
+                            const isUly = isConvertedUyghurScript(language);
                             const hasEnBookTitle = language === 'en' && Boolean(q.bookTitleEn?.trim());
                             const isLtrBookTitle = isUly || hasEnBookTitle;
                             const displayBookTitle =
                               (hasEnBookTitle
                                 ? q.bookTitleEn!.trim()
                                 : isUly && q.bookTitle
-                                  ? ueyToUly(q.bookTitle, { titleCase: true })
+                                  ? convertUyghurForDisplay(q.bookTitle, language, { titleCase: true })
                                   : q.bookTitle) || q.bookId || undefined;
                             return (
                               <div className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400/90 font-medium mt-0.5">
