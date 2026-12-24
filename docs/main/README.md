@@ -1,6 +1,6 @@
 # Kitabim.ai Documentation
 
-Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and RAG-powered conversational reading of Uyghur-language books. This directory contains the technical documentation for the platform.
+Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and cross-lingual RAG-powered conversational reading of Uyghur-language books — with both a default **Uyghur (`ug`, RTL at `/`)** interface and a full **English (`en`, LTR at `/en/`)** interface. This directory contains the technical documentation for the platform.
 
 ---
 
@@ -24,8 +24,8 @@ Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and 
 | [CHUNKING_DESIGN.md](CHUNKING_DESIGN.md) | Two-tier book structure extraction (`book_sections`), section-stream chunking, morphology-aware BM25 sidecar, TOC page handling |
 | [EMBEDDING_DESIGN.md](EMBEDDING_DESIGN.md) | Gemini embedding generation, pgvector storage, `text_hash` vector carry-over, batch embedding mode |
 | [SPELLCHECK_DESIGN.md](SPELLCHECK_DESIGN.md) | Lexicon + Uyghur morphological spellcheck, active auto-correct rules, and per-book OCR auto-healing |
-| [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) | Book-level 4-section analytical summary generation + embedding (online & Gemini Batch API modes) |
-| [CHAT_RAG_DESIGN.md](CHAT_RAG_DESIGN.md) | `ChatOrchestrator` — retrieval, Google ADK agent tools, reranking, judge scoring, tool reference |
+| [SUMMARY_DESIGN.md](SUMMARY_DESIGN.md) | Book-level 4-section analytical summary generation (2-pass `draft` → `polish` Uyghur copy-edit + English `summary_en`) + embedding (online & Gemini Batch API modes) |
+| [CHAT_RAG_DESIGN.md](CHAT_RAG_DESIGN.md) | `ChatOrchestrator` — cross-lingual retrieval (`ug`/`en`), Google ADK agent tools, reranking, judge scoring, tool reference |
 | [KNOWLEDGE_GRAPH_DESIGN.md](KNOWLEDGE_GRAPH_DESIGN.md) | Entity/relationship extraction and entity resolution into Neo4j (GraphRAG) |
 
 `ChatOrchestrator` (`packages/backend-core/app/services/chat/`) is the only chat pipeline today — it persists conversation history and backs both `POST /api/chat/` and `POST /api/chat/stream`. A legacy alternate pipeline (`RAGService`/`HandlerRegistry`) was deleted during the ADK-chat consolidation — see `docs/superpowers/plans/2026-08-12-adk-chat-consolidation.md` for the migration.
@@ -34,7 +34,7 @@ Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and 
 
 | Document | Contents |
 |----------|----------|
-| [UI_CSS_STANDARD.md](UI_CSS_STANDARD.md) | Frontend Tailwind conventions, dark mode, RTL handling |
+| [UI_CSS_STANDARD.md](UI_CSS_STANDARD.md) | Frontend Tailwind conventions, dark mode, bilingual RTL/LTR & logical CSS handling |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Product requirements, user roles/permissions, feature specifications |
 | [openapi.json](openapi.json) | Generated OpenAPI specification for the REST API |
 
@@ -65,7 +65,7 @@ Kitabim.ai is a monorepo platform for OCR digitization, editorial curation, and 
 - **Cache/Queue:** Redis 7
 - **Backend:** Python 3.13 (`python:3.13-slim-trixie`, OpenSSL 3.5+), FastAPI, SQLAlchemy 2.0 (async) + `asyncpg` (Direct TLS `verify-ca` in production), `PyJWT` (`HS384`/`HS256`/`HS512`)
 - **Worker:** ARQ (async Redis queue)
-- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS (served behind `nginx:1.28-alpine` with OpenSSL 3.5+)
+- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS (bilingual `ug` RTL / `en` LTR via `/en/` subpath, self-hosted `/vendor/pdfjs/`, served behind `nginx:1.28-alpine` with OpenSSL 3.5+)
 - **AI:** Google Gemini — models are read from `system_configs` at request time, never hardcoded (see [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#7-gemini-integration-strategy) for current defaults). Built on `google-genai` (direct generation, embeddings, Gemini Decisions API `gemini-decision-2` reranker/judge, Gemini TTS audio, and Batch API) and `google-adk` (`ChatOrchestrator`'s retrieval + answer agent tool execution).
 - **Storage:** Google Cloud Storage (`GCS_DATA_BUCKET` + `GCS_MEDIA_BUCKET` via keyless GCE Metadata Server ADC) + local `./data/` volume
 - **Deployment:** Docker Compose on GCP Compute Engine with hybrid Post-Quantum TLS 1.3 (`X25519MLKEM768`), Cloud SQL `ENCRYPTED_ONLY` Direct TLS, and IAP-only SSH (`--tunnel-through-iap`)

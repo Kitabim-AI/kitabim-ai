@@ -40,7 +40,7 @@ Uyghur literature and historical publications exist overwhelmingly in physical f
 ## Key Features
 
 ### 📄 Ingestion & Digitization Pipeline
-- **Gemini Vision & Standalone Surya + Pütük ONNX OCR**: Page-by-page text extraction from uploaded PDFs/DOCXs with Uyghur script normalization. Supports cloud interactive/Gemini Batch API modes (`ocr_batch_enabled`, `embed_batch_enabled`, `summary_batch_enabled`) as well as the standalone local/Colab GPU client (`clients/kitabim-ocr`: Surya 2.5 Uyghur v2 + Pütük ONNX + `gemini-decision-2` tie-breaking).
+- **Gemini Vision & Standalone Surya + Pütük ONNX OCR**: Page-by-page text extraction from uploaded PDFs/DOCXs with Uyghur script normalization. Supports cloud interactive/Gemini Batch API modes (`ocr_batch_enabled`, `embed_batch_enabled`, `summary_batch_enabled`) as well as the standalone local/Colab GPU client (`clients/kitabim-ocr`: Surya 2.5 Uyghur v2 + Pütük ONNX + `gemini-decision-2` tie-breaking, plus multi-book `batch_ocr.py`).
 - **Milestone State Machine**: Resumable, multi-stage processing pipeline (`OCR → Spell-Check → Structure → Chunking → Embedding → Summary → Graph Extraction`).
 - **Two-Tier Book Structure & Printed Page Alignment**: Deterministic printed-page solver and `BookSection` hierarchy (`chapter → work`) feeding section-aware chunking (`structure_scanner` / `structure_job`).
 - **Event-Driven Outbox**: Low-latency reactive trigger system (`pipeline_events` outbox + Event Dispatcher) ensuring swift stage handoffs without waiting for cron intervals.
@@ -62,7 +62,9 @@ Uyghur literature and historical publications exist overwhelmingly in physical f
 - **Human-in-the-Loop OCR Correction**: Dedicated spell-check review workspace (`SpellCheckPanel` / `SpellCheckView`) where editors accept, edit, skip, or dictionary-add flagged OCR words per page, with confidence badges and full state tracking (`page_spell_issues`).
 - **Bulk & Per-Book OCR Auto-Correction**: Scheduled daily job (`auto_correct_scanner` / `auto_correct_job`), per-book admin trigger (`book_auto_correct_job`), and high-precision lexicon/1-edit optical auto-healing (`ocr_auto_heal_service`).
 - **Gemini Text-to-Speech (TTS) Audio**: Streaming Uyghur answer audio synthesis with MP3 caching and per-role daily quotas (`tts_router`, `tts_service`, `AnswerAudioPlayer`).
-- **Interactive Reader & Curation UI**: Modern React 19 SPA with PDF viewer, in-reader query assistant, spellcheck review workspace, and admin analytics panel.
+- **Bilingual UI & Cross-Lingual Chat (`ug` RTL / `en` LTR)**: Full English UI accessible at `/en/` (same origin, shared cookies, pre-paint direction detection via `localePath.ts`) alongside the default Uyghur RTL interface. `ChatOrchestrator` answers in the active UI language (`Accept-Language` / `response_lang`), isolates `rag_evaluations` featured questions and caches per language (`language` column), and localizes book titles, authors, categories, summaries (`title_en`, `author_en`, `summary_en`), and OpenGraph share previews (`?lang=en`) with clean Uyghur fallbacks. The English assistant brand name is **`Zérekchaq`**.
+- **Two-Pass Book Summaries (`draft` → `polish`)**: After generating the 3–4 section Uyghur summary draft, an optional second pass (`summary_editor_enabled`, default `gemini-4-carbon`) copy-edits the Uyghur text and produces a faithful English translation (`book_summaries.summary_en`).
+- **Interactive Reader & Curation UI**: Modern React 19 SPA with self-hosted PDF.js (`/vendor/pdfjs/`), `BookCoverPage` reader covers, in-reader query assistant, spellcheck review workspace, `DictionaryScopeDropdown` home search tab bar, and admin analytics panel.
 
 ### 📚 Reference Dictionaries & Admin CRUD
 - **8 Integrated Reference Corpora**: General Uyghur dictionary, lexicon words, Uyghur personal names, historical terms (`history_dictionary_router` with full admin CRUD), proverbs, synonyms, English–Uyghur glossary, and Quran verses (`quran_router`).
@@ -344,7 +346,7 @@ Production releases run on GCP (`kitabim-ai-prod`: single Compute Engine VM `kit
 
 - **PostgreSQL as Source of Truth**: All book milestone states, page contents, users, and relational data reside in PostgreSQL with strict transactional guarantees.
 - **Pipeline Order & Idempotency**: Document processing enforces ordered pipeline milestones (`OCR → Chunking → Embedding → Spell-Check → Summary`), with stage handoffs executed via transactional outbox (`pipeline_events`).
-- **Prompt Language Policy**: All LLM system prompts in the codebase are authored strictly in English with Uyghur Arabic script output directives.
+- **Prompt Language Policy**: All LLM system prompts in the codebase are authored strictly in English, explicitly specifying output language and script (`ug` Uyghur Arabic script or `en` English depending on the active UI language).
 - **Authentication & RBAC**: API endpoints enforce JWT authentication and role-based permissions (`admin`, `editor`, `reader`), restricting unauthenticated guest readers to preview boundaries.
 
 ## Global Side Effects

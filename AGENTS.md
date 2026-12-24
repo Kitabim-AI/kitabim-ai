@@ -30,10 +30,11 @@ This file provides guidance for automated agents working in this repo.
 
 ## Key Domains
 1. **OCR Pipeline**: PDF → OCR → Chunking → Embedding → Word Index
-2. **RAG System**: Query → Retrieval → Gemini generation (multiple context handlers)
-3. **Spell-Check**: Uyghur spell-checking with custom auto-correct rules and dictionary
-4. **User Management**: JWT auth, OAuth providers, usage/rate limiting
-5. **Admin Panel**: System config, dictionary editor, auto-correct rules, user management, stats
+2. **RAG System**: Cross-lingual Query (`ug` / `en`) → Retrieval → Gemini generation (answer language follows active UI language)
+3. **Bilingual UI (`ug` RTL / `en` LTR)**: Uyghur is default at `/`; English UI lives at `/en/` subpath (shared origin & cookies, `apps/frontend/src/i18n/localePath.ts`). Book metadata uses `apps/frontend/src/utils/bookLocalization.ts` (`title_en`, `author_en`, fallback to Uyghur).
+4. **Spell-Check**: Uyghur spell-checking with custom auto-correct rules and dictionary
+5. **User Management**: JWT auth, OAuth providers, usage/rate limiting
+6. **Admin Panel**: System config, dictionary editor, auto-correct rules, user management, stats, per-language featured questions (`All | UG | EN`)
 
 ## Shared Configuration
 - Environment variables live at the repo root in `.env` (see `.env.template`).
@@ -72,4 +73,5 @@ This file provides guidance for automated agents working in this repo.
 - Worker-specific code (jobs, scanners) lives in `services/worker/`.
 - Keep secrets out of the frontend; all AI calls are proxied via the backend.
 - Prefer small, surgical edits; update docs when behavior changes.
-- **LLM Prompts Language Rule**: ALL LLM system prompts in code MUST be written in English. NEVER write LLM system prompts in Uyghur in the codebase. Explicitly specify input language and output language/script requirements in English within the prompt (e.g. *"Input book pages are in Uyghur. All output text fields must be strictly written in modern Uyghur using Uyghur Arabic script"*).
+- **LLM Prompts Language Rule**: ALL LLM system prompts in code MUST be written in English. NEVER write LLM system prompts in Uyghur in the codebase. Explicitly specify input language and output language/script requirements in English within the prompt (e.g. *"Input book pages are in Uyghur. All output text fields must be strictly written in modern Uyghur using Uyghur Arabic script"*, or target English output when serving `response_lang="en"` / `summary_en`).
+- **Bilingual UI / Regression Rule**: Never alter Uyghur (`ug` / `rtl`) text or layout when editing English (`en` / `ltr`) UI. Use logical CSS properties (`ps-*`, `pe-*`, `ms-*`, `me-*`, `start-*`, `end-*`, `text-start`) and `getBookDisplayTitle` / `getBookDisplayAuthor` from `apps/frontend/src/utils/bookLocalization.ts`. The English assistant name is **`Zérekchaq`**.
