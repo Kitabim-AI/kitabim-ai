@@ -448,9 +448,9 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
     async def update_feedback(
         self,
         eval_id: int,
-        feedback: str,
+        feedback: Optional[str],
     ) -> Optional[RAGEvaluation]:
-        """Record user thumbs-up/down feedback on an evaluation row."""
+        """Record or clear user thumbs-up/down feedback on an evaluation row."""
         values: dict = {"user_feedback": feedback}
 
         await self.session.execute(
