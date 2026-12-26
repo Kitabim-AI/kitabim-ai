@@ -341,7 +341,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     page,
     selectedCategory,
     view === 'library' ? librarySort.sortBy : 'uploadDate',
-    view === 'library' ? librarySort.order : -1
+    view === 'library' ? librarySort.order : -1,
+    view !== 'library' || activeTab === 'all-books'
   );
 
   const chat = useChat(view, selectedBook, currentPage);

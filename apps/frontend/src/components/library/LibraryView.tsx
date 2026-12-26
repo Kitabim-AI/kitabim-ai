@@ -1,4 +1,11 @@
-import { Book, CuratedCollectionItem, LibraryCategoryCount } from '@shared/types';
+import {
+  Book,
+  Bookmark,
+  CuratedCollectionItem,
+  LibraryCategoryCount,
+  LibraryShowcaseResponse,
+  ReadingProgressEntry,
+} from '@shared/types';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,7 +20,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { getCategoryLabel } from '../../constants/categories';
 import { useNotification } from '../../context/NotificationContext';
@@ -60,17 +67,56 @@ export const LibraryView: React.FC = () => {
 
   const [readingCount, setReadingCount] = useState<number | null>(null);
   const [bookmarksCount, setBookmarksCount] = useState<number | null>(null);
-  const [bookmarkedBookMap, setBookmarkedBookMap] = useState<Map<string, string>>(new Map());
-  const [categories, setCategories] = useState<LibraryCategoryCount[]>([]);
+  const [bookmarksList, setBookmarksList] = useState<Bookmark[]>([]);
+  const [isBookmarksLoading, setIsBookmarksLoading] = useState(false);
+  const [readingProgress, setReadingProgress] = useState<ReadingProgressEntry[]>([]);
+  const [isProgressLoading, setIsProgressLoading] = useState(false);
+  const [showcase, setShowcase] = useState<LibraryShowcaseResponse | null>(null);
+  const [isShowcaseLoading, setIsShowcaseLoading] = useState(false);
+  const [fallbackCategories, setFallbackCategories] = useState<LibraryCategoryCount[]>([]);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
-  const [showcasePool, setShowcasePool] = useState<Book[]>([]);
   const [localFilterInput, setLocalFilterInput] = useState<string>(searchQuery);
+
+  const fetchedShowcaseAuthRef = useRef<boolean | null>(null);
+  const fetchedProgressAuthRef = useRef<boolean | null>(null);
 
   // Preview Modal state (AI Summary)
   const [previewBook, setPreviewBook] = useState<Book | null>(null);
+
+  const categories = useMemo(
+    () => (showcase && showcase.categories.length > 0 ? showcase.categories : fallbackCategories),
+    [showcase, fallbackCategories]
+  );
+
+  const showcasePool = useMemo(() => {
+    if (!showcase) return [];
+    const map = new Map<string, Book>();
+    for (const f of showcase.featured) map.set(f.book.id, f.book);
+    for (const b of showcase.mostViewed) map.set(b.id, b);
+    for (const b of showcase.recentlyAdded) map.set(b.id, b);
+    for (const b of showcase.quickReads) map.set(b.id, b);
+    for (const item of showcase.trendingInAi) map.set(item.book.id, item.book);
+    for (const col of showcase.collections) {
+      for (const b of col.previewBooks) map.set(b.id, b);
+    }
+    for (const row of showcase.categoryRows) {
+      for (const b of row.books) map.set(b.id, b);
+    }
+    return Array.from(map.values());
+  }, [showcase]);
+
+  const bookmarkedBookMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const bm of bookmarksList) {
+      if (!map.has(bm.bookId)) {
+        map.set(bm.bookId, bm.id);
+      }
+    }
+    return map;
+  }, [bookmarksList]);
 
   const isProtectedLibraryTab =
     activeTab === 'reading' || activeTab === 'bookmarks' || activeTab === 'reading-bookmarks';
@@ -132,29 +178,88 @@ export const LibraryView: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [localFilterInput, searchQuery, setSearchQuery, language]);
 
-  // Load user's existing bookmarks so cards & modal reflect saved state
+  // Load user's existing bookmarks once per auth session and share across tabs
   useEffect(() => {
     if (!isAuthenticated || typeof PersistenceService.listBookmarks !== 'function') {
-      setBookmarkedBookMap(new Map());
+      setBookmarksList([]);
+      setIsBookmarksLoading(false);
       return;
     }
     let mounted = true;
+    setIsBookmarksLoading(true);
     PersistenceService.listBookmarks()
       .then((list) => {
         if (!mounted) return;
-        const map = new Map<string, string>();
-        for (const bm of list || []) {
-          if (!map.has(bm.bookId)) {
-            map.set(bm.bookId, bm.id);
-          }
-        }
-        setBookmarkedBookMap(map);
+        setBookmarksList(list || []);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) setBookmarksList([]);
+      })
+      .finally(() => {
+        if (mounted) setIsBookmarksLoading(false);
+      });
     return () => {
       mounted = false;
     };
   }, [isAuthenticated]);
+
+  // Fetch Library Showcase once when Discover tab is visited (cached across tab switches)
+  useEffect(() => {
+    if (!isDiscoverActive) return;
+    if (fetchedShowcaseAuthRef.current === isAuthenticated) return;
+
+    let mounted = true;
+    setIsShowcaseLoading(true);
+    PersistenceService.getLibraryShowcase()
+      .then((sc) => {
+        if (!mounted) return;
+        fetchedShowcaseAuthRef.current = isAuthenticated;
+        setShowcase(sc);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        fetchedShowcaseAuthRef.current = isAuthenticated;
+        setShowcase(null);
+      })
+      .finally(() => {
+        if (mounted) setIsShowcaseLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isDiscoverActive, isAuthenticated]);
+
+  // Fetch Reading Progress once when first needed and share across Discover, Reading History & Bookmarks
+  useEffect(() => {
+    if (!isAuthenticated || typeof PersistenceService.listReadingProgress !== 'function') {
+      setReadingProgress([]);
+      setIsProgressLoading(false);
+      fetchedProgressAuthRef.current = null;
+      return;
+    }
+    if (!isDiscoverActive && !isReadingActive && !isBookmarksActive) return;
+    if (fetchedProgressAuthRef.current === isAuthenticated) return;
+
+    let mounted = true;
+    setIsProgressLoading(true);
+    PersistenceService.listReadingProgress()
+      .then((prog) => {
+        if (!mounted) return;
+        fetchedProgressAuthRef.current = isAuthenticated;
+        setReadingProgress(prog || []);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        fetchedProgressAuthRef.current = isAuthenticated;
+        setReadingProgress([]);
+      })
+      .finally(() => {
+        if (mounted) setIsProgressLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isAuthenticated, isDiscoverActive, isReadingActive, isBookmarksActive]);
 
   // Fallback category fetch when landing directly on /library/all-books
   useEffect(() => {
@@ -168,7 +273,7 @@ export const LibraryView: React.FC = () => {
     PersistenceService.getTopCategories(200, 'count')
       .then((names) => {
         if (names && names.length > 0) {
-          setCategories((prev) =>
+          setFallbackCategories((prev) =>
             prev.length > 0 ? prev : names.map((name) => ({ name, count: 0 }))
           );
         }
@@ -205,14 +310,10 @@ export const LibraryView: React.FC = () => {
       try {
         if (existingId) {
           await PersistenceService.deleteBookmark(existingId);
-          setBookmarkedBookMap((prev) => {
-            const next = new Map(prev);
-            next.delete(book.id);
-            return next;
-          });
+          setBookmarksList((prev) => prev.filter((bm) => bm.id !== existingId));
         } else {
           const created = await PersistenceService.createBookmark(book.id, 1, book.title);
-          setBookmarkedBookMap((prev) => new Map(prev).set(book.id, created.id));
+          setBookmarksList((prev) => [created, ...prev]);
         }
       } catch (err) {
         console.error('Bookmark toggle failed', err);
@@ -246,10 +347,9 @@ export const LibraryView: React.FC = () => {
     [setSelectedCategory, setSearchQuery, setActiveTab]
   );
 
-  const handleShowcaseLoaded = useCallback(
-    (cats: LibraryCategoryCount[], pool: Book[]) => {
-      if (cats.length > 0) setCategories(cats);
-      setShowcasePool(pool);
+  const handleBookmarksChange = useCallback(
+    (updater: (prev: Bookmark[]) => Bookmark[]) => {
+      setBookmarksList((prev) => updater(prev));
     },
     []
   );
@@ -351,7 +451,16 @@ export const LibraryView: React.FC = () => {
       : []),
   ];
 
-  const bookmarkedIdsSet = new Set(bookmarkedBookMap.keys());
+  const bookmarkedIdsSet = useMemo(
+    () => new Set(bookmarkedBookMap.keys()),
+    [bookmarkedBookMap]
+  );
+  const displayTotalBooks = isDiscoverActive
+    ? showcase?.totalBooks ?? (totalBooks || books.length)
+    : totalBooks ?? books.length;
+  const isTotalBadgeLoading = isDiscoverActive
+    ? isShowcaseLoading && !showcase && !totalBooks
+    : isInitialLoading && totalBooks === 0;
   const hasActiveAllBooksFilter = Boolean(selectedCategory || (searchQuery && searchQuery.trim()));
 
   return (
@@ -465,10 +574,10 @@ export const LibraryView: React.FC = () => {
               <>
                 <BookOpen size={14} className="sm:w-4 sm:h-4" strokeWidth={2.5} />
                 <span className="text-xs sm:text-sm font-normal uppercase">
-                  {isInitialLoading && totalBooks === 0 ? (
+                  {isTotalBadgeLoading ? (
                     <RefreshCw size={12} className="animate-spin" />
                   ) : (
-                    `${totalBooks ?? books.length} ${t('home.totalBooks')}`
+                    `${displayTotalBooks} ${t('home.totalBooks')}`
                   )}
                 </span>
               </>
@@ -490,7 +599,9 @@ export const LibraryView: React.FC = () => {
           onAskBook={handleAskBook}
           onSelectCategory={handleSelectCategoryFromDiscover}
           onSelectCollection={handleSelectCollectionFromDiscover}
-          onShowcaseLoaded={handleShowcaseLoaded}
+          showcase={showcase}
+          isShowcaseLoading={isShowcaseLoading}
+          progressItems={readingProgress}
         />
       )}
 
@@ -687,6 +798,8 @@ export const LibraryView: React.FC = () => {
           onCountChange={setReadingCount}
           onBrowseBooks={() => setActiveTab('discover')}
           booksPool={showcasePool.length > 0 ? showcasePool : books}
+          items={readingProgress}
+          isLoading={isProgressLoading}
         />
       )}
 
@@ -698,6 +811,10 @@ export const LibraryView: React.FC = () => {
             bookActions.openReader({ id: bookId }, pageNumber, quoteText)
           }
           onCountChange={setBookmarksCount}
+          bookmarksList={bookmarksList}
+          progressList={readingProgress}
+          isLoading={isBookmarksLoading}
+          onBookmarksChange={handleBookmarksChange}
         />
       )}
 

@@ -673,7 +673,7 @@ async def get_books(
             "ocr_version": getattr(b, "ocr_version", None),
             "pipeline_stats": {},
             "has_summary": False,
-            "has_graph": False,
+            "has_graph": getattr(b, "graph_milestone", "idle") == "complete",
             # Book-level milestones for accurate icon colors
             "ocr_milestone": b.ocr_milestone,
             "structure_milestone": getattr(b, "structure_milestone", "idle") or "idle",
@@ -693,17 +693,9 @@ async def get_books(
         s_res = await session.execute(s_stmt)
         summary_ids = {str(row[0]) for row in s_res.fetchall()}
 
-        g_stmt = select(BookDB.id).where(
-            BookDB.id.in_(bid_list), BookDB.graph_milestone == "complete"
-        )
-        g_res = await session.execute(g_stmt)
-        graph_ids = {str(row[0]) for row in g_res.fetchall()}
-
         for pydantic_book in books_data:
             if str(pydantic_book.id) in summary_ids:
                 pydantic_book.has_summary = True
-            if str(pydantic_book.id) in graph_ids:
-                pydantic_book.has_graph = True
 
     # Only fetch expensive pipeline stats if explicitly requested (non-lite)
     if should_include_stats and books_data:
@@ -4168,6 +4160,26 @@ async def update_book_details(
     # variants (app.utils.categories, mirrored by migration 099), duplicates.
     if "categories" in book_update and isinstance(book_update["categories"], list):
         book_update["categories"] = normalize_categories(book_update["categories"])
+
+    # Clear stale English metadata when Uyghur title/author changes without an explicit override
+    if "title" in book_update and "title_en" not in book_update:
+        new_title = (
+            (book_update.get("title") or "").strip()
+            if isinstance(book_update.get("title"), str)
+            else ""
+        )
+        old_title = (getattr(book, "title", None) or "").strip()
+        if new_title != old_title:
+            book_update["title_en"] = None
+    if "author" in book_update and "author_en" not in book_update:
+        new_author = (
+            (book_update.get("author") or "").strip()
+            if isinstance(book_update.get("author"), str)
+            else ""
+        )
+        old_author = (getattr(book, "author", None) or "").strip()
+        if new_author != old_author:
+            book_update["author_en"] = None
 
     # Ensure only valid column names for the Book model are passed to update
     if hasattr(BookDB, "__table__") and hasattr(BookDB.__table__, "columns"):

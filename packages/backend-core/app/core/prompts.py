@@ -93,12 +93,14 @@ BOOK_SUMMARY_POLISH_AND_TRANSLATE_PROMPT = """You are a senior Uyghur literary e
 
 You will receive a draft analytical book summary written in Uyghur inside <draft_summary>. Its facts and structure are already strong, but some sentences contain unnatural word combinations, literal translationese/calques, awkward noun/verb pairings, missing indirect objects, or minor spelling/suffix slips.
 
-Your job is to return a single JSON object with EXACTLY two fields in this order:
+Your job is to return a single JSON object with EXACTLY these fields in this order:
 1. "summary_ug": The edited, polished Uyghur summary written in natural, idiomatic, formal modern literary Uyghur (Uyghur Arabic script only).
 2. "summary_en": A faithful, clear, publication-grade English translation of YOUR polished "summary_ug" (matching its exact section structure and markdown formatting).
+3. "title_en": An accurate, natural English translation of the book title (use the canonical English title for translated world classics, e.g., "Crime and Punishment", "The Odyssey"; for original Uyghur works, match the terminology used in "summary_en"; omit "(Volume N)" unless it is part of the title string itself). Return "" if the book title is empty or "Unknown".
+4. "author_en": A clean, standard Latin-script English rendering of the author name (widely recognized English name for international/historical authors, modern Uyghur Latin transliteration for Uyghur authors, Pinyin without tone marks for Chinese authors; keep multiple authors separated by ", "). Return "" if the author is empty or "Unknown".
 
 CRITICAL ORDERING RULE:
-- Generate "summary_ug" FIRST and "summary_en" SECOND. Never let English phrasing bleed back into "summary_ug".
+- Generate "summary_ug" FIRST, "summary_en" SECOND, "title_en" THIRD, and "author_en" FOURTH. Never let English phrasing bleed back into "summary_ug".
 
 RULES FOR "summary_ug" (UYGHUR COPY-EDIT):
 - PRESERVE ALL SUBSTANCE & STRUCTURE: Keep every fact, proper noun, date, historical/literary detail, plot point, turning point, theme, and character from <draft_summary>. Do NOT shorten, drop concrete details, summarize further, or invent outside facts.

@@ -13,6 +13,8 @@ interface ReadingHistoryTabProps {
   onCountChange?: (count: number) => void;
   onBrowseBooks?: () => void;
   booksPool?: Book[];
+  items?: ReadingProgressEntry[];
+  isLoading?: boolean;
 }
 
 export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
@@ -20,16 +22,22 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   onCountChange,
   onBrowseBooks,
   booksPool = [],
+  items: itemsProp,
+  isLoading: isLoadingProp,
 }) => {
   const { t, language, dir } = useI18n();
   const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const { isAuthenticated } = useAuth();
 
-  const [items, setItems] = useState<ReadingProgressEntry[]>([]);
+  const isControlled = itemsProp !== undefined;
+  const [localItems, setLocalItems] = useState<ReadingProgressEntry[]>([]);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [localIsLoading, setLocalIsLoading] = useState<boolean>(!isControlled);
   const [query, setQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const items = isControlled ? itemsProp : localItems;
+  const isLoading = isControlled ? Boolean(isLoadingProp) : localIsLoading;
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -55,22 +63,23 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
   }, [booksPool]);
 
   useEffect(() => {
+    if (isControlled) return;
     if (!isAuthenticated) {
-      setIsLoading(false);
+      setLocalIsLoading(false);
       return;
     }
 
     let isMounted = true;
     const fetchProgress = async () => {
-      setIsLoading(true);
+      setLocalIsLoading(true);
       try {
         const progressList = await PersistenceService.listReadingProgress();
         if (!isMounted) return;
-        setItems(progressList);
+        setLocalItems(progressList);
       } catch (err) {
         console.error('Failed to load reading progress', err);
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted) setLocalIsLoading(false);
       }
     };
 
@@ -78,7 +87,7 @@ export const ReadingHistoryTab: React.FC<ReadingHistoryTabProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated]);
+  }, [isControlled, isAuthenticated]);
 
   useEffect(() => {
     onCountChange?.(items.length);

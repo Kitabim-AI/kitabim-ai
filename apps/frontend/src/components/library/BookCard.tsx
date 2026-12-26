@@ -121,6 +121,7 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
   const effectiveDir = dir ?? (isLtr ? 'ltr' : 'rtl');
   const [showSummary, setShowSummary] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
   const [summaryText, setSummaryText] = useState<string | null>(null);
   const [summaryEnText, setSummaryEnText] = useState<string | null>(null);
   const [summaryGeneratedAt, setSummaryGeneratedAt] = useState<string | null>(null);
@@ -135,6 +136,10 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
     ? `${displayTitle} (${t('book.volume', { volume: book.volume })})`
     : displayTitle;
   const displayAuthor = getBookDisplayAuthor(book, language).trim();
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [book.coverUrl]);
 
   useEffect(() => {
     if (showSummary) {
@@ -167,8 +172,15 @@ export const BookCard: React.FC<BookCardProps> = ({ book, onClick }) => {
         <div>
           {/* Book Cover */}
           <div className="relative w-full aspect-[5/7] mb-2.5 sm:mb-4 rounded-lg sm:rounded-xl overflow-hidden shadow-lg transition-transform duration-300 group-hover:scale-[1.03] group-hover:shadow-xl">
-            {book.coverUrl ? (
-              <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url(${book.coverUrl})` }} />
+            {book.coverUrl && !coverFailed ? (
+              <img
+                src={book.coverUrl}
+                alt={displayTitle}
+                loading="lazy"
+                decoding="async"
+                onError={() => setCoverFailed(true)}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
             ) : (
               <div className="absolute inset-0 bg-gradient-to-br from-[#FFD54F] via-[#FF9800] to-[#F06292] flex items-center justify-center">
                 <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 20px, rgba(255,255,255,0.1) 20px, rgba(255,255,255,0.1) 40px)' }} />

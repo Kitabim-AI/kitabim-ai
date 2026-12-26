@@ -296,7 +296,12 @@ async def verify_android(request: Request, payload: AndroidVerifyRequest):
 
     try:
         valid = await asyncio.wait_for(
-            verify_integrity(package, payload.challenge, payload.integrity_token),
+            verify_integrity(
+                package,
+                payload.challenge,
+                payload.integrity_token,
+                allow_dev=settings.android_allow_dev_attest,
+            ),
             timeout=18,
         )
     except ValueError as exc:

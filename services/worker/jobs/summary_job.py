@@ -218,11 +218,17 @@ async def summary_job(ctx, book_id: str, force: bool = False) -> None:
             return
 
         summary_en = None
+        title_en = None
+        author_en = None
         if editor_enabled:
             async with db_session.async_session_factory() as editor_session:
-                polished_ug, polished_en = await polish_and_translate_summary_online(
+                polished_res = await polish_and_translate_summary_online(
                     editor_session, book, summary
                 )
+            if len(polished_res) == 4:
+                polished_ug, polished_en, title_en, author_en = polished_res
+            else:
+                polished_ug, polished_en = polished_res
             if not polished_ug or not polished_en:
                 raise RuntimeError(
                     f"Pass 2 polish/translate returned incomplete JSON for book {book_id}"
@@ -245,8 +251,17 @@ async def summary_job(ctx, book_id: str, force: bool = False) -> None:
             if summary_en is not None:
                 upsert_kwargs["summary_en"] = summary_en
             await repo.upsert(**upsert_kwargs)
+            book_update_values = {"summary_retry_count": 0}
+            if title_en and not (getattr(book, "title_en", None) or "").strip():
+                book_update_values["title_en"] = title_en
+            if (
+                author_en
+                and (getattr(book, "author", None) or "").strip()
+                and not (getattr(book, "author_en", None) or "").strip()
+            ):
+                book_update_values["author_en"] = author_en
             await session.execute(
-                update(Book).where(Book.id == book_id).values(summary_retry_count=0)
+                update(Book).where(Book.id == book_id).values(**book_update_values)
             )
             await session.commit()
 

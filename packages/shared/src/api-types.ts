@@ -3614,7 +3614,7 @@ export interface components {
             /** Eval Id */
             eval_id: number;
             /** Feedback */
-            feedback: string;
+            feedback: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {

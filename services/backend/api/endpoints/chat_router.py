@@ -3,7 +3,7 @@ import json
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -292,7 +292,7 @@ async def chat_with_book_stream(
 
 class FeedbackRequest(BaseModel):
     eval_id: int
-    feedback: str  # "positive" | "negative"
+    feedback: Optional[str] = Field(...)  # Explicit null clears a vote.
 
 
 @router.post("/feedback")
@@ -302,9 +302,9 @@ async def submit_chat_feedback(
     session: AsyncSession = Depends(get_session),
 ):
     """Record thumbs-up/down feedback for an assistant response."""
-    if req.feedback not in ("positive", "negative"):
+    if req.feedback not in ("positive", "negative", None):
         raise HTTPException(
-            status_code=400, detail="feedback must be 'positive' or 'negative'"
+            status_code=400, detail="feedback must be 'positive', 'negative', or null"
         )
 
     from app.db.repositories.rag_evaluations_repository import RAGEvaluationsRepository
@@ -329,7 +329,7 @@ async def submit_chat_feedback(
     log_json(
         logger,
         logging.INFO,
-        "Chat feedback recorded",
+        "Chat feedback cleared" if req.feedback is None else "Chat feedback recorded",
         eval_id=req.eval_id,
         user_id=current_user.id,
         feedback=req.feedback,

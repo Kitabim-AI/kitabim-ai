@@ -73,40 +73,167 @@ def _get_access_token() -> str:
         return str(_cached_credentials.token)
 
 
-def valid_verdict(payload: dict, package: str, challenge: str, now_ms: int) -> bool:
-    """Validate a decoded Play Integrity tokenPayloadExternal dict."""
+def check_verdict(
+    payload: dict,
+    package: str,
+    challenge: str,
+    now_ms: int,
+    *,
+    allow_dev: bool = False,
+) -> tuple[bool, str | None, dict[str, Any]]:
+    """Validate a decoded Play Integrity payload and return (ok, reason, safe_details).
+
+    When allow_dev=True, still strictly enforces package name, challenge hash binding,
+    and timestamp freshness, while relaxing appRecognitionVerdict, deviceRecognitionVerdict,
+    and appLicensingVerdict for emulator/debug APK development testing.
+    """
     if not isinstance(payload, dict) or not package or not challenge:
-        return False
+        return False, "invalid_payload_or_input", {}
+
+    request = payload.get("requestDetails")
+    if not isinstance(request, dict):
+        return False, "missing_verdict_field", {"missing": "requestDetails"}
+
     try:
-        request = payload["requestDetails"]
-        app = payload["appIntegrity"]
-        devices = payload["deviceIntegrity"]["deviceRecognitionVerdict"]
         request_hash = request["requestHash"]
         raw_ts = request["timestampMillis"]
-        if (
-            not isinstance(request_hash, str)
-            or isinstance(raw_ts, bool)
-            or not isinstance(raw_ts, (str, int))
-        ):
-            return False
-        expected = (
-            base64.urlsafe_b64encode(hashlib.sha256(challenge.encode("utf-8")).digest())
-            .decode("ascii")
-            .rstrip("=")
-        )
-        age = now_ms - int(raw_ts)
+        request_pkg = request["requestPackageName"]
+    except KeyError as exc:
+        return False, "missing_verdict_field", {"missing": str(exc)[:64]}
+
+    if (
+        not isinstance(request_hash, str)
+        or isinstance(raw_ts, bool)
+        or not isinstance(raw_ts, (str, int))
+    ):
+        return False, "invalid_request_detail_types", {}
+
+    if request_pkg != package:
         return (
-            request["requestPackageName"] == package
-            and hmac.compare_digest(request_hash, expected)
-            and -MAX_CLOCK_SKEW_MS <= age <= MAX_TOKEN_AGE_MS
-            and app["appRecognitionVerdict"] == "PLAY_RECOGNIZED"
-            and app["packageName"] == package
+            False,
+            "request_package_mismatch",
+            {"request_package": str(request_pkg)[:128]},
+        )
+
+    expected = (
+        base64.urlsafe_b64encode(hashlib.sha256(challenge.encode("utf-8")).digest())
+        .decode("ascii")
+        .rstrip("=")
+    )
+    if not hmac.compare_digest(request_hash, expected):
+        return False, "request_hash_mismatch", {}
+
+    try:
+        age = now_ms - int(raw_ts)
+    except (TypeError, ValueError, OverflowError):
+        return False, "invalid_timestamp", {}
+
+    if not (-MAX_CLOCK_SKEW_MS <= age <= MAX_TOKEN_AGE_MS):
+        return False, "timestamp_out_of_window", {"age_ms": age}
+
+    app = payload.get("appIntegrity")
+    device_obj = payload.get("deviceIntegrity")
+    account = payload.get("accountDetails")
+
+    app_verdict = app.get("appRecognitionVerdict") if isinstance(app, dict) else None
+    app_pkg = app.get("packageName") if isinstance(app, dict) else None
+    devices = (
+        device_obj.get("deviceRecognitionVerdict")
+        if isinstance(device_obj, dict)
+        else None
+    )
+    licensing_verdict = (
+        account.get("appLicensingVerdict") if isinstance(account, dict) else None
+    )
+
+    if app_pkg is not None and app_pkg != package:
+        return False, "app_package_mismatch", {"app_package": str(app_pkg)[:128]}
+
+    if allow_dev:
+        strict_ok = (
+            app_verdict == "PLAY_RECOGNIZED"
+            and app_pkg == package
             and isinstance(devices, list)
             and "MEETS_DEVICE_INTEGRITY" in devices
-            and payload["accountDetails"]["appLicensingVerdict"] == "LICENSED"
+            and licensing_verdict == "LICENSED"
         )
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return False
+        if strict_ok:
+            return True, None, {}
+        safe_devices = (
+            [str(d)[:64] for d in devices[:5]]
+            if isinstance(devices, list)
+            else ([] if devices is None else type(devices).__name__)
+        )
+        return (
+            True,
+            "dev_mode_bypass",
+            {
+                "app_verdict": str(app_verdict)[:64]
+                if app_verdict is not None
+                else None,
+                "device_verdicts": safe_devices,
+                "licensing_verdict": (
+                    str(licensing_verdict)[:64]
+                    if licensing_verdict is not None
+                    else None
+                ),
+            },
+        )
+
+    if not isinstance(app, dict):
+        return False, "missing_verdict_field", {"missing": "appIntegrity"}
+    if app_verdict is None:
+        return False, "missing_verdict_field", {"missing": "appRecognitionVerdict"}
+    if app_verdict != "PLAY_RECOGNIZED":
+        return (
+            False,
+            "app_recognition_rejected",
+            {"app_verdict": str(app_verdict)[:64]},
+        )
+    if app_pkg is None:
+        return False, "missing_verdict_field", {"missing": "packageName"}
+
+    if not isinstance(device_obj, dict):
+        return False, "missing_verdict_field", {"missing": "deviceIntegrity"}
+    if devices is None:
+        return False, "missing_verdict_field", {"missing": "deviceRecognitionVerdict"}
+    if not isinstance(devices, list) or "MEETS_DEVICE_INTEGRITY" not in devices:
+        safe_devices = (
+            [str(d)[:64] for d in devices[:5]]
+            if isinstance(devices, list)
+            else type(devices).__name__
+        )
+        return (
+            False,
+            "device_integrity_rejected",
+            {"device_verdicts": safe_devices},
+        )
+
+    if not isinstance(account, dict):
+        return False, "missing_verdict_field", {"missing": "accountDetails"}
+    if licensing_verdict is None:
+        return False, "missing_verdict_field", {"missing": "appLicensingVerdict"}
+    if licensing_verdict != "LICENSED":
+        return (
+            False,
+            "licensing_rejected",
+            {"licensing_verdict": str(licensing_verdict)[:64]},
+        )
+
+    return True, None, {}
+
+
+def valid_verdict(
+    payload: dict,
+    package: str,
+    challenge: str,
+    now_ms: int,
+    *,
+    allow_dev: bool = False,
+) -> bool:
+    """Validate a decoded Play Integrity tokenPayloadExternal dict."""
+    ok, _, _ = check_verdict(payload, package, challenge, now_ms, allow_dev=allow_dev)
+    return ok
 
 
 def _extract_google_error_summary(
@@ -125,7 +252,9 @@ def _extract_google_error_summary(
     return status, message
 
 
-async def verify_integrity(package: str, challenge: str, token: str) -> bool:
+async def verify_integrity(
+    package: str, challenge: str, token: str, *, allow_dev: bool = False
+) -> bool:
     """Decode and validate a Standard Play Integrity token with Google."""
     if not is_valid_package_name(package):
         raise ValueError("Invalid Android package configuration")
@@ -161,4 +290,24 @@ async def verify_integrity(package: str, challenge: str, token: str) -> bool:
     if not isinstance(body, dict):
         raise ValueError("Unexpected Play Integrity response format")
     payload = body.get("tokenPayloadExternal")
-    return valid_verdict(payload, package, challenge, int(time.time() * 1000))
+    ok, reason, details = check_verdict(
+        payload, package, challenge, int(time.time() * 1000), allow_dev=allow_dev
+    )
+    if not ok:
+        log_json(
+            logger,
+            logging.WARNING,
+            "Play Integrity verdict check failed",
+            package=package,
+            reason=reason,
+            **details,
+        )
+    elif reason == "dev_mode_bypass":
+        log_json(
+            logger,
+            logging.WARNING,
+            "Play Integrity accepted under dev mode",
+            package=package,
+            **details,
+        )
+    return ok

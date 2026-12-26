@@ -374,7 +374,7 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
             RAGEvaluation.eval_status == "completed",
             RAGEvaluation.is_global.is_(bool(is_global)),
             (RAGEvaluation.user_feedback.is_(None))
-            | (RAGEvaluation.user_feedback != "down"),
+            | (RAGEvaluation.user_feedback != "negative"),
             func.regexp_replace(func.trim(RAGEvaluation.question), r"\s+", " ", "g")
             == normalized_q,
         ]
@@ -448,9 +448,9 @@ class RAGEvaluationsRepository(BaseRepository[RAGEvaluation]):
     async def update_feedback(
         self,
         eval_id: int,
-        feedback: str,
+        feedback: Optional[str],
     ) -> Optional[RAGEvaluation]:
-        """Record user thumbs-up/down feedback on an evaluation row."""
+        """Record or clear user thumbs-up/down feedback on an evaluation row."""
         values: dict = {"user_feedback": feedback}
 
         await self.session.execute(
