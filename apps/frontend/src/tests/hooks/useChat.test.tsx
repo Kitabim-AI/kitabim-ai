@@ -19,6 +19,7 @@ vi.mock('@/src/services/geminiService', () => ({
   getUserConversations: vi.fn(() => Promise.resolve([])),
   getConversationMessages: vi.fn(() => Promise.resolve([])),
   deleteConversation: vi.fn(() => Promise.resolve(true)),
+  submitChatFeedback: vi.fn(() => Promise.resolve(true)),
 }));
 
 vi.mock('@/src/hooks/useAuth', () => ({
@@ -415,6 +416,56 @@ test('useChat preserves seeded initialMessages when switching into reader view f
 
   expect(result.current.chatMessages).toEqual(seeded);
   expect(getUserConversations).not.toHaveBeenCalled();
+});
+
+test('useChat toggles like/dislike feedback, clears with null, and rolls back on failure', async () => {
+  const { submitChatFeedback } = await import('@/src/services/geminiService');
+  vi.mocked(submitChatFeedback).mockResolvedValue(true);
+
+  const { result } = renderHook(() => useChat('global-chat', null, null));
+
+  act(() => {
+    result.current.setChatMessages([
+      { role: 'user', text: 'Question' },
+      { role: 'model', text: 'Answer', evalId: 77 },
+    ]);
+  });
+
+  // Like
+  await act(async () => {
+    await result.current.submitFeedback(1, 'positive');
+  });
+  expect(result.current.chatMessages[1].feedback).toBe('positive');
+  expect(submitChatFeedback).toHaveBeenLastCalledWith(77, 'positive');
+
+  // Undo like
+  await act(async () => {
+    await result.current.submitFeedback(1, 'positive');
+  });
+  expect(result.current.chatMessages[1].feedback).toBeUndefined();
+  expect(submitChatFeedback).toHaveBeenLastCalledWith(77, null);
+
+  // Dislike
+  await act(async () => {
+    await result.current.submitFeedback(1, 'negative');
+  });
+  expect(result.current.chatMessages[1].feedback).toBe('negative');
+  expect(submitChatFeedback).toHaveBeenLastCalledWith(77, 'negative');
+
+  // Switch directly from dislike to like
+  await act(async () => {
+    await result.current.submitFeedback(1, 'positive');
+  });
+  expect(result.current.chatMessages[1].feedback).toBe('positive');
+  expect(submitChatFeedback).toHaveBeenLastCalledWith(77, 'positive');
+
+  // Failed undo rolls back to previous feedback
+  vi.mocked(submitChatFeedback).mockResolvedValueOnce(false);
+  await act(async () => {
+    await result.current.submitFeedback(1, 'positive');
+  });
+  expect(result.current.chatMessages[1].feedback).toBe('positive');
+  expect(submitChatFeedback).toHaveBeenLastCalledWith(77, null);
 });
 
 

@@ -531,3 +531,48 @@ test('ChatInterface hides cost info when showChatCost is false', async () => {
 
   expect(screen.queryByText(/جاۋاب تەننەرقى:/)).not.toBeInTheDocument();
 });
+
+test.each([
+  { chatType: 'global' as const, feedback: 'positive' as const, activeTitle: 'chat.likeAnswer', otherTitle: 'chat.dislikeAnswer', activeAction: 'positive' as const, otherAction: 'negative' as const },
+  { chatType: 'global' as const, feedback: 'negative' as const, activeTitle: 'chat.dislikeAnswer', otherTitle: 'chat.likeAnswer', activeAction: 'negative' as const, otherAction: 'positive' as const },
+  { chatType: 'book' as const, feedback: 'positive' as const, activeTitle: 'chat.likeAnswer', otherTitle: 'chat.dislikeAnswer', activeAction: 'positive' as const, otherAction: 'negative' as const },
+  { chatType: 'book' as const, feedback: 'negative' as const, activeTitle: 'chat.dislikeAnswer', otherTitle: 'chat.likeAnswer', activeAction: 'negative' as const, otherAction: 'positive' as const },
+])(
+  'ChatInterface keeps feedback buttons enabled for undo/switch in $chatType chat when feedback is $feedback',
+  ({ chatType, feedback, activeTitle, otherTitle, activeAction, otherAction }) => {
+    const ref = { current: document.createElement('div') };
+    const submitFeedback = vi.fn();
+    const messages: Message[] = [
+      { role: 'user', text: 'Question' },
+      { role: 'model', text: 'Answer', evalId: 42, feedback },
+    ];
+
+    renderChat(
+      <ChatInterface
+        type={chatType}
+        bookId={chatType === 'book' ? 'book-1' : undefined}
+        chatMessages={messages}
+        chatInput=""
+        setChatInput={vi.fn()}
+        onSendMessage={vi.fn()}
+        isChatting={false}
+        chatContainerRef={ref}
+        submitFeedback={submitFeedback}
+      />
+    );
+
+    const activeBtn = screen.getByTitle(activeTitle);
+    const otherBtn = screen.getByTitle(otherTitle);
+
+    expect(activeBtn).toBeEnabled();
+    expect(otherBtn).toBeEnabled();
+    expect(activeBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(otherBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(activeBtn);
+    expect(submitFeedback).toHaveBeenCalledWith(1, activeAction);
+
+    fireEvent.click(otherBtn);
+    expect(submitFeedback).toHaveBeenCalledWith(1, otherAction);
+  }
+);
