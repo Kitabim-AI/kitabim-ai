@@ -632,9 +632,40 @@ def test_build_summary_editor_response_schema_orders_ug_before_en():
     from app.services.batch_summary_service import build_summary_editor_response_schema
 
     schema = build_summary_editor_response_schema()
-    assert list(schema.properties.keys()) == ["summary_ug", "summary_en"]
-    assert schema.property_ordering == ["summary_ug", "summary_en"]
+    assert list(schema.properties.keys()) == [
+        "summary_ug",
+        "summary_en",
+        "title_en",
+        "author_en",
+    ]
+    assert schema.property_ordering == [
+        "summary_ug",
+        "summary_en",
+        "title_en",
+        "author_en",
+    ]
     assert schema.required == ["summary_ug", "summary_en"]
+
+
+def test_parse_polished_summary_bundle_extracts_metadata_fields():
+    from app.services.batch_summary_service import parse_polished_summary_bundle
+
+    long_ug = "1. ئومۇمىي بايان:\n" + ("راۋان ئۇيغۇرچە خۇلاسە. " * 15)
+    long_en = "1. Overview:\n" + ("Smooth polished English summary. " * 10)
+    raw = json.dumps(
+        {
+            "summary_ug": long_ug,
+            "summary_en": long_en,
+            "title_en": "  Footprints  ",
+            "author_en": "Unknown",
+        },
+        ensure_ascii=False,
+    )
+    ug, en, title_en, author_en = parse_polished_summary_bundle(raw)
+    assert ug == long_ug.strip()
+    assert en == long_en.strip()
+    assert title_en == "Footprints"
+    assert author_en is None
 
 
 def test_parse_polished_summary_payload_handles_valid_and_fenced_json():
@@ -742,6 +773,8 @@ async def test_submit_batch_summary_polish_job_uses_editor_model_and_stage_polis
         assert gen_cfg["responseSchema"]["propertyOrdering"] == [
             "summary_ug",
             "summary_en",
+            "title_en",
+            "author_en",
         ]
         assert gen_cfg["thinkingConfig"]["thinkingLevel"] == "LOW"
 
@@ -843,6 +876,8 @@ async def test_poll_polish_embeds_ug_and_upserts_both_languages():
         {
             "summary_ug": polished_ug,
             "summary_en": polished_en,
+            "title_en": "Motherland",
+            "author_en": "Zordun Sabir",
         },
         ensure_ascii=False,
     )
@@ -908,5 +943,13 @@ async def test_poll_polish_embeds_ug_and_upserts_both_languages():
             summary=polished_ug.strip(),
             summary_en=polished_en.strip(),
             embedding=[0.11, 0.22],
+        )
+        # Should also persist title_en and author_en to books table
+        executed_sql = [
+            str(call.args[0]).lower() for call in mock_session.execute.call_args_list
+        ]
+        assert any(
+            "update books set title_en=" in sql and "author_en=" in sql
+            for sql in executed_sql
         )
         mock_cache_del.assert_awaited_once_with("rag:summary_search:*")

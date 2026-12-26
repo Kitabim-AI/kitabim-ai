@@ -148,3 +148,34 @@ test('useBooks defers fetching until auth is resolved and avoids double fetch', 
   // Must only have fetched once, not twice
   expect(PersistenceService.getGlobalLibrary).toHaveBeenCalledTimes(1);
 });
+
+test('useBooks skips fetching when disabled and reuses cached books when re-enabled', async () => {
+  const mockResponse = {
+    books: [{ id: 'b1', title: 'Book 1', status: 'ready' }],
+    total: 1,
+    totalReady: 1,
+  };
+  vi.mocked(PersistenceService.getGlobalLibrary).mockResolvedValue(mockResponse as any);
+
+  const { result, rerender } = renderHook(
+    ({ enabled }) => useBooks('library', '', 10, 1, '', 'uploadDate', -1, enabled),
+    { initialProps: { enabled: false } }
+  );
+
+  await waitFor(() => {
+    expect(result.current.isLoading).toBe(false);
+  });
+  expect(PersistenceService.getGlobalLibrary).not.toHaveBeenCalled();
+
+  rerender({ enabled: true });
+  await waitFor(() => {
+    expect(result.current.books).toHaveLength(1);
+  });
+  expect(PersistenceService.getGlobalLibrary).toHaveBeenCalledTimes(1);
+
+  // Toggling disabled -> enabled again keeps loaded books without refetching
+  rerender({ enabled: false });
+  expect(result.current.books).toHaveLength(1);
+  rerender({ enabled: true });
+  expect(PersistenceService.getGlobalLibrary).toHaveBeenCalledTimes(1);
+});

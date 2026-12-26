@@ -27,9 +27,13 @@ from app.db import session as db_session
 from app.db.models import Book, BookSummary, Page
 from app.db.repositories.system_configs_repository import SystemConfigsRepository
 from app.services.batch_summary_service import (
+    _is_truthy_config,
     get_active_batch_summary_book_ids,
     has_latest_book_summary_sql_expr,
     submit_batch_summary_job,
+)
+from app.services.book_metadata_translation_service import (
+    translate_missing_book_metadata,
 )
 from app.utils.observability import log_json
 
@@ -46,6 +50,9 @@ async def run_summary_scanner(ctx) -> None:
             "summary_batch_enabled", "false"
         )
         batch_enabled = str(batch_enabled_str or "").lower() in ("true", "1", "yes")
+        editor_enabled = _is_truthy_config(
+            await config_repo.get_value("summary_editor_enabled", "false")
+        )
         max_retries = int(
             await config_repo.get_value("summary_batch_max_retry_count", "3")
         )
@@ -86,6 +93,18 @@ async def run_summary_scanner(ctx) -> None:
         )
         result = await session.execute(stmt)
         book_ids = [row[0] for row in result.fetchall()]
+
+    if editor_enabled:
+        try:
+            async with db_session.async_session_factory() as meta_session:
+                await translate_missing_book_metadata(meta_session)
+        except Exception as exc:
+            log_json(
+                logger,
+                logging.ERROR,
+                "summary scanner: failed to auto-translate missing book metadata",
+                error=str(exc),
+            )
 
     if not book_ids:
         return

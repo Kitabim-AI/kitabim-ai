@@ -11,7 +11,7 @@ import {
   Quote,
   RefreshCw,
 } from 'lucide-react';
-import { Bookmark } from '@shared/types';
+import { Bookmark, ReadingProgressEntry } from '@shared/types';
 import { useAuth } from '../../hooks/useAuth';
 import { useI18n } from '../../i18n/I18nContext';
 import { isLtrLanguage } from '../../i18n/i18n';
@@ -33,25 +33,89 @@ export interface BookWithBookmarks {
   bookmarks: Bookmark[];
 }
 
+function buildBooksWithBookmarks(
+  bookmarksList: Bookmark[] | null | undefined,
+  progressList: ReadingProgressEntry[] | null | undefined
+): BookWithBookmarks[] {
+  const progressMap = new Map(
+    (progressList || []).map((p) => [p.bookId, p])
+  );
+
+  const bookMap = new Map<string, BookWithBookmarks>();
+
+  for (const bm of bookmarksList || []) {
+    const existing = bookMap.get(bm.bookId);
+    if (existing) {
+      existing.bookmarks.push(bm);
+      if (!existing.bookTitle && bm.bookTitle) {
+        existing.bookTitle = bm.bookTitle;
+      }
+      if (!existing.bookTitleEn && bm.bookTitleEn) {
+        existing.bookTitleEn = bm.bookTitleEn;
+      }
+      if (bm.createdAt > existing.updatedAt) {
+        existing.updatedAt = bm.createdAt;
+      }
+    } else {
+      const prog = progressMap.get(bm.bookId);
+      bookMap.set(bm.bookId, {
+        bookId: bm.bookId,
+        bookTitle: bm.bookTitle || prog?.bookTitle || '',
+        bookTitleEn: bm.bookTitleEn || prog?.bookTitleEn || null,
+        bookCoverUrl: prog?.bookCoverUrl || null,
+        pageNumber: prog?.pageNumber,
+        updatedAt: bm.createdAt,
+        bookmarks: [bm],
+      });
+    }
+  }
+
+  const booksWithBookmarks = Array.from(bookMap.values())
+    .filter((b) => b.bookmarks.length > 0)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  for (const b of booksWithBookmarks) {
+    b.bookmarks.sort((b1, b2) => b1.pageNumber - b2.pageNumber);
+  }
+
+  return booksWithBookmarks;
+}
+
 interface BookmarksTabProps {
   onOpenBook: (bookId: string, pageNumber?: number) => void;
   onOpenBookmark: (bookId: string, pageNumber: number, quoteText?: string | null) => void;
   onCountChange?: (count: number) => void;
+  bookmarksList?: Bookmark[] | null;
+  progressList?: ReadingProgressEntry[] | null;
+  isLoading?: boolean;
+  onBookmarksChange?: (updater: (prev: Bookmark[]) => Bookmark[]) => void;
 }
 
 export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   onOpenBook,
   onOpenBookmark,
   onCountChange,
+  bookmarksList: bookmarksListProp,
+  progressList: progressListProp,
+  isLoading: isLoadingProp,
+  onBookmarksChange,
 }) => {
   const { t, language, dir } = useI18n();
   const effectiveDir = dir ?? (isLtrLanguage(language) ? 'ltr' : 'rtl');
   const { isAuthenticated } = useAuth();
 
-  const [books, setBooks] = useState<BookWithBookmarks[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const isControlled = bookmarksListProp !== undefined;
+  const [localBooks, setLocalBooks] = useState<BookWithBookmarks[]>([]);
+  const [localIsLoading, setLocalIsLoading] = useState<boolean>(!isControlled);
   const [query, setQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const controlledBooks = useMemo(
+    () => (isControlled ? buildBooksWithBookmarks(bookmarksListProp, progressListProp) : []),
+    [isControlled, bookmarksListProp, progressListProp]
+  );
+  const books = isControlled ? controlledBooks : localBooks;
+  const isLoading = isControlled ? Boolean(isLoadingProp) : localIsLoading;
 
   // Editing state for bookmark rename
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -73,14 +137,15 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   }, [isAuthenticated]);
 
   useEffect(() => {
+    if (isControlled) return;
     if (!isAuthenticated) {
-      setIsLoading(false);
+      setLocalIsLoading(false);
       return;
     }
 
     let isMounted = true;
     const fetchData = async () => {
-      setIsLoading(true);
+      setLocalIsLoading(true);
       try {
         const [progressList, bookmarksList] = await Promise.all([
           PersistenceService.listReadingProgress().catch(() => []),
@@ -89,55 +154,11 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
 
         if (!isMounted) return;
 
-        const progressMap = new Map(
-          (progressList || []).map((p) => [p.bookId, p])
-        );
-
-        const bookMap = new Map<string, BookWithBookmarks>();
-
-        // Incorporate bookmarks
-        for (const bm of bookmarksList || []) {
-          const existing = bookMap.get(bm.bookId);
-          if (existing) {
-            existing.bookmarks.push(bm);
-            if (!existing.bookTitle && bm.bookTitle) {
-              existing.bookTitle = bm.bookTitle;
-            }
-            if (!existing.bookTitleEn && bm.bookTitleEn) {
-              existing.bookTitleEn = bm.bookTitleEn;
-            }
-            if (bm.createdAt > existing.updatedAt) {
-              existing.updatedAt = bm.createdAt;
-            }
-          } else {
-            const prog = progressMap.get(bm.bookId);
-            bookMap.set(bm.bookId, {
-              bookId: bm.bookId,
-              bookTitle: bm.bookTitle || prog?.bookTitle || '',
-              bookTitleEn: bm.bookTitleEn || prog?.bookTitleEn || null,
-              bookCoverUrl: prog?.bookCoverUrl || null,
-              pageNumber: prog?.pageNumber,
-              updatedAt: bm.createdAt,
-              bookmarks: [bm],
-            });
-          }
-        }
-
-        // Strictly only books that have at least 1 bookmark, sorted by most recent
-        const booksWithBookmarks = Array.from(bookMap.values())
-          .filter((b) => b.bookmarks.length > 0)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-        // Sort bookmarks inside each book by page number
-        for (const b of booksWithBookmarks) {
-          b.bookmarks.sort((b1, b2) => b1.pageNumber - b2.pageNumber);
-        }
-
-        setBooks(booksWithBookmarks);
+        setLocalBooks(buildBooksWithBookmarks(bookmarksList, progressList));
       } catch (err) {
         console.error('Failed to load bookmarks', err);
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted) setLocalIsLoading(false);
       }
     };
 
@@ -145,7 +166,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated]);
+  }, [isControlled, isAuthenticated]);
 
   // Report total bookmarks count to parent
   const totalBookmarksCount = useMemo(
@@ -189,17 +210,21 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   const handleDeleteBookmark = async (id: string, bookId: string) => {
     try {
       await PersistenceService.deleteBookmark(id);
-      setBooks((prev) =>
-        prev
-          .map((b) => {
-            if (b.bookId !== bookId) return b;
-            return {
-              ...b,
-              bookmarks: b.bookmarks.filter((bm) => bm.id !== id),
-            };
-          })
-          .filter((b) => b.bookmarks.length > 0)
-      );
+      if (isControlled) {
+        onBookmarksChange?.((prev) => prev.filter((bm) => bm.id !== id));
+      } else {
+        setLocalBooks((prev) =>
+          prev
+            .map((b) => {
+              if (b.bookId !== bookId) return b;
+              return {
+                ...b,
+                bookmarks: b.bookmarks.filter((bm) => bm.id !== id),
+              };
+            })
+            .filter((b) => b.bookmarks.length > 0)
+        );
+      }
     } catch (err) {
       console.error('Failed to delete bookmark', err);
     }
@@ -215,17 +240,23 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
     if (trimmed) {
       try {
         await PersistenceService.renameBookmark(id, trimmed);
-        setBooks((prev) =>
-          prev.map((b) => {
-            if (b.bookId !== bookId) return b;
-            return {
-              ...b,
-              bookmarks: b.bookmarks.map((bm) =>
-                bm.id === id ? { ...bm, name: trimmed } : bm
-              ),
-            };
-          })
-        );
+        if (isControlled) {
+          onBookmarksChange?.((prev) =>
+            prev.map((bm) => (bm.id === id ? { ...bm, name: trimmed } : bm))
+          );
+        } else {
+          setLocalBooks((prev) =>
+            prev.map((b) => {
+              if (b.bookId !== bookId) return b;
+              return {
+                ...b,
+                bookmarks: b.bookmarks.map((bm) =>
+                  bm.id === id ? { ...bm, name: trimmed } : bm
+                ),
+              };
+            })
+          );
+        }
       } catch (err) {
         console.error('Failed to rename bookmark', err);
       }
@@ -345,6 +376,8 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   >
                     <img
                       src={coverSrc}
+                      loading="lazy"
+                      decoding="async"
                       alt={
                         language === 'en' && book.bookTitleEn
                           ? book.bookTitleEn

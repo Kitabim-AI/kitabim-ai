@@ -521,6 +521,237 @@ def test_recover_rtl_paragraphs_splits_dialogue_and_narrative_with_skew_and_guar
     ]
 
 
+def test_recover_rtl_paragraphs_handles_hanging_indent_play_script():
+    from engine.putuk_onnx import detect_paragraph_start_lines, recover_rtl_paragraphs
+
+    # Geometry modeled directly after ئاماننىساخان p72 (printed p68):
+    # body continuation margin x2≈663, outdented speaker labels x2≈710 (~47px right).
+    raw_spec = [
+        (85, 76, 662, 113, "ئىدى، ئەلۋەتتە. ئۇنىڭ خاتالىغى ئۇچۇن تەنبىھ بېرىش لازىم"),
+        (87, 115, 662, 157, "ۋە بۇيرۇقتىكى خاتاسىنى تۇزىتىش لازىم. ئەمما، مىرزا ھەي-"),
+        (97, 155, 663, 195, "دەر يامان ئادەم ئەمەس، ئۇنىڭ ئەسلى نىيىتى يامان ئەمەس."),
+        (418, 193, 662, 231, "ئۇنى ئەپۇ قىلىش كېرەك."),
+        (
+            91,
+            229,
+            709,
+            269,
+            "ئىشان: ئەپۇ قىلىش؟ ياق-ياق سۇلتان، ئۇنى خۇدا ئەپۇ قىلمايدۇ،",
+        ),
+        (
+            107,
+            269,
+            662,
+            312,
+            "رەسۇلىللا ئەپۇ قىلمايدۇ، مۇسۇلمان بەندىلەر ئەپۇ قىلمايدۇ.",
+        ),
+        (
+            92,
+            302,
+            709,
+            347,
+            "ئابدۇرىشىتخان: بىز ئەپۇ قىلساق، ئۇ توۋە قىلسا، خۇدا گۇنا-",
+        ),
+        (501, 349, 661, 380, "يىدىن ئوتەر......"),
+        (
+            89,
+            379,
+            711,
+            418,
+            "ئىشان: (قىزىپ سوزلەيدۇ) جانابى سۇلتان! ھازىر خاندانلىقنىڭ",
+        ),
+        (
+            92,
+            420,
+            662,
+            466,
+            "تەقدىرى ئېغىر لەرزىگە دۇچ كەلمەكتە. ئەگەردە تېزدىن تەدبىر",
+        ),
+        (93, 458, 663, 507, "قوللىنىپ مىرزا ھەيدەرنى ئۇنىڭ بۇيرۇغى بىلەن تەڭلا ئىنكار"),
+        (
+            92,
+            794,
+            709,
+            840,
+            "ئابدۇرىشىتخان: ھەزرىتىم، ئاخۇنلۇرۇم، ئولتۇرايلى، مەسلىھەت",
+        ),
+        (
+            93,
+            834,
+            665,
+            871,
+            "بىلەن ئىش قىلىلى. (ئىشان، قازى، ئەلەملەر ئولتۇرمايدۇ، يەنە",
+        ),
+        (409, 909, 664, 948, "قويماس ئىدىم، لېكىن......"),
+        (
+            94,
+            946,
+            712,
+            988,
+            "ئىشان: لېكىن، بىر مىرزا ھەيدەر ھەممىدىن ئەلا بولسا كېرەك......",
+        ),
+    ]
+    # Normalize vertical spacing so assertions test margin logic rather than v_gap.
+    compact_lines = [
+        _make_line(txt, 0.98, (x1, 76 + i * 38, x2, 112 + i * 38))
+        for i, (x1, _, x2, _, txt) in enumerate(raw_spec)
+    ]
+    starts = detect_paragraph_start_lines(compact_lines)
+    assert starts == {4, 6, 8, 11, 14}
+
+    merged = " ".join(txt for *_, txt in raw_spec)
+    recovered, num_splits = recover_rtl_paragraphs(merged, compact_lines)
+    assert num_splits == 5
+    blocks = recovered.split("\n\n")
+    assert len(blocks) == 6
+    assert blocks[1].startswith("ئىشان: ئەپۇ قىلىش؟")
+    assert "رەسۇلىللا ئەپۇ قىلمايدۇ" in blocks[1]
+    assert blocks[2].startswith("ئابدۇرىشىتخان: بىز ئەپۇ قىلساق")
+    assert blocks[3].startswith("ئىشان: (قىزىپ سوزلەيدۇ)")
+    assert "تەقدىرى ئېغىر لەرزىگە" in blocks[3]
+    assert blocks[4].startswith("ئابدۇرىشىتخان: ھەزرىتىم")
+    assert "بىلەن ئىش قىلىلى" in blocks[4]
+    assert blocks[5].startswith("ئىشان: لېكىن")
+
+
+def test_detect_paragraph_starts_handles_dense_hanging_indent_over_50_percent():
+    from engine.putuk_onnx import detect_paragraph_start_lines
+
+    # Speaker lines outnumber continuation lines (6 of 10 rows), modeled after p100.
+    raw_spec = [
+        (88, 83, 712, 119, "ياساۋۇل: دورىدىن توشقانغا بىر يۇتۇم ئىچكۇزگەن ئىدۇق،"),
+        (465, 129, 661, 158, "ئوتمەي جېنى چىقتى."),
+        (215, 161, 710, 196, "ئاماننىساخان: خوش، بۇۋى، ئەمدى نىمە دەيسىز؟!"),
+        (88, 204, 710, 236, "بۇۋى: (باش ئىگىدۇ) بىر قوشۇق قېنىمنى تىلەيمەن، خېنىم"),
+        (389, 237, 663, 267, "ئاماننىساخاننىڭ ئالدىغا يېقىلىدۇ)."),
+        (90, 271, 709, 310, "سەردار: ساڭا تاپشۇرۇق بەرگەن كىم؟ راستىڭنى ئېيتساڭ"),
+        (482, 311, 660, 347, "كەچۇرۇش مۇمكىن."),
+        (216, 348, 708, 383, "بۇۋى: (بېشىنى كوتەرمەي) قورقىمەن، تىلىم كويىدۇ..."),
+        (331, 386, 709, 422, "ئاماننىساخان: قورقما ئېيتىۋەر، بىز بار."),
+        (192, 425, 661, 462, "باشقىلار پات-پاراق بولىدۇ."),
+    ]
+    lines = [
+        _make_line(txt, 0.98, (x1, y1, x2, y2)) for x1, y1, x2, y2, txt in raw_spec
+    ]
+    assert detect_paragraph_start_lines(lines) == {2, 3, 5, 7, 8}
+
+
+def test_detect_paragraph_starts_handles_unlabelled_hanging_indent():
+    from engine.putuk_onnx import detect_paragraph_start_lines
+
+    # Minority outdented rows without `Name:` colons; inner body margin is tightly aligned (6/8 rows).
+    raw_spec = [
+        (
+            80,
+            100,
+            660,
+            130,
+            "بىرىنچى ئابزاسنىڭ داۋامى بۇ يەردە نورمال داۋاملىشىپ ماڭىدۇ ۋە",
+        ),
+        (320, 140, 661, 170, "ئىككىنچى قۇردا تاماملىنىدۇ."),
+        (
+            80,
+            180,
+            710,
+            210,
+            "يېڭى ماددا بۇ يەردىن باشلىنىپ ئوڭ تەرەپتىن سىرتقا چىقىپ تۇرغان",
+        ),
+        (
+            80,
+            220,
+            660,
+            250,
+            "ھالدا ئىچكى قۇرغا ئۇلىنىپ، ماددا ئىچىدىكى بارلىق چۈشەندۈرۈشلەرنى",
+        ),
+        (290, 260, 662, 290, "تەپسىلىي بايان قىلىدۇ."),
+        (
+            80,
+            300,
+            711,
+            330,
+            "كېيىنكى ماددا يەنە ئوڭ چەكتىن سىرتقا چىقىپ، ئالدىنقىسى بىلەن",
+        ),
+        (
+            80,
+            340,
+            661,
+            370,
+            "ئوخشاش ئۇسلۇبتا داۋام قىلىپ ئىچكى چەكتىن تەرتىپلىك ئورۇنلىشىپ",
+        ),
+        (350, 380, 660, 410, "ئاخىرىغا يېتىدۇ."),
+    ]
+    lines = [
+        _make_line(txt, 0.98, (x1, y1, x2, y2)) for x1, y1, x2, y2, txt in raw_spec
+    ]
+    assert detect_paragraph_start_lines(lines) == {2, 5}
+
+
+def test_recover_rtl_paragraphs_keeps_numbered_list_markers_with_new_paragraph():
+    from engine.putuk_onnx import recover_rtl_paragraphs
+
+    # Modeled after ئاماننىساخان p4 (`5)`, `6)`) and p52 (`\n2. `):
+    # extract_putuk_tokens skips digits, so the split must back up before the marker.
+    raw_spec = [
+        (
+            85,
+            75,
+            702,
+            111,
+            "پىتنە-ئىغۋالىرىغا ئالدىنىپ، خەلقنى، ئىلغار كۇچلەرنى باسىدۇ،",
+        ),
+        (
+            98,
+            114,
+            701,
+            157,
+            "كېيىن چۇشىنىپ پۇشايمان قىلىدۇ ۋە ئىلغار تەدبىرلەرنى كورىدۇ.",
+        ),
+        (
+            82,
+            153,
+            669,
+            195,
+            "5) سەئىدىلەر دەۋرىدە ئىلغار مەرىپەتچىلىك بىرقەدەر تەرەققى",
+        ),
+        (
+            91,
+            190,
+            702,
+            232,
+            "قىلغان: ئىنسانپەرۋەرلىك، ئەركىنلىك، ئادالەتلىك ۋە باشقىلار.",
+        ),
+        (413, 230, 703, 266, "توغرىسىدا جىق توختالمىدۇق."),
+        (85, 267, 669, 310, "6) غەزەل تېكىستلىرىدىن بىرنەچچە غەزەل تارىخىي شەخسلەرنىڭ"),
+        (82, 306, 701, 348, "ئەسلى يازغانلىرى بولۇپ، بۇلار قوش تىرناق ئىچىگە ئېلىندى."),
+        (350, 345, 702, 385, "ئىسراپچىلىققا قارشى تۇرۇش."),
+        (85, 384, 669, 424, "2. خەلق ئۈستىدىكى ئالۋاڭ-ياساقنى يېنىكلىتىش."),
+    ]
+    lines = [
+        _make_line(txt, 0.98, (x1, y1, x2, y2)) for x1, y1, x2, y2, txt in raw_spec
+    ]
+    merged = (
+        "پىتنە-ئىغۋالىرىغا ئالدىنىپ، خەلقنى، ئىلغار كۇچلەرنى باسىدۇ، "
+        "كېيىن چۇشىنىپ پۇشايمان قىلىدۇ ۋە ئىلغار تەدبىرلەرنى كورىدۇ. "
+        "5) سەئىدىلەر دەۋرىدە ئىلغار مەرىپەتچىلىك بىرقەدەر تەرەققى "
+        "قىلغان: ئىنسانپەرۋەرلىك، ئەركىنلىك، ئادالەتلىك ۋە باشقىلار. "
+        "توغرىسىدا جىق توختالمىدۇق. "
+        "6) غەزەل تېكىستلىرىدىن بىرنەچچە غەزەل تارىخىي شەخسلەرنىڭ "
+        "ئەسلى يازغانلىرى بولۇپ، بۇلار قوش تىرناق ئىچىگە ئېلىندى. "
+        "ئىسراپچىلىققا قارشى تۇرۇش.\n"
+        "2. خەلق ئۈستىدىكى ئالۋاڭ-ياساقنى يېنىكلىتىش."
+    )
+
+    recovered, num_splits = recover_rtl_paragraphs(merged, lines)
+    assert num_splits == 3
+    blocks = recovered.split("\n\n")
+    assert blocks[0].endswith("كورىدۇ.")
+    assert blocks[1].startswith("5) سەئىدىلەر")
+    assert blocks[1].endswith("توختالمىدۇق.")
+    assert blocks[2].startswith("6) غەزەل")
+    assert blocks[2].endswith("تۇرۇش.")
+    assert blocks[3].startswith("2. خەلق")
+
+
 @pytest.mark.asyncio
 async def test_ocr_page_with_meta_fuses_rtl_paragraphs_and_word_heals_together(
     monkeypatch: pytest.MonkeyPatch,

@@ -11,7 +11,8 @@ export const useBooks = (
   page: number,
   category?: string,
   shelfSortBy: string = 'uploadDate',
-  shelfOrder: number = -1
+  shelfOrder: number = -1,
+  enabled: boolean = true
 ) => {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [books, setBooks] = useState<Book[]>([]);
@@ -49,6 +50,11 @@ export const useBooks = (
   const isInitializedRef = useRef(false);
 
   const fetchBooks = useCallback(async (isManualRefresh = false) => {
+    if (!enabled) {
+      setIsLoading(false);
+      return;
+    }
+
     const trimmedQuery = searchQuery.trim();
     const currentParams = `${view}-${searchQuery}-${pageSize}-${page}-${category}-${groupByWork}-${isAuthenticated}-${shelfSortBy}-${shelfOrder}`;
 
@@ -150,7 +156,7 @@ export const useBooks = (
         setIsLoading(false);
       }
     }
-  }, [view, isShelfView, groupByWork, page, pageSize, searchQuery, sortConfig, category, COLLECTION_PAGE_SIZE, isAuthenticated, authLoading, shelfSortBy, shelfOrder]);
+  }, [view, isShelfView, groupByWork, page, pageSize, searchQuery, sortConfig, category, COLLECTION_PAGE_SIZE, isAuthenticated, authLoading, shelfSortBy, shelfOrder, enabled]);
 
   useEffect(() => {
     fetchBooks();

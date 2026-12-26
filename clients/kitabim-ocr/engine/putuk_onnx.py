@@ -1810,8 +1810,19 @@ def _align_replace_span_v2(
 
 
 _DIALOGUE_LEAD_RE = re.compile(r"^\s*(?:[—–―\-]+|\u0640+)\s*")
+_SPEAKER_LABEL_LEAD_RE = re.compile(
+    r"^\s*[\u0621-\u063A\u0641-\u064A\u0674-\u06D3\u06D5]+"
+    r"(?:\s+[\u0621-\u063A\u0641-\u064A\u0674-\u06D3\u06D5]+){0,1}"
+    r"\s*[:：](?:\s|$)"
+)
 _LIST_LEAD_RE = re.compile(
     r"^\s*(?:[•*▪▫]|\(?[0-9\u0660-\u0669\u06F0-\u06F9]{1,3}[.)،])\s+"
+)
+_LIST_LEAD_BETWEEN_RE = re.compile(
+    r"(\s+)((?:[•*▪▫]|\(?[0-9\u0660-\u0669\u06F0-\u06F9]{1,3}[.)،])\s+)$"
+)
+_LIST_LEAD_TIGHT_RE = re.compile(
+    r"([.؟?!:：»”\"\)\]])((?:[•*▪▫]|\(?[0-9\u0660-\u0669\u06F0-\u06F9]{1,3}[.)،])\s+)$"
 )
 _SENTENCE_END_PUNCT_RE = re.compile(r"[.؟?!:：…»”\"\)\]][\s»”\"\)\]]*$")
 _BARE_WORD_HYPHEN_END_RE = re.compile(r"[\u0621-\u06FF][-\u2010\u2011\u00ad\u0640]\s*$")
@@ -1988,6 +1999,13 @@ def _fit_column_margins(
     return m_star, c_right, c_left
 
 
+def _row_starts_speaker_label(lead_text: str) -> bool:
+    m = _SPEAKER_LABEL_LEAD_RE.match(lead_text)
+    if not m:
+        return False
+    return len(m.group(0).strip()) <= 26
+
+
 def _row_starts_non_attribution_dialogue(lead_text: str) -> bool:
     if not _DIALOGUE_LEAD_RE.match(lead_text):
         return False
@@ -1997,10 +2015,94 @@ def _row_starts_non_attribution_dialogue(lead_text: str) -> bool:
     return first_word not in _ATTRIBUTION_CONTINUATION_WORDS
 
 
+def _detect_hanging_indent_margins(
+    rows: Sequence[_PhysicalRow],
+    med_h: float,
+    m_default: float,
+    c_right_default: float,
+    c_left_default: float,
+) -> tuple[float, float, float] | None:
+    """Detect RTL hanging-indent layouts (e.g., play scripts with outdented `Name:` labels).
+
+    Returns `(m_body, c_body_right, c_body_left)` fitted on the inner body margin when
+    the column uses hanging indents, or `None` for standard first-line-indent layouts.
+    """
+    if len(rows) < 5:
+        return None
+
+    spk_rows = [
+        r
+        for r in rows
+        if _row_starts_speaker_label(r.lead_text) or _LIST_LEAD_RE.match(r.lead_text)
+    ]
+    body_candidates = [r for r in rows if r not in spk_rows]
+
+    # Case A: Play-script / labelled hanging indent (works even when speaker lines > 50% of page!)
+    if len(spk_rows) >= 2 and len(body_candidates) >= 3:
+        m_body, c_br, c_bl = _fit_column_margins(body_candidates, med_h)
+        body_col_w = max(1.0, c_br - c_bl)
+        outdent_thresh = max(0.03 * body_col_w, 0.45 * med_h)
+        outdents = [r.x2 - (m_body * r.cy + c_br) for r in spk_rows]
+        n_out = sum(1 for d in outdents if outdent_thresh <= d < 0.35 * body_col_w)
+        if n_out >= 2 and n_out >= math.ceil(0.75 * len(spk_rows)):
+            return m_body, c_br, c_bl
+
+    # Case B: Unlabelled hanging indent (minority outdented lines, strong inner body margin).
+    # Search candidate slopes directly (RANSAC-style modal margin) so outdented rows
+    # cannot poison `m_default` before clustering.
+    col_w = max(1.0, c_right_default - c_left_default)
+    outdent_thresh = max(0.035 * col_w, 0.50 * med_h)
+    best_cluster: list[_PhysicalRow] = []
+    best_m = 0.0
+    m_candidates = (
+        np.linspace(-0.05, 0.05, 21)
+        if len(rows) >= 6
+        else np.array([0.0], dtype=np.float64)
+    )
+    for m_cand in m_candidates:
+        m_val = float(m_cand)
+        u_vals = np.array([r.x2 - m_val * r.cy for r in rows], dtype=np.float64)
+        for u_a in u_vals:
+            members = [
+                rows[k]
+                for k in range(len(rows))
+                if abs(float(u_vals[k]) - float(u_a)) <= 0.45 * med_h
+            ]
+            if len(members) > len(best_cluster) or (
+                len(members) == len(best_cluster) and abs(m_val) < abs(best_m)
+            ):
+                best_cluster = members
+                best_m = m_val
+
+    if len(best_cluster) >= max(4, math.ceil(0.60 * len(rows))):
+        m_body, c_br, c_bl = _fit_column_margins(best_cluster, med_h)
+        outdented = [
+            r
+            for r in rows
+            if outdent_thresh <= (r.x2 - (m_body * r.cy + c_br)) < 0.35 * col_w
+        ]
+        inner_dash_count = sum(
+            1 for r in best_cluster if _row_starts_non_attribution_dialogue(r.lead_text)
+        )
+        if (
+            2 <= len(outdented) <= 0.40 * len(rows)
+            and len(outdented) < len(best_cluster)
+            and inner_dash_count == 0
+        ):
+            inner_u = np.array(
+                [r.x2 - m_body * r.cy for r in best_cluster], dtype=np.float64
+            )
+            if float(np.std(inner_u)) <= 0.35 * med_h:
+                return m_body, c_br, c_bl
+
+    return None
+
+
 def detect_paragraph_start_lines(lines: Sequence[RecognizedLine]) -> set[int]:
     """
     Identify indices in `lines` that begin a new physical paragraph using skew-tolerant
-    RTL right-margin indentation, vertical stanza/paragraph gaps, and short-left endings.
+    RTL right-margin indentation (or hanging-indent outdents for play scripts), vertical
+    stanza/paragraph gaps, and short-left endings.
     """
     entries: list[tuple[int, float, float, float, float, str]] = []
     for idx, ln in enumerate(lines):
@@ -2023,8 +2125,16 @@ def detect_paragraph_start_lines(lines: Sequence[RecognizedLine]) -> set[int]:
 
         med_h = float(np.median([r.h for r in rows]))
         m_star, c_right, c_left = _fit_column_margins(rows, med_h)
+        hanging_margins = _detect_hanging_indent_margins(
+            rows, med_h, m_star, c_right, c_left
+        )
+        is_hanging_indent = hanging_margins is not None
+        if hanging_margins is not None:
+            m_star, c_right, c_left = hanging_margins
+
         col_w = max(1.0, c_right - c_left)
         indent_thresh = max(0.038 * col_w, 0.55 * med_h)
+        outdent_thresh = max(0.03 * col_w, 0.45 * med_h)
 
         # If the entire column is poetic verse, only split at wide vertical stanza gaps
         if len(rows) >= 3 and is_poem_block([r.row_text for r in rows]):
@@ -2056,6 +2166,7 @@ def detect_paragraph_start_lines(lines: Sequence[RecognizedLine]) -> set[int]:
             curr_left_gap = curr_r.x1 - (m_star * curr_r.cy + c_left)
 
             starts_dialogue = _row_starts_non_attribution_dialogue(curr_r.lead_text)
+            starts_speaker = _row_starts_speaker_label(curr_r.lead_text)
             starts_list = bool(_LIST_LEAD_RE.match(curr_r.lead_text))
             prev_ended_hyphen = bool(_BARE_WORD_HYPHEN_END_RE.search(prev_r.row_text))
             prev_ended_sentence = bool(_SENTENCE_END_PUNCT_RE.search(prev_r.row_text))
@@ -2063,9 +2174,24 @@ def detect_paragraph_start_lines(lines: Sequence[RecognizedLine]) -> set[int]:
             if (
                 prev_ended_hyphen
                 and not starts_dialogue
+                and not (is_hanging_indent and starts_speaker)
                 and curr_right_indent < 1.25 * med_h
             ):
                 continue
+
+            if is_hanging_indent:
+                curr_is_outdented = (
+                    -0.35 * col_w <= curr_right_indent <= -outdent_thresh
+                )
+                prev_is_outdented = (
+                    -0.35 * col_w <= prev_right_indent <= -outdent_thresh
+                )
+                if curr_is_outdented:
+                    para_starts.add(curr_r.lead_idx)
+                    continue
+                if prev_is_outdented and abs(curr_right_indent) < indent_thresh:
+                    # Continuation line returning from an outdented speaker label to body margin
+                    continue
 
             is_centered_narrow = (
                 curr_r.w < 0.72 * col_w
@@ -2363,8 +2489,19 @@ def recover_rtl_paragraphs(
             continue
 
         line_starts_dash = bool(_DIALOGUE_LEAD_RE.match(putuk_lines[line_idx].text))
+        line_starts_list = bool(_LIST_LEAD_RE.match(putuk_lines[line_idx].text))
+        m_list_lead = (
+            _LIST_LEAD_BETWEEN_RE.search(between) if line_starts_list else None
+        )
         m_lead = re.search(r"(\s+)([—–―\-ـ«“\"'\(\[]+\s*)$", between)
-        if m_lead:
+        if m_list_lead:
+            splits.append(
+                (
+                    prev_tok.char_end + m_list_lead.start(1),
+                    prev_tok.char_end + m_list_lead.end(1),
+                )
+            )
+        elif m_lead:
             prefix = between[: m_lead.start(1)]
             opening = m_lead.group(2)
             is_dash_only = bool(re.fullmatch(r"[—–―\-ـ]+\s*", opening))
@@ -2386,8 +2523,18 @@ def recover_rtl_paragraphs(
                     )
                 )
         else:
+            m_list_tight = (
+                _LIST_LEAD_TIGHT_RE.search(between) if line_starts_list else None
+            )
             m_tight = re.search(r"([.؟?!:：»”\"\)\]])([—–―\-ـ«“\"'\(\[]+\s+)$", between)
-            if m_tight and line_starts_dash:
+            if m_list_tight:
+                splits.append(
+                    (
+                        prev_tok.char_end + m_list_tight.start(2),
+                        prev_tok.char_end + m_list_tight.start(2),
+                    )
+                )
+            elif m_tight and line_starts_dash:
                 splits.append(
                     (
                         prev_tok.char_end + m_tight.start(2),

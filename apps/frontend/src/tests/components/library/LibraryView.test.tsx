@@ -981,3 +981,77 @@ test('auto-rotates Hero Spotlight slides on desktop in a forward infinite loop w
     vi.useRealTimers();
   }
 });
+
+test('LibraryView renders Discover without waiting for reading progress and reuses cached data across tab switches', async () => {
+  let resolveProgress!: (items: any[]) => void;
+  vi.spyOn(PersistenceService, 'listReadingProgress').mockImplementation(
+    () =>
+      new Promise((res) => {
+        resolveProgress = res;
+      })
+  );
+  vi.spyOn(PersistenceService, 'listBookmarks').mockResolvedValue([
+    {
+      id: 'bm-1',
+      bookId: '1',
+      bookTitle: 'Book 1',
+      pageNumber: 5,
+      name: 'Saved Spot',
+      quoteText: null,
+      createdAt: new Date().toISOString(),
+    },
+  ]);
+
+  const makeCtx = (tab: string) =>
+    ({
+      sortedBooks: mockBooks,
+      totalBooks: 2,
+      totalReady: 2,
+      isLoading: false,
+      isLoadingMoreShelf: false,
+      hasMoreShelf: false,
+      loaderRef: { current: null },
+      bookActions: { openReader: vi.fn() },
+      activeTab: tab,
+      setActiveTab: vi.fn(),
+    } as any);
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue(makeCtx('discover'));
+  const { rerender } = render(<LibraryView />);
+
+  // Discover content renders immediately even while reading progress is still pending
+  await waitFor(() => {
+    expect(screen.getByText('Featured book overview synopsis text.')).toBeInTheDocument();
+  });
+
+  resolveProgress([
+    {
+      bookId: '1',
+      bookTitle: 'Book 1',
+      bookCoverUrl: '/api/covers/1.jpg',
+      pageNumber: 12,
+      updatedAt: new Date().toISOString(),
+    },
+  ]);
+
+  await waitFor(() => {
+    expect(screen.getByText('library.showcase.continueReadingTitle')).toBeInTheDocument();
+  });
+
+  // Switch across Reading, Bookmarks, and back to Discover — no duplicate fetches
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue(makeCtx('reading'));
+  rerender(<LibraryView />);
+  expect(await screen.findByText('Book 1')).toBeInTheDocument();
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue(makeCtx('bookmarks'));
+  rerender(<LibraryView />);
+  expect(await screen.findByText('Saved Spot')).toBeInTheDocument();
+
+  vi.mocked(AppContextModule.useAppContext).mockReturnValue(makeCtx('discover'));
+  rerender(<LibraryView />);
+  expect(await screen.findByText('Featured book overview synopsis text.')).toBeInTheDocument();
+
+  expect(PersistenceService.getLibraryShowcase).toHaveBeenCalledTimes(1);
+  expect(PersistenceService.listReadingProgress).toHaveBeenCalledTimes(1);
+  expect(PersistenceService.listBookmarks).toHaveBeenCalledTimes(1);
+});
