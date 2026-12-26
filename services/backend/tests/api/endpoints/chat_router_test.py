@@ -369,3 +369,41 @@ async def test_list_conversation_messages_endpoint_returns_cached_sample_cost_fr
         "outputTokens": 420,
         "costUsd": 0.00068,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vote", ["positive", "negative", None])
+async def test_feedback_can_be_replaced_or_cleared(vote):
+    setup_paths()
+    from api.endpoints.chat_router import FeedbackRequest, submit_chat_feedback
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        FeedbackRequest(eval_id=42)
+    session = AsyncMock()
+    session.get.return_value = MagicMock(user_id=8)
+    with patch("app.db.repositories.rag_evaluations_repository.RAGEvaluationsRepository") as repo:
+        update = AsyncMock()
+        repo.return_value.update_feedback = update
+        result = await submit_chat_feedback(
+            FeedbackRequest(eval_id=42, feedback=vote), MagicMock(id=8), session
+        )
+        update.assert_awaited_once_with(eval_id=42, feedback=vote)
+        assert result == {"ok": True, "eval_id": 42, "feedback": vote}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner,vote,status", [(8, "invalid", 400), (9, None, 404)])
+async def test_feedback_rejects_invalid_vote_or_other_owner(owner, vote, status):
+    setup_paths()
+    from api.endpoints.chat_router import FeedbackRequest, submit_chat_feedback
+    from fastapi import HTTPException
+
+    session = AsyncMock()
+    session.get.return_value = MagicMock(user_id=owner)
+    with pytest.raises(HTTPException) as exc:
+        await submit_chat_feedback(
+            FeedbackRequest(eval_id=42, feedback=vote), MagicMock(id=8), session
+        )
+    assert exc.value.status_code == status
+    session.execute.assert_not_awaited()
