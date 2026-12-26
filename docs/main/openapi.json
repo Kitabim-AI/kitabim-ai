@@ -9706,7 +9706,14 @@
             "title": "Eval Id"
           },
           "feedback": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Feedback"
           }
         },

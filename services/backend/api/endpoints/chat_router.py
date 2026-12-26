@@ -329,7 +329,7 @@ async def submit_chat_feedback(
     log_json(
         logger,
         logging.INFO,
-        "Chat feedback recorded",
+        "Chat feedback cleared" if req.feedback is None else "Chat feedback recorded",
         eval_id=req.eval_id,
         user_id=current_user.id,
         feedback=req.feedback,
