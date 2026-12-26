@@ -188,3 +188,22 @@ async def test_get_qualifying_sample_evaluation_and_used_books():
         question="مەھمۇد قەشقەرى كىم؟", eval_id=43
     )
     assert not_found is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vote", ["positive", "negative", None])
+async def test_update_feedback_sets_or_clears_column(vote):
+    session = AsyncMock()
+    expected = RAGEvaluation(id=42, user_feedback=vote)
+    session.get.return_value = expected
+    repo = RAGEvaluationsRepository(session)
+
+    result = await repo.update_feedback(eval_id=42, feedback=vote)
+
+    assert result is expected
+    stmt = session.execute.await_args.args[0]
+    compiled = stmt.compile()
+    assert compiled.params["user_feedback"] == vote
+    assert compiled.params["id_1"] == 42
+    session.commit.assert_awaited_once()
+    session.get.assert_awaited_once_with(RAGEvaluation, 42)

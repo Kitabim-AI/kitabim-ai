@@ -493,18 +493,20 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                             {submitFeedback && (
                               <>
                                 <button
+                                  type="button"
                                   onClick={() => submitFeedback(idx, 'positive')}
-                                  disabled={!!msg.feedback}
+                                  aria-pressed={msg.feedback === 'positive'}
                                   title={t('chat.likeAnswer')}
-                                  className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'positive' ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'}`}
+                                  className={`p-1 sm:p-1.5 rounded-lg transition-all cursor-pointer ${msg.feedback === 'positive' ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20' : 'text-slate-400 dark:text-slate-400 hover:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'}`}
                                 >
                                   <ThumbsUp size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => submitFeedback(idx, 'negative')}
-                                  disabled={!!msg.feedback}
+                                  aria-pressed={msg.feedback === 'negative'}
                                   title={t('chat.dislikeAnswer')}
-                                  className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'negative' ? 'text-red-500 bg-red-50 dark:bg-red-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-red-500/10'}`}
+                                  className={`p-1 sm:p-1.5 rounded-lg transition-all cursor-pointer ${msg.feedback === 'negative' ? 'text-red-500 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20' : 'text-slate-400 dark:text-slate-400 hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-red-500/10'}`}
                                 >
                                   <ThumbsDown size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
                                 </button>
@@ -1058,18 +1060,20 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({
                       {submitFeedback && (
                         <>
                           <button
+                            type="button"
                             onClick={() => submitFeedback(idx, 'positive')}
-                            disabled={!!msg.feedback}
+                            aria-pressed={msg.feedback === 'positive'}
                             title={t('chat.likeAnswer')}
-                            className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'positive' ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'}`}
+                            className={`p-1 sm:p-1.5 rounded-lg transition-all cursor-pointer ${msg.feedback === 'positive' ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20' : 'text-slate-400 dark:text-slate-400 hover:text-emerald-400 hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'}`}
                           >
                             <ThumbsUp size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => submitFeedback(idx, 'negative')}
-                            disabled={!!msg.feedback}
+                            aria-pressed={msg.feedback === 'negative'}
                             title={t('chat.dislikeAnswer')}
-                            className={`p-1 sm:p-1.5 rounded-lg transition-all disabled:cursor-default ${msg.feedback === 'negative' ? 'text-red-500 bg-red-50 dark:bg-red-500/10' : 'text-slate-400 dark:text-slate-400 hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-red-500/10'}`}
+                            className={`p-1 sm:p-1.5 rounded-lg transition-all cursor-pointer ${msg.feedback === 'negative' ? 'text-red-500 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20' : 'text-slate-400 dark:text-slate-400 hover:text-red-400 hover:bg-red-50/60 dark:hover:bg-red-500/10'}`}
                           >
                             <ThumbsDown size={16} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2} />
                           </button>

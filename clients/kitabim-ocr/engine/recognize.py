@@ -1291,10 +1291,14 @@ def _reocr_looping_blocks(
     replacements: dict[int, Any] = {}
     for old, new in zip(redo_targets, redone):
         if id(old) in looping:
-            # If crop-mode failed with an internal error on a cross-block match
-            # (e.g. a real repeated chorus/refrain stanza with no intra-block loop),
+            # If crop-mode failed with an internal error on a block that is NOT a
+            # genuine tandem/collapsed repetition loop (e.g. a real repeated chorus
+            # stanza or a dynastic-history list repeating an 8-word template clause),
             # preserve the original recognition rather than wiping real content.
-            if getattr(new, "error", False) and id(old) not in intra_looping:
+            old_text = _html_to_text(getattr(old, "html", "") or "")
+            if getattr(new, "error", False) and (
+                id(old) not in intra_looping or not is_block_repetition_loop(old_text)
+            ):
                 continue
             new_text = (
                 _html_to_text(getattr(new, "html", "") or "")
@@ -1773,6 +1777,88 @@ def _reocr_toc_page_lines(
     return formatted if formatted.strip() else None
 
 
+def _retry_capped_blocks(
+    predictor: Any, image: Image.Image, blocks: list[Any]
+) -> list[Any]:
+    """Retry blocks flagged ``error=True`` with non-empty HTML (token-cap truncation).
+
+    Surya sets ``BlockOCRResult.error = True`` when ``finish_reason == "length"``
+    while keeping the partial ``html``. Retrying those boxes with a larger token
+    budget recovers dense Uyghur paragraphs that outgrew ``LayoutPredictor``'s
+    initial ``count`` estimate instead of silently dropping them.
+    """
+    retry_targets: list[Any] = []
+    layout_boxes: list[Any] = []
+
+    for b in blocks:
+        if getattr(b, "skipped", False) or not getattr(b, "error", False):
+            continue
+        html = (getattr(b, "html", None) or "").strip()
+        if not html:
+            continue
+        if getattr(b, "label", "") not in _PHANTOM_CHECK_LABELS:
+            continue
+        box = _get_block_bbox(b)
+        if box is None:
+            continue
+        retry_targets.append((b, box, len(html)))
+
+    if not retry_targets:
+        return blocks
+
+    from surya.layout.schema import LayoutBox, LayoutResult
+
+    for b, (x0, x1, y0, y1), html_len in retry_targets:
+        layout_boxes.append(
+            LayoutBox(
+                polygon=[x0, y0, x1, y1],
+                label=b.label,
+                raw_label=b.label,
+                position=getattr(b, "reading_order", 0),
+                count=max(4096, 2 * html_len),
+            )
+        )
+
+    logger.info(
+        "Retrying %s token-capped block(s) with expanded token budget",
+        len(retry_targets),
+    )
+    w, h = image.size
+    layout = LayoutResult(bboxes=layout_boxes, image_bbox=[0, 0, float(w), float(h)])
+    try:
+        retried = predictor([image], [layout], full_page=False)[0].blocks
+    except Exception as exc:
+        logger.warning(
+            "Failed retrying %s token-capped block(s): %s", len(retry_targets), exc
+        )
+        return blocks
+
+    replacements: dict[int, Any] = {}
+    for (old, box, html_len), new in zip(retry_targets, retried):
+        new_html = (getattr(new, "html", None) or "").strip()
+        if not getattr(new, "error", False) and new_html:
+            replacements[id(old)] = new
+            logger.info(
+                "Recovered token-capped block %s (%s, %s chars -> %s chars)",
+                getattr(old, "reading_order", 0),
+                getattr(old, "label", ""),
+                html_len,
+                len(new_html),
+            )
+        else:
+            logger.warning(
+                "Token-capped block %s (%s, bbox=%s, partial_len=%s) still errored after retry and will be dropped",
+                getattr(old, "reading_order", 0),
+                getattr(old, "label", ""),
+                [round(v, 1) for v in box],
+                html_len,
+            )
+
+    if not replacements:
+        return blocks
+    return [replacements.get(id(b), b) for b in blocks]
+
+
 def _process_page_from_result_sync(
     image: Image.Image,
     recognition_predictor: Any,
@@ -1787,6 +1873,8 @@ def _process_page_from_result_sync(
         if _needs_toc_line_reocr(non_marginalia_blocks)
         else _reocr_looping_blocks(recognition_predictor, image, non_marginalia_blocks)
     )
+    if not _needs_toc_line_reocr(page_blocks):
+        page_blocks = _retry_capped_blocks(recognition_predictor, image, page_blocks)
 
     footnotes: list[str] = []
     confidences: list[float] = []

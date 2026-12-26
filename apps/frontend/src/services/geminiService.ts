@@ -325,7 +325,7 @@ export const getChatUsage = async (): Promise<{ usage: number, limit: number | n
 
 export const submitChatFeedback = async (
   evalId: number,
-  feedback: 'positive' | 'negative',
+  feedback: 'positive' | 'negative' | null,
 ): Promise<boolean> => {
   try {
     const response = await authFetch(`${API_BASE}/chat/feedback`, {

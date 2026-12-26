@@ -1603,6 +1603,77 @@ def test_reocr_looping_blocks_preserves_cross_block_refrain_on_crop_error():
     assert "ئەلىگە سەن تېۋىپقا" in blocks[2]
 
 
+def test_reocr_looping_blocks_preserves_non_loop_bibliography_on_crop_error():
+    img = Image.new("RGB", (200, 200))
+    bib_html = (
+        "<p>«سۇڭ سۇلالىسى تارىخى» (يۈەن سۇلالىسى دەۋرىدە ئۆتكەن توغتو قاتارلىقلار يازغان)، "
+        "«لياۋ سۇلالىسى تارىخى» (يۈەن سۇلالىسى دەۋرىدە ئۆتكەن توغتو قاتارلىقلار يازغان)، "
+        "«جىن سۇلالىسى تارىخى» (يۈەن سۇلالىسى دەۋرىدە ئۆتكەن توغتو قاتارلىقلار يازغان).</p>"
+    )
+    body_html = "<p>«24 تارىخ» جەمئىي 3249 جىلد، تەخمىنەن 40 مىليون خەت.</p>"
+
+    full_page = MagicMock()
+    full_page.blocks = [
+        _boxed_block("Text", bib_html, 0, 10, 80),
+        _boxed_block("Text", body_html, 1, 90, 140),
+    ]
+
+    errored_crop = _boxed_block("Text", "", 0, 10, 80)
+    errored_crop.error = True
+    block_mode = MagicMock()
+    block_mode.blocks = [errored_crop, _boxed_block("Text", body_html, 1, 90, 140)]
+    predictor = MagicMock(return_value=[block_mode])
+
+    with (
+        patch("engine.recognize.recognize_page", return_value=full_page),
+        patch("engine.recognize._is_phantom_bleed_through_block", return_value=False),
+    ):
+        markdown, _ = svc._process_page_sync(img, predictor)
+
+    blocks = markdown.split("\n\n")
+    assert len(blocks) == 2
+    assert "سۇڭ سۇلالىسى تارىخى" in blocks[0]
+    assert "3249" in blocks[1]
+
+
+def test_retry_capped_blocks_recovers_length_truncated_paragraph():
+    img = Image.new("RGB", (200, 300))
+    ok_block = _boxed_block("Text", "<p>بىرىنچى قىسقا ئابزاس.</p>", 0, 10, 50)
+    capped_block = _boxed_block(
+        "Text", "<p>ئۇزۇن ئابزاسنىڭ يېرىمى كېسىلىپ قالدى</p>", 1, 60, 260
+    )
+    capped_block.error = True
+    full_page = MagicMock()
+    full_page.blocks = [ok_block, capped_block]
+
+    recovered_block = _boxed_block(
+        "Text",
+        "<p>ئۇزۇن ئابزاس تولۇق قايتا تونۇلدى ۋە ئاخىرىغىچە چىقتى.</p>",
+        1,
+        60,
+        260,
+    )
+    retry_result = MagicMock()
+    retry_result.blocks = [recovered_block]
+    predictor = MagicMock(return_value=[retry_result])
+
+    with (
+        patch("engine.recognize.recognize_page", return_value=full_page),
+        patch("engine.recognize._is_phantom_bleed_through_block", return_value=False),
+    ):
+        markdown, _ = svc._process_page_sync(img, predictor)
+
+    args, kwargs = predictor.call_args
+    assert kwargs == {"full_page": False}
+    layout = args[1][0]
+    assert len(layout.bboxes) == 1
+    assert layout.bboxes[0].count >= 4096
+
+    assert "بىرىنچى قىسقا ئابزاس." in markdown
+    assert "تولۇق قايتا تونۇلدى" in markdown
+    assert "يېرىمى كېسىلىپ قالدى" not in markdown
+
+
 def test_block_html_to_markdown_formats_paragraph_toc_entries():
     html = (
         '<div data-label="TableOfContents">'

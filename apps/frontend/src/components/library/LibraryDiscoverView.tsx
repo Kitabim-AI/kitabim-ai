@@ -37,6 +37,9 @@ interface LibraryDiscoverViewProps {
   onSelectCategory: (category: string) => void;
   onSelectCollection: (collection: CuratedCollectionItem) => void;
   onShowcaseLoaded?: (categories: LibraryCategoryCount[], allPool: Book[]) => void;
+  showcase?: LibraryShowcaseResponse | null;
+  isShowcaseLoading?: boolean;
+  progressItems?: ReadingProgressEntry[];
 }
 
 const COLLECTION_GRADIENTS = [
@@ -216,15 +219,25 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
   onSelectCategory,
   onSelectCollection,
   onShowcaseLoaded,
+  showcase: showcaseProp,
+  isShowcaseLoading: isShowcaseLoadingProp,
+  progressItems: progressItemsProp,
 }) => {
   const { t, language } = useI18n();
   const { isAuthenticated } = useAuth();
   const isRtl = !isLtrLanguage(language);
   const ForwardArrow = isRtl ? ArrowLeft : ArrowRight;
 
-  const [showcase, setShowcase] = useState<LibraryShowcaseResponse | null>(null);
-  const [progressItems, setProgressItems] = useState<ReadingProgressEntry[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const isShowcaseControlled = showcaseProp !== undefined;
+  const isProgressControlled = progressItemsProp !== undefined;
+
+  const [localShowcase, setLocalShowcase] = useState<LibraryShowcaseResponse | null>(null);
+  const [localProgressItems, setLocalProgressItems] = useState<ReadingProgressEntry[]>([]);
+  const [localIsLoading, setLocalIsLoading] = useState(!isShowcaseControlled);
+
+  const showcase = isShowcaseControlled ? showcaseProp : localShowcase;
+  const progressItems = isProgressControlled ? progressItemsProp : localProgressItems;
+  const isLoading = isShowcaseControlled ? Boolean(isShowcaseLoadingProp) : localIsLoading;
   // Track position inside extendedSlides:
   // when featuredCount <= 1: 0
   // when featuredCount > 1: [Clone(N-1), Slide_0, ..., Slide_(N-1), Clone(0)] -> starts at 1 (Slide_0)
@@ -434,19 +447,14 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
   }, [featuredCount, isMobileHero, isHeroPaused, isHeroInteracting, prefersReducedMotion, stepHeroSlide]);
 
   useEffect(() => {
+    if (isShowcaseControlled) return;
     let mounted = true;
-    setIsLoading(true);
+    setLocalIsLoading(true);
 
-    const showcasePromise = PersistenceService.getLibraryShowcase();
-    const progressPromise = isAuthenticated
-      ? PersistenceService.listReadingProgress().catch(() => [])
-      : Promise.resolve([]);
-
-    Promise.all([showcasePromise, progressPromise])
-      .then(([sc, prog]) => {
+    PersistenceService.getLibraryShowcase()
+      .then((sc) => {
         if (!mounted) return;
-        setShowcase(sc);
-        setProgressItems(prog || []);
+        setLocalShowcase(sc);
         if (sc && onShowcaseLoaded) {
           const map = new Map<string, Book>();
           for (const f of sc.featured) map.set(f.book.id, f.book);
@@ -464,13 +472,34 @@ export const LibraryDiscoverView: React.FC<LibraryDiscoverViewProps> = ({
         }
       })
       .finally(() => {
-        if (mounted) setIsLoading(false);
+        if (mounted) setLocalIsLoading(false);
       });
 
     return () => {
       mounted = false;
     };
-  }, [isAuthenticated]);
+  }, [isShowcaseControlled, isAuthenticated]);
+
+  useEffect(() => {
+    if (isProgressControlled) return;
+    if (!isAuthenticated) {
+      setLocalProgressItems([]);
+      return;
+    }
+    let mounted = true;
+    PersistenceService.listReadingProgress()
+      .then((prog) => {
+        if (!mounted) return;
+        setLocalProgressItems(prog || []);
+      })
+      .catch(() => {
+        if (mounted) setLocalProgressItems([]);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [isProgressControlled, isAuthenticated]);
 
   const booksLookup = useMemo(() => {
     const map = new Map<string, Book>();

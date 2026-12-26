@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from google import genai
 from google.genai import types
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -168,7 +168,7 @@ def build_book_summary_polish_prompt(book: Any, draft_summary: str) -> str:
 
 
 def build_summary_editor_response_schema() -> types.Schema:
-    """Structured output schema guaranteeing `summary_ug` is generated before `summary_en`."""
+    """Structured output schema guaranteeing `summary_ug` is generated before English fields."""
     return types.Schema(
         type=types.Type.OBJECT,
         properties={
@@ -180,9 +180,17 @@ def build_summary_editor_response_schema() -> types.Schema:
                 type=types.Type.STRING,
                 description="Faithful English translation of the polished summary_ug.",
             ),
+            "title_en": types.Schema(
+                type=types.Type.STRING,
+                description="Accurate English translation of the book title, or empty string if missing/unknown.",
+            ),
+            "author_en": types.Schema(
+                type=types.Type.STRING,
+                description="Standard Latin-script English rendering of the author name, or empty string if missing/unknown.",
+            ),
         },
         required=["summary_ug", "summary_en"],
-        property_ordering=["summary_ug", "summary_en"],
+        property_ordering=["summary_ug", "summary_en", "title_en", "author_en"],
     )
 
 
@@ -229,12 +237,21 @@ def _clean_english_summary(text: str) -> str:
     return text.strip()
 
 
-def parse_polished_summary_payload(
+def _clean_optional_metadata_en(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or cleaned.lower() == "unknown":
+        return None
+    return cleaned
+
+
+def parse_polished_summary_bundle(
     raw_text: str,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Parse Pass 2 JSON output into `(cleaned_summary_ug, cleaned_summary_en)`."""
+) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
+    """Parse Pass 2 JSON output into `(summary_ug, summary_en, title_en, author_en)`."""
     if not raw_text or not raw_text.strip():
-        return None, None
+        return None, None, None, None
     candidate = raw_text.strip()
     m = _JSON_FENCE_RE.match(candidate)
     if m:
@@ -246,14 +263,14 @@ def parse_polished_summary_payload(
         start = candidate.find("{")
         end = candidate.rfind("}")
         if start == -1 or end <= start:
-            return None, None
+            return None, None, None, None
         try:
             payload = json.loads(candidate[start : end + 1])
         except json.JSONDecodeError:
-            return None, None
+            return None, None, None, None
 
     if not isinstance(payload, dict):
-        return None, None
+        return None, None, None, None
 
     raw_ug = payload.get("summary_ug")
     raw_en = payload.get("summary_en")
@@ -263,7 +280,17 @@ def parse_polished_summary_payload(
         cleaned_ug = ""
     if not _is_valid_polished_text(cleaned_en):
         cleaned_en = ""
-    return (cleaned_ug or None), (cleaned_en or None)
+    title_en = _clean_optional_metadata_en(payload.get("title_en"))
+    author_en = _clean_optional_metadata_en(payload.get("author_en"))
+    return (cleaned_ug or None), (cleaned_en or None), title_en, author_en
+
+
+def parse_polished_summary_payload(
+    raw_text: str,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Parse Pass 2 JSON output into `(cleaned_summary_ug, cleaned_summary_en)`."""
+    ug, en, _title_en, _author_en = parse_polished_summary_bundle(raw_text)
+    return ug, en
 
 
 def _is_truthy_config(val: Any) -> bool:
@@ -308,8 +335,8 @@ async def polish_and_translate_summary_online(
     session: AsyncSession,
     book: Any,
     draft_summary: str,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Run Pass 2 (Uyghur literary copy-edit + English translation) online in a single call."""
+) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
+    """Run Pass 2 (Uyghur copy-edit + English summary/title/author) online in a single call."""
     config_repo = SystemConfigsRepository(session)
     editor_model_raw = (
         await config_repo.get_value("summary_editor_model") or "gemini-4-carbon"
@@ -328,7 +355,7 @@ async def polish_and_translate_summary_online(
         config=gen_config,
     )
     raw_text = response.text or ""
-    return parse_polished_summary_payload(raw_text)
+    return parse_polished_summary_bundle(raw_text)
 
 
 async def _upload_and_create_batch_summary_jobs(
@@ -993,6 +1020,7 @@ async def _ingest_batch_summary_results(
         await session.commit()
         return
 
+    job_stage = getattr(job, "stage", "draft") or "draft"
     expected_set = set(expected_book_ids)
     succeeded_summaries: Dict[str, str] = {}
     book_errors: Dict[str, str] = {}
@@ -1076,7 +1104,11 @@ async def _ingest_batch_summary_results(
                 )
                 continue
 
-            cleaned = clean_book_summary(raw_text)
+            cleaned = (
+                raw_text.strip()
+                if job_stage == "polish"
+                else clean_book_summary(raw_text)
+            )
             if not cleaned:
                 book_errors[book_id] = "Empty summary returned by LLM"
                 log_json(
@@ -1098,7 +1130,6 @@ async def _ingest_batch_summary_results(
                 error=str(exc),
             )
 
-    job_stage = getattr(job, "stage", "draft") or "draft"
     failed_book_ids = [
         bid for bid in expected_book_ids if bid not in succeeded_summaries
     ]
@@ -1106,8 +1137,12 @@ async def _ingest_batch_summary_results(
     if job_stage == "polish":
         polished_ug_map: Dict[str, str] = {}
         polished_en_map: Dict[str, str] = {}
+        polished_title_en_map: Dict[str, str] = {}
+        polished_author_en_map: Dict[str, str] = {}
         for bid, raw_payload in succeeded_summaries.items():
-            ug_text, en_text = parse_polished_summary_payload(raw_payload)
+            ug_text, en_text, title_en, author_en = parse_polished_summary_bundle(
+                raw_payload
+            )
             if not ug_text or not en_text:
                 book_errors[bid] = (
                     "Polish JSON missing summary_ug or summary_en"
@@ -1126,6 +1161,10 @@ async def _ingest_batch_summary_results(
                 continue
             polished_ug_map[bid] = ug_text
             polished_en_map[bid] = en_text
+            if title_en:
+                polished_title_en_map[bid] = title_en
+            if author_en:
+                polished_author_en_map[bid] = author_en
 
         failed_book_ids = [
             bid for bid in expected_book_ids if bid not in polished_ug_map
@@ -1150,6 +1189,32 @@ async def _ingest_batch_summary_results(
                     summary_en=polished_en_map[bid],
                     embedding=vector,
                 )
+
+            for bid in ordered_books:
+                book_meta_values: Dict[str, Any] = {}
+                if bid in polished_title_en_map:
+                    book_meta_values["title_en"] = func.coalesce(
+                        func.nullif(func.btrim(Book.title_en), ""),
+                        polished_title_en_map[bid],
+                    )
+                if bid in polished_author_en_map:
+                    book_meta_values["author_en"] = case(
+                        (
+                            and_(
+                                Book.author.isnot(None),
+                                func.btrim(Book.author) != "",
+                            ),
+                            func.coalesce(
+                                func.nullif(func.btrim(Book.author_en), ""),
+                                polished_author_en_map[bid],
+                            ),
+                        ),
+                        else_=Book.author_en,
+                    )
+                if book_meta_values:
+                    await session.execute(
+                        update(Book).where(Book.id == bid).values(**book_meta_values)
+                    )
 
             await session.execute(
                 update(Book)

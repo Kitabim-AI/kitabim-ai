@@ -122,16 +122,12 @@ async def test_get_books():
     mock_summary_res = MagicMock()
     mock_summary_res.fetchall.return_value = [("book-1",)]
 
-    # Mock graph check results
-    mock_graph_res = MagicMock()
-    mock_graph_res.fetchall.return_value = [("book-1",)]
-
     # Setup session.execute side effects for the sequential queries
+    # (has_graph is derived directly from graph_milestone on the loaded Book rows)
     mock_session.execute.side_effect = [
         mock_count_res,
         mock_books_res,
         mock_summary_res,
-        mock_graph_res,
     ]
 
     with patch("api.endpoints.books_router.cache_service") as mock_cache:
@@ -423,6 +419,77 @@ async def test_update_book_details_normalizes_categories():
 
     _, kwargs = mock_repo.update_one.call_args
     assert kwargs["categories"] == ["ئىسلام", "ماقالىلەر", "رومان"]
+
+
+@pytest.mark.asyncio
+async def test_update_book_details_clears_stale_english_metadata_on_change():
+    setup_paths()
+    from api.endpoints.books_router import update_book_details
+
+    mock_book = MagicMock()
+    mock_book.status = "ready"
+    mock_book.title = "كونا نام"
+    mock_book.author = "كونا ئاپتور"
+    mock_book.ocr_milestone = "idle"
+    mock_repo = MagicMock()
+    mock_repo.get = AsyncMock(return_value=mock_book)
+    mock_repo.update_one = AsyncMock(return_value=mock_book)
+    mock_cache = MagicMock()
+    mock_cache.delete = AsyncMock()
+    mock_cache.bump_namespace_version = AsyncMock()
+
+    with (
+        patch("api.endpoints.books_router.BooksRepository", return_value=mock_repo),
+        patch("api.endpoints.books_router.PagesRepository", return_value=MagicMock()),
+        patch("api.endpoints.books_router.cache_service", mock_cache),
+    ):
+        await update_book_details(
+            book_id="book-1",
+            book_update={"title": "يېڭى نام", "author": "يېڭى ئاپتور"},
+            current_user=MagicMock(email="editor@example.com"),
+            session=AsyncMock(),
+        )
+
+    _, kwargs = mock_repo.update_one.call_args
+    assert kwargs["title_en"] is None
+    assert kwargs["author_en"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_book_details_preserves_explicit_english_metadata_override():
+    setup_paths()
+    from api.endpoints.books_router import update_book_details
+
+    mock_book = MagicMock()
+    mock_book.status = "ready"
+    mock_book.title = "كونا نام"
+    mock_book.author = ""
+    mock_book.ocr_milestone = "idle"
+    mock_repo = MagicMock()
+    mock_repo.get = AsyncMock(return_value=mock_book)
+    mock_repo.update_one = AsyncMock(return_value=mock_book)
+    mock_cache = MagicMock()
+    mock_cache.delete = AsyncMock()
+    mock_cache.bump_namespace_version = AsyncMock()
+
+    with (
+        patch("api.endpoints.books_router.BooksRepository", return_value=mock_repo),
+        patch("api.endpoints.books_router.PagesRepository", return_value=MagicMock()),
+        patch("api.endpoints.books_router.cache_service", mock_cache),
+    ):
+        await update_book_details(
+            book_id="book-1",
+            book_update={
+                "author": "زوردۇن سابىر",
+                "authorEn": "Zordun Sabir",
+            },
+            current_user=MagicMock(email="editor@example.com"),
+            session=AsyncMock(),
+        )
+
+    _, kwargs = mock_repo.update_one.call_args
+    assert kwargs["author_en"] == "Zordun Sabir"
+    assert "title_en" not in kwargs
 
 
 @pytest.mark.asyncio

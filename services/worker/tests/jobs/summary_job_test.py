@@ -359,7 +359,9 @@ async def test_summary_job_online_runs_pass2_polish_and_translate_when_enabled()
     mock_book = MagicMock(spec=Book)
     mock_book.id = book_id
     mock_book.title = "ئىز"
+    mock_book.title_en = None
     mock_book.author = "ئابدۇرېھىم ئۆتكۈر"
+    mock_book.author_en = None
     mock_book.volume = None
 
     async def mock_execute(stmt, *args, **kwargs):
@@ -417,6 +419,8 @@ async def test_summary_job_online_runs_pass2_polish_and_translate_when_enabled()
         mock_polish.return_value = (
             "1. ئومۇمىي بايان:\nتەھرىرلەنگەن راۋان ئۇيغۇرچە.",
             "1. Overview:\nSmooth polished English translation.",
+            "Footprints",
+            "Abdurehim Ötkür",
         )
 
         mock_embed_instance = AsyncMock()
@@ -437,4 +441,11 @@ async def test_summary_job_online_runs_pass2_polish_and_translate_when_enabled()
             summary="1. ئومۇمىي بايان:\nتەھرىرلەنگەن راۋان ئۇيغۇرچە.",
             summary_en="1. Overview:\nSmooth polished English translation.",
             embedding=[0.5, 0.6],
+        )
+        executed_sql = [
+            str(call.args[0]).lower() for call in mock_session.execute.call_args_list
+        ]
+        assert any(
+            "update books set" in sql and "title_en=" in sql and "author_en=" in sql
+            for sql in executed_sql
         )

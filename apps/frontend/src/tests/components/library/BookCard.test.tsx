@@ -73,3 +73,17 @@ test('BookCard renders bold-wrapped numbered summary section headers as badges',
   expect(screen.getByText('بىرىنچى بۆلەك تېكىستى.')).toBeInTheDocument();
   expect(screen.getByText('ئىككىنچى بۆلەك تېكىستى.')).toBeInTheDocument();
 });
+
+test('BookCard renders cover image with lazy loading and falls back on error', () => {
+  render(
+    <BookCard book={{ ...mockBook, coverUrl: '/api/covers/1.jpg' }} onClick={vi.fn()} />
+  );
+
+  const img = screen.getByRole('img', { name: 'Test Book' });
+  expect(img).toHaveAttribute('src', '/api/covers/1.jpg');
+  expect(img).toHaveAttribute('loading', 'lazy');
+  expect(img).toHaveAttribute('decoding', 'async');
+
+  fireEvent.error(img);
+  expect(screen.queryByRole('img', { name: 'Test Book' })).not.toBeInTheDocument();
+});

@@ -812,9 +812,22 @@ def is_hallucinated_ghost_text(text: str) -> bool:
         ):
             return True
 
-    # Check 3: Extreme vocabulary collapse across medium/long blocks
+    # Check 3: Extreme vocabulary collapse across medium/long blocks.
+    # Skip genuine bibliographic/catalogue enumerations containing >= 3 distinct
+    # parenthetical notes or guillemet-quoted titles (e.g. dynastic-history lists
+    # repeating template words like 'سۇلالىسى دەۋرىدە ئۆتكەن ... يازغان').
     if 12 <= len(content_words) <= 80:
         if (len(all_content_counts) / len(content_words)) < 0.28:
+            distinct_parens = {
+                m.strip()
+                for m in re.findall(r"[\(（]([^()（）]{2,120})[\)）]", text)
+                if m.strip()
+            }
+            distinct_guillemets = {
+                m.strip() for m in re.findall(r"«([^«»]{1,100})»", text) if m.strip()
+            }
+            if len(distinct_parens) >= 3 or len(distinct_guillemets) >= 3:
+                return False
             return True
 
     return False

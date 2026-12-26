@@ -233,6 +233,25 @@ def test_is_hallucinated_ghost_text_false_for_genuine_uyghur():
     assert is_hallucinated_ghost_text(pipe_toc) is False
 
 
+def test_is_hallucinated_ghost_text_false_for_bibliographic_enumeration():
+    # Modeled directly after page 27 of «24 تارىخ» (unique content ratio ~0.235 < 0.28).
+    dynasty_list = (
+        "تاڭنامە» (سۇڭ سۇلالىسى دەۋرىدە ئۆتكەن ئوۋياڭ شيۇ، سۇڭ چى قاتارلىقلار يازغان)، "
+        "«كونا بەش دەۋر تارىخى» (سۇڭ سۇلالىسى دەۋرىدە ئۆتكەن ئوۋياڭ شيۇ يازغان)، "
+        "«يېڭى بەش دەۋر تارىخى» (سۇڭ سۇلالىسى دەۋرىدە ئۆتكەن ئوۋياڭ شيۇ يازغان)، "
+        "«سۇڭ سۇلالىسى تارىخى» (يۈەن سۇلالىسى دەۋرىدە ئۆتكەن توغتو قاتارلىقلار يازغان)، "
+        "«لياۋ سۇلالىسى تارىخى» (يۈەن سۇلالىسى دەۋرىدە ئۆتكەن توغتو قاتارلىقلار يازغان)، "
+        "«جىن سۇلالىسى تارىخى» (يۈەن سۇلالىسى دەۋرىدە ئۆتكەن توغتو قاتارلىقلار يازغان)، "
+        "«يۈەن سۇلالىسى تارىخى» (مىڭ سۇلالىسى دەۋرىدە ئۆتكەن سۇڭ ليەن قاتارلىقلار يازغان)، "
+        "«مىڭ سۇلالىسى تارىخى» (چىڭ سۇلالىسى دەۋرىدە ئۆتكەن جاڭ تىڭيۈ قاتارلىقلار يازغان)."
+    )
+    assert is_hallucinated_ghost_text(dynasty_list) is False
+
+    # Identical repeated parenthetical loop must still be flagged as ghost text.
+    repeated_paren_loop = " ".join(["(يۈەن سۇلالىسى دەۋرىدە توغتو)"] * 6)
+    assert is_hallucinated_ghost_text(repeated_paren_loop) is True
+
+
 def test_is_degenerate_ocr_output_flags_multiword_loops():
     loop_text = "بۇ نورمال كىرىش سۆز. " + ("والشقي بالشقي لاف فماليه وهو ") * 6
     assert is_degenerate_ocr_output(loop_text) is True

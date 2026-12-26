@@ -509,10 +509,26 @@ export const useChat = (view: string, selectedBook: Book | null, currentPage: nu
   const submitFeedback = async (messageIndex: number, feedback: 'positive' | 'negative') => {
     const msg = chatMessages[messageIndex];
     if (!msg || msg.role !== 'model' || !msg.evalId) return;
+    const prevFeedback = msg.feedback;
+    const nextFeedback: 'positive' | 'negative' | null =
+      prevFeedback === feedback ? null : feedback;
     setChatMessages(prev =>
-      prev.map((m, i) => i === messageIndex ? { ...m, feedback } : m)
+      prev.map((m, i) =>
+        i === messageIndex ? { ...m, feedback: nextFeedback ?? undefined } : m
+      )
     );
-    await submitChatFeedback(msg.evalId, feedback);
+    const ok = await submitChatFeedback(msg.evalId, nextFeedback);
+    if (!ok) {
+      setChatMessages(prev =>
+        prev.map((m, i) =>
+          i === messageIndex &&
+          m.evalId === msg.evalId &&
+          (m.feedback ?? null) === nextFeedback
+            ? { ...m, feedback: prevFeedback }
+            : m
+        )
+      );
+    }
   };
 
   return {

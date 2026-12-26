@@ -517,3 +517,153 @@ def test_enforce_app_id_validates_android_token_subject_and_config():
                 ).status_code
                 == 403
             )
+
+
+# ── Verdict diagnostic logging tests ──────────────────────────────────────────
+
+
+def test_check_verdict_returns_specific_non_sensitive_reasons():
+    ok, reason, details = android_integrity.check_verdict(
+        _make_verdict(app_verdict="UNRECOGNIZED_VERSION"), PACKAGE, CHALLENGE, 1_000_000
+    )
+    assert not ok
+    assert reason == "app_recognition_rejected"
+    assert details == {"app_verdict": "UNRECOGNIZED_VERSION"}
+
+    ok, reason, details = android_integrity.check_verdict(
+        _make_verdict(request_hash="wrong"), PACKAGE, CHALLENGE, 1_000_000
+    )
+    assert not ok
+    assert reason == "request_hash_mismatch"
+    assert details == {}
+
+    ok, reason, details = android_integrity.check_verdict(
+        _make_verdict(device_verdicts=["MEETS_BASIC_INTEGRITY"]),
+        PACKAGE,
+        CHALLENGE,
+        1_000_000,
+    )
+    assert not ok
+    assert reason == "device_integrity_rejected"
+    assert details == {"device_verdicts": ["MEETS_BASIC_INTEGRITY"]}
+
+    ok, reason, details = android_integrity.check_verdict(
+        _make_verdict(licensing_verdict="UNLICENSED"), PACKAGE, CHALLENGE, 1_000_000
+    )
+    assert not ok
+    assert reason == "licensing_rejected"
+    assert details == {"licensing_verdict": "UNLICENSED"}
+
+
+def test_verify_integrity_logs_reason_without_secrets(caplog):
+    now_ms = int(time.time() * 1000)
+    resp = httpx.Response(
+        200,
+        json={
+            "tokenPayloadExternal": _make_verdict(
+                timestamp_ms=now_ms,
+                app_verdict="UNRECOGNIZED_VERSION",
+            )
+        },
+        request=httpx.Request(
+            "POST",
+            f"https://playintegrity.googleapis.com/v1/{PACKAGE}:decodeIntegrityToken",
+        ),
+    )
+    with (
+        patch.object(android_integrity, "_get_access_token", return_value="tok"),
+        patch.object(
+            android_integrity.httpx,
+            "AsyncClient",
+            return_value=_mock_async_client(resp),
+        ),
+        caplog.at_level("WARNING", logger="app.security.android_integrity"),
+    ):
+        assert not asyncio.run(
+            android_integrity.verify_integrity(PACKAGE, CHALLENGE, INTEGRITY_TOKEN)
+        )
+
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    fields = record.fields
+    assert record.getMessage() == "Play Integrity verdict check failed"
+    assert fields["package"] == PACKAGE
+    assert fields["reason"] == "app_recognition_rejected"
+    assert fields["app_verdict"] == "UNRECOGNIZED_VERSION"
+    serialized = f"{record.getMessage()} {fields}"
+    assert INTEGRITY_TOKEN not in serialized
+    assert CHALLENGE not in serialized
+    assert CHALLENGE_HASH not in serialized
+
+
+def test_check_verdict_dev_mode_relaxes_verdicts_only():
+    emulator_payload = {
+        "requestDetails": {
+            "requestPackageName": PACKAGE,
+            "timestampMillis": 1_000_000,
+            "requestHash": CHALLENGE_HASH,
+        },
+        "appIntegrity": {
+            "appRecognitionVerdict": "UNRECOGNIZED_VERSION",
+            "packageName": PACKAGE,
+        },
+        "deviceIntegrity": {},
+        "accountDetails": {"appLicensingVerdict": "UNEVALUATED"},
+    }
+
+    # Strict mode rejects and reports appRecognitionVerdict before missing deviceRecognitionVerdict
+    ok, reason, details = android_integrity.check_verdict(
+        emulator_payload, PACKAGE, CHALLENGE, 1_000_000, allow_dev=False
+    )
+    assert not ok
+    assert reason == "app_recognition_rejected"
+    assert details == {"app_verdict": "UNRECOGNIZED_VERSION"}
+
+    # Dev mode accepts emulator/unrecognized/unlicensed with dev_mode_bypass marker
+    ok, reason, details = android_integrity.check_verdict(
+        emulator_payload, PACKAGE, CHALLENGE, 1_000_000, allow_dev=True
+    )
+    assert ok
+    assert reason == "dev_mode_bypass"
+    assert details["app_verdict"] == "UNRECOGNIZED_VERSION"
+    assert details["device_verdicts"] == []
+    assert details["licensing_verdict"] == "UNEVALUATED"
+
+    # Dev mode still strictly rejects wrong package, wrong challenge hash, and stale timestamp
+    bad_hash = {
+        **emulator_payload,
+        "requestDetails": {**emulator_payload["requestDetails"], "requestHash": "bad"},
+    }
+    assert not android_integrity.valid_verdict(
+        bad_hash, PACKAGE, CHALLENGE, 1_000_000, allow_dev=True
+    )
+    bad_pkg = {
+        **emulator_payload,
+        "requestDetails": {
+            **emulator_payload["requestDetails"],
+            "requestPackageName": "com.other.app",
+        },
+    }
+    assert not android_integrity.valid_verdict(
+        bad_pkg, PACKAGE, CHALLENGE, 1_000_000, allow_dev=True
+    )
+    stale = {
+        **emulator_payload,
+        "requestDetails": {
+            **emulator_payload["requestDetails"],
+            "timestampMillis": 1_000_000 - 121_000,
+        },
+    }
+    assert not android_integrity.valid_verdict(
+        stale, PACKAGE, CHALLENGE, 1_000_000, allow_dev=True
+    )
+    wrong_app_pkg = {
+        **emulator_payload,
+        "appIntegrity": {
+            **emulator_payload["appIntegrity"],
+            "packageName": "com.other.app",
+        },
+    }
+    assert not android_integrity.valid_verdict(
+        wrong_app_pkg, PACKAGE, CHALLENGE, 1_000_000, allow_dev=True
+    )
